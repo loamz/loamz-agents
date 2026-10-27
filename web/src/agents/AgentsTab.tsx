@@ -36,7 +36,7 @@ function UsageRing({ used, limit }: { used: number; limit: number }) {
 
 /** The Agents tab, laid out like the Loamz console: a sidebar of places and recent conversations, a welcome with starters,
  * and one composer. It runs on sample data until the agents server is connected (X13). */
-export default function AgentsTab() {
+export default function AgentsTab({ start = "chat" }: { start?: View }) {
   const [demo] = useState(() => new URLSearchParams(window.location.search).get("demo") === "agents");
   const [api] = useState<AgentsApi>(() => (demo ? new FakeAgentsApi() : new RealAgentsApi()));
   const [marketplaceApi] = useState(() => new FakeMarketplaceApi());
@@ -44,7 +44,7 @@ export default function AgentsTab() {
   const [threads, setThreads] = useState<(Thread & { agent: string })[]>([]);
   const [thread, setThread] = useState<Thread | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [view, setView] = useState<View>("chat");
+  const [view, setView] = useState<View>(start);
   const [query, setQuery] = useState("");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
