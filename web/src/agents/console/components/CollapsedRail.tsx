@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bell, CalendarClock, FileText, MessageSquare, MessagesSquare, LogOut, Plus, Search, Settings2, Store, User, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bell, Bot, CalendarClock, FileText, MessageSquare, MessagesSquare, LogOut, Plus, Search, Settings2, Store, User, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Text, Tooltip, TooltipProvider, confirmAction } from "../../../design";
 import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
@@ -193,7 +193,7 @@ export function CollapsedRail({
             <>
               <RailButton compact highlight icon={Plus} label="New chat" onClick={onNewChat} />
               <RailButton compact icon={Search} label="Search chats" onClick={onSearch} />
-              <RailButton compact icon={MessagesSquare} label="Your agents" onClick={onOpenAgents} active={isAgentsOpen || !!openGroupId} count={chatUnread} />
+              <RailButton compact icon={Bot} label="Your agents" onClick={onOpenAgents} active={isAgentsOpen || !!openGroupId} count={chatUnread} />
               <RailButton compact icon={CalendarClock} label="Scheduled tasks" onClick={onOpenScheduled} active={isScheduledOpen} />
               <RailButton compact icon={Bell} label="Notifications" onClick={onOpenNotifications} active={isNotificationsOpen} count={unreadCount} />
               {nav.openMarketplace && <RailButton compact icon={Store} label="Marketplace" onClick={nav.openMarketplace} active={nav.marketplaceOpen} />}

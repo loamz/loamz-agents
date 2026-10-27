@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { MessagesSquare } from "lucide-react";
+import { Bot } from "lucide-react";
 import { cn, confirmAction, toast } from "../../../../design";
 import { api } from "../../lib/api";
 import type { Agent, ToolInfo } from "../../lib/api/agents";
@@ -48,7 +48,7 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
     api.getAgentTools().then(setTools).catch((err) => reportError("Couldn't load the tool list", err));
   }, []);
 
-  const items = useMemo(() => buildChatItems(agents, groups), [agents, groups]);
+  const items = useMemo(() => buildChatItems(agents, []), [agents]);
   const selectedKey = selection?.id && selection.id !== NEW ? chatKey(selection.kind, selection.id) : null;
   const agent = selection?.kind === "agent" && selection.id ? (agents.find((a) => a.id === selection.id) ?? null) : null;
   const group = selection?.kind === "group" && selection.id ? (groups.find((g) => g.id === selection.id) ?? null) : null;
@@ -80,16 +80,14 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
       key={agent?.id ?? NEW}
       agent={agent}
       others={agents.filter((a) => a.id !== agent?.id)}
-      groups={agent ? groups.filter((g) => g.members.some((m) => m.agent_id === agent.id)) : []}
-      pinned={!!agent?.pinned_at}
-      onTogglePin={() => agent && void pin("agent", agent.id, !agent.pinned_at, agent.name)}
-      onViewAs={() => agent && onViewAs(agent.id)}
+      groups={[]}
+      onChat={() => agent && onSelect("agent", agent.id)}
       onOpenGroup={(id) => onSelect("group", id)}
       tools={tools}
-      onBack={() => onSelect("agent", agent ? agent.id : null)}
+      onBack={() => onSelect("agent", null)}
       onSaved={(saved) => {
         onChanged();
-        onSelect("agent", saved.id, agent ? "info" : undefined);
+        onSelect("agent", saved.id, "info");
       }}
       onPictureChanged={onChanged}
       onDelete={() => agent && void removeAgent(agent)}
@@ -112,8 +110,7 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
           <ChatList
             items={items}
             selectedKey={selectedKey}
-            onSelect={(i) => onSelect(i.kind, i.id)}
-            onTogglePin={(i) => void pin(i.kind, i.id, !i.pinned, i.name)}
+            onSelect={(i) => onSelect("agent", i.id, "info")}
             onNew={(kind) => onSelect(kind, NEW)}
           />
         </div>
@@ -141,22 +138,19 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
                 onSelect("group", null);
               }}
             />
+          ) : agent && selection?.tab === "info" ? (
+            <div className="h-full min-h-0 w-full">{profile()}</div>
           ) : agent ? (
-            <div className="@container flex h-full min-h-0 w-full">
-              <div className={cn("relative flex min-w-0 flex-1 flex-col", selection?.tab === "info" && "hidden @3xl:flex")}>{conversation}</div>
-              {selection?.tab === "info" && (
-                <aside className="h-full min-h-0 w-full border-l border-border @3xl:w-80 @3xl:shrink-0">{profile()}</aside>
-              )}
-            </div>
+            <div className="relative flex h-full min-h-0 w-full min-w-0 flex-col">{conversation}</div>
           ) : selection?.kind === "agent" && selection.id === NEW ? (
             profile()
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
               <div className="flex size-16 items-center justify-center rounded-2xl bg-badge text-muted">
-                <MessagesSquare className="icon-free size-8" aria-hidden />
+                <Bot className="icon-free size-8" aria-hidden />
               </div>
               <p className="text-base font-semibold text-foreground">Your agents</p>
-              <p className="max-w-sm text-sm text-muted">Pick an agent to talk to it or change its instructions, tools and files. Pin the ones you use most and they stay in the sidebar.</p>
+              <p className="max-w-sm text-sm text-muted">Pick an agent to see or change its role, instructions and tools, or to chat with it. New agents start with the + button.</p>
             </div>
           )}
         </div>

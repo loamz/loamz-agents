@@ -18,6 +18,8 @@ export type ChatItem = {
   time: string | null;
   unread: number;
   pinned: boolean;
+  /** What the agent is for, as written in its profile. */
+  role?: string;
 };
 
 export type ChatFilter = "all" | "unread" | "groups" | "agents";
@@ -50,6 +52,7 @@ export function buildChatItems(agents: Agent[], groups: Group[]): ChatItem[] {
         time: a.last_active,
         unread: 0,
         pinned: !!a.pinned_at,
+        role: a.role,
       }),
     ),
   ];
