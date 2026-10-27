@@ -1,7 +1,7 @@
-import { Gauge, Mic, PanelLeft, Bell, CalendarClock, ChevronDown, ListChecks, Plus, Search, ShieldCheck, SquarePen, FileText, ChartColumn, ArrowUp, Menu as MenuIcon, X, Square } from "lucide-react";
+import { Mic, Paperclip, PanelLeft, Bell, CalendarClock, ChevronDown, ListChecks, Plus, Search, ShieldCheck, SquarePen, FileText, ChartColumn, ArrowUp, Menu as MenuIcon, X, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mark } from "../Mark";
-import { Button, Meter, NavItem, Tooltip, TooltipProvider, cn } from "../design";
+import { Button, NavItem, Tooltip, TooltipProvider, cn } from "../design";
 import type { Agent, Message, Thread } from "./api";
 import { FakeAgentsApi } from "./fakeApi";
 
@@ -17,6 +17,19 @@ const SUGGESTIONS = [
 const consentKey = (id: string) => `chat.agent-consent.${id}`;
 function allowed(id: string) { try { return localStorage.getItem(consentKey(id)) === "1"; } catch { return false; } }
 function remember(id: string) { try { localStorage.setItem(consentKey(id), "1"); } catch { /* Consent still applies until this tab closes. */ } }
+
+/** How much of a limit is spent: a thin ring that stays calm and neutral until the limit is close, then turns amber and red. */
+function UsageRing({ used, limit }: { used: number; limit: number }) {
+  const spent = limit > 0 ? Math.min(1, used / limit) : 0;
+  const tone = spent >= 1 ? "stroke-danger" : spent >= 0.8 ? "stroke-warning" : "stroke-muted";
+  const c = 2 * Math.PI * 8;
+  return (
+    <svg role="img" aria-label={`${used} of ${limit} used`} viewBox="0 0 20 20" className="icon-free size-5 -rotate-90">
+      <circle cx="10" cy="10" r="8" fill="none" strokeWidth="2" className="stroke-border" />
+      <circle cx="10" cy="10" r="8" fill="none" strokeWidth="2" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(spent, 0.04))} className={cn("transition-all duration-500", tone)} />
+    </svg>
+  );
+}
 
 /** The Agents tab, laid out like the Loamz console: a sidebar of places and recent conversations, a welcome with starters,
  * and one composer. It runs on sample data until the agents server is connected (X13). */
@@ -128,13 +141,13 @@ export default function AgentsTab() {
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
           className="max-h-40 min-h-control-lg w-full resize-none bg-transparent px-2 py-2 text-sm text-foreground placeholder:text-muted focus:outline-none" />
         <div className="flex items-center gap-1">
-          <Button size="icon" variant="ghost" aria-label="Add a file" disabled><Plus /></Button>
+          <Button size="icon" variant="ghost" aria-label="Attach a file" title="Attach a file (coming soon)" disabled><Paperclip /></Button>
           <span className="flex-1" />
           <Button variant="ghost" size="md" aria-label="Model: GPT-5.4 mini" disabled className="gap-1 text-muted">GPT-5.4 mini <ChevronDown /></Button>
-          <TooltipProvider><Tooltip label="Usage: 2 of 60 daily messages used (sample data)"><span><Meter icon={Gauge} label="Daily messages" used={2} limit={60} /></span></Tooltip></TooltipProvider>
-          <Button size="icon" variant="ghost" aria-label="Dictate" disabled><Mic /></Button>
+          <TooltipProvider><Tooltip label="Usage today: 2 of 60 messages (sample data)"><span className="grid size-control-md place-items-center"><UsageRing used={2} limit={60} /></span></Tooltip></TooltipProvider>
           {busy ? <Button size="icon" variant="primary" className="rounded-full" aria-label="Stop" onClick={() => { stop.current = true; }}><Square /></Button>
-            : <Button type="submit" size="icon" variant="primary" className="rounded-full" aria-label="Send" disabled={!text.trim()}><ArrowUp /></Button>}
+            : text.trim() ? <Button type="submit" size="icon" variant="primary" className="rounded-full" aria-label="Send"><ArrowUp /></Button>
+            : <Button type="button" size="icon" variant="primary" className="rounded-full" aria-label="Dictate a message" title="Dictate (coming soon)" disabled><Mic /></Button>}
         </div>
       </form>
       <p className="mt-2 text-center text-2xs text-muted">AI can make mistakes. Verify important information.</p>
