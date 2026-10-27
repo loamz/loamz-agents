@@ -1,8 +1,7 @@
-import { PanelLeft, Bell, CalendarClock, ChevronDown, ListChecks, Plus, Search, ShieldCheck, SquarePen, FileText, ChartColumn, ArrowUp, Menu as MenuIcon, X, Square } from "lucide-react";
+import { Gauge, Mic, PanelLeft, Bell, CalendarClock, ChevronDown, ListChecks, Plus, Search, ShieldCheck, SquarePen, FileText, ChartColumn, ArrowUp, Menu as MenuIcon, X, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Avatar } from "../Avatar";
 import { Mark } from "../Mark";
-import { Button, NavItem, cn } from "../design";
+import { Button, Meter, NavItem, Tooltip, TooltipProvider, cn } from "../design";
 import type { Agent, Message, Thread } from "./api";
 import { FakeAgentsApi } from "./fakeApi";
 
@@ -21,7 +20,7 @@ function remember(id: string) { try { localStorage.setItem(consentKey(id), "1");
 
 /** The Agents tab, laid out like the Loamz console: a sidebar of places and recent conversations, a welcome with starters,
  * and one composer. It runs on sample data until the agents server is connected (X13). */
-export default function AgentsTab({ name = "You", email = "" }: { name?: string; email?: string }) {
+export default function AgentsTab() {
   const [api] = useState(() => new FakeAgentsApi());
   const [agents, setAgents] = useState<Agent[]>([]);
   const [threads, setThreads] = useState<(Thread & { agent: string })[]>([]);
@@ -110,21 +109,7 @@ export default function AgentsTab({ name = "You", email = "" }: { name?: string;
           ))}</ul>
         )}
       </div>
-      <div className="grid gap-2" aria-label="Limits">
-        {[["Daily limit", "58 of 60 messages left", "per day", 97], ["Document limit", "20 of 20 documents left", "per day", 100]].map(([label, left, per, pct]) => (
-          <div key={label as string} className="rounded-lg border border-border bg-card px-3 py-2">
-            <div className="flex items-center justify-between text-2xs"><span className="font-semibold uppercase tracking-wider text-muted">{label}</span><span className="text-muted">Sample data</span></div>
-            <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-border"><div className="h-full rounded-full bg-success" style={{ width: `${pct}%` }} /></div>
-            <div className="mt-1 flex justify-between text-2xs text-muted"><span>{left}</span><span>{per}</span></div>
-          </div>
-        ))}
-      </div>
       </>)}
-      {rail && <span className="flex-1" />}
-      <div className={cn("flex items-center gap-2.5 rounded-lg px-1 pt-1", rail && "justify-center px-0")}>
-        <Avatar name={name} size={32} />
-        {!rail && <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-foreground">{name}</p>{email && <p className="truncate text-xs text-muted">{email}</p>}</div>}
-      </div>
     </aside>
   );
 
@@ -146,6 +131,8 @@ export default function AgentsTab({ name = "You", email = "" }: { name?: string;
           <Button size="icon" variant="ghost" aria-label="Add a file" disabled><Plus /></Button>
           <span className="flex-1" />
           <Button variant="ghost" size="md" aria-label="Model: GPT-5.4 mini" disabled className="gap-1 text-muted">GPT-5.4 mini <ChevronDown /></Button>
+          <TooltipProvider><Tooltip label="Usage: 2 of 60 daily messages used (sample data)"><span><Meter icon={Gauge} label="Daily messages" used={2} limit={60} /></span></Tooltip></TooltipProvider>
+          <Button size="icon" variant="ghost" aria-label="Dictate" disabled><Mic /></Button>
           {busy ? <Button size="icon" variant="primary" className="rounded-full" aria-label="Stop" onClick={() => { stop.current = true; }}><Square /></Button>
             : <Button type="submit" size="icon" variant="primary" className="rounded-full" aria-label="Send" disabled={!text.trim()}><ArrowUp /></Button>}
         </div>
