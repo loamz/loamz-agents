@@ -155,8 +155,8 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
               <div className="flex size-16 items-center justify-center rounded-2xl bg-badge text-muted">
                 <MessagesSquare className="icon-free size-8" aria-hidden />
               </div>
-              <p className="text-base font-semibold text-foreground">Your agents and groups</p>
-              <p className="max-w-sm text-sm text-muted">Pick a chat to open it. Pin the ones you use most and they stay in the sidebar.</p>
+              <p className="text-base font-semibold text-foreground">Your agents</p>
+              <p className="max-w-sm text-sm text-muted">Pick an agent to talk to it or change its instructions, tools and files. Pin the ones you use most and they stay in the sidebar.</p>
             </div>
           )}
         </div>

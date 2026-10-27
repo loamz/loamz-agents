@@ -35,9 +35,9 @@ export function isSettingsTab(value: string | null): value is SettingsTab {
  *   /agents/<id>          → the conversation with that agent; /agents/<id>/info is its profile
  *   /view/<id>[/<chat>]   → that agent's own account, read only: its chat list and one conversation in it
  */
-export type ChatView = "scheduled" | "notifications" | "agents" | "groups" | "view";
+export type ChatView = "scheduled" | "notifications" | "agents" | "groups" | "view" | "marketplace";
 
-const VIEWS: readonly string[] = ["scheduled", "notifications", "agents", "groups", "view"];
+const VIEWS: readonly string[] = ["scheduled", "notifications", "agents", "groups", "view", "marketplace"];
 
 export function parseChatPath(pathname: string): {
   threadId: string | null;

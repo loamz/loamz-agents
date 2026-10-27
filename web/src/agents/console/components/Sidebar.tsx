@@ -5,6 +5,7 @@ import type { Thread } from "../types";
 import {
   ArrowLeft,
   Bell,
+  Store,
   CalendarClock,
   Check,
   ChevronsUpDown,
@@ -33,6 +34,7 @@ import { typingLine } from "../components/groups/text";
 import { buildChatItems, isOpenChat } from "../components/chats/items";
 import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
 import { useTheme } from "../contexts/ThemeContext";
+import { useConsoleNav } from "../contexts/ConsoleNav";
 import { useAuth } from "../contexts/AuthContext";
 import { useDisplayName } from "../lib/display-name";
 import { getVisibleSettingsTabGroups, type SettingsTab } from "./settings/SettingsPanel";
@@ -152,6 +154,7 @@ export function Sidebar({
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const [touchEnd, setTouchEnd] = useState<number | null>(null);
   const { theme, toggleTheme } = useTheme();
+  const nav = useConsoleNav();
   const { user, isAuthenticated, isAdmin, login, logout } = useAuth();
   const shownName = useDisplayName(user?.name);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -215,6 +218,7 @@ export function Sidebar({
       isActive: isNotificationsOpen,
       badge: unreadCount,
     },
+    ...(nav.openMarketplace ? [{ label: "Marketplace", icon: Store, onClick: nav.openMarketplace, isActive: nav.marketplaceOpen, badge: 0 }] : []),
   ];
 
   const handleTouchStart = (e: React.TouchEvent) => {

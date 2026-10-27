@@ -27,6 +27,8 @@ import { Sidebar } from "../components/Sidebar";
 import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
 import { SettingsPanel } from "../components/SettingsPanel";
 import { ScheduledPanel } from "../components/ScheduledPanel";
+import Marketplace from "../../marketplace/Marketplace";
+import { ConsoleNavContext } from "../contexts/ConsoleNav";
 import { ModelPicker } from "../components/ModelPicker";
 import { WaitingIndicator } from "../components/WaitingIndicator";
 import type { SettingsTab } from "../components/SettingsPanel";
@@ -166,6 +168,7 @@ function ChatPageContent() {
   const agentsPanelOpen = routeState.view === "agents";
   const groupsPanelOpen = routeState.view === "groups";
   const notificationsPanelOpen = routeState.view === "notifications";
+  const marketplacePanelOpen = routeState.view === "marketplace";
   const observePanelOpen = routeState.view === "view";
   const [unreadCount, setUnreadCount] = useState(0);
   const [scheduledCount, setScheduledCount] = useState(0);
@@ -365,6 +368,7 @@ function ChatPageContent() {
   const handleOpenScheduled = useCallback(() => openView("scheduled"), [openView]);
   const handleOpenAgents = useCallback(() => openView("agents"), [openView]);
   const handleOpenNotifications = useCallback(() => openView("notifications"), [openView]);
+  const handleOpenMarketplace = useCallback(() => openView("marketplace"), [openView]);
   const handleOpenGroup = useCallback((groupId: string | null) => openView("groups", groupId ?? undefined), [openView]);
   const handleSelectChat = useCallback(
     (kind: "agent" | "group" | "person", id: string | null, tab?: "info") => openView(kind === "agent" ? "agents" : "groups", id ? (tab ? `${id}/${tab}` : id) : undefined),
@@ -2415,7 +2419,8 @@ function ChatPageContent() {
   );
 
   return (
-    <div className="flex h-dvh min-h-dvh overflow-hidden bg-background text-foreground" suppressHydrationWarning>
+    <ConsoleNavContext.Provider value={{ openMarketplace: handleOpenMarketplace, marketplaceOpen: marketplacePanelOpen }}>
+    <div className="flex h-full min-h-0 overflow-hidden bg-background text-foreground" suppressHydrationWarning>
       {dropping && (
         <div
           className="pointer-events-none fixed inset-0 z-[9998] flex items-center justify-center bg-background/80 backdrop-blur-sm"
@@ -2502,7 +2507,7 @@ function ChatPageContent() {
       {/* Main Content */}
       <div className="flex min-w-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {!settingsPanelOpen && !scheduledPanelOpen && !notificationsPanelOpen && !agentsPanelOpen && !groupsPanelOpen && chatHeader}
+          {!settingsPanelOpen && !scheduledPanelOpen && !notificationsPanelOpen && !marketplacePanelOpen && !agentsPanelOpen && !groupsPanelOpen && chatHeader}
           <div className="pointer-events-none absolute left-3 top-1.5 z-20 flex gap-2">
             <button
               type="button"
@@ -2529,6 +2534,8 @@ function ChatPageContent() {
                 threadId={currentThreadId}
               />
             </div>
+          ) : marketplacePanelOpen ? (
+            <Marketplace />
           ) : scheduledPanelOpen ? (
             <ScheduledPanel onBack={() => handleCloseView()} onOpenThread={(threadId) => handleCloseView(threadId)} />
           ) : observePanelOpen ? (
@@ -2683,6 +2690,7 @@ function ChatPageContent() {
         </div>
       )}
     </div>
+    </ConsoleNavContext.Provider>
   );
 }
 

@@ -1,16 +1,16 @@
 "use client";
 
-import { ArrowLeft, Bell, CalendarClock, FileText, MessageSquare, MessagesSquare, LogOut, Moon, Plus, Search, Settings2, Sun, User, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bell, CalendarClock, FileText, MessageSquare, MessagesSquare, LogOut, Plus, Search, Settings2, Store, User, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Text, Tooltip, TooltipProvider, confirmAction } from "../../../design";
 import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
 import { LoamzMark } from "../components/LoamzMark";
 import { Avatar } from "../components/groups/Avatar";
 import { buildChatItems, isOpenChat } from "../components/chats/items";
+import { useConsoleNav } from "../contexts/ConsoleNav";
 import { useAuth } from "../contexts/AuthContext";
 import type { Agent } from "../lib/api/agents";
 import type { Group } from "../lib/api/groups";
-import { useTheme } from "../contexts/ThemeContext";
 import { fetchDocQuotaStatus } from "../lib/api/doc_quota";
 import { fetchRateLimitStatus } from "../lib/api/rate_limit";
 import { getVisibleSettingsTabGroups, type SettingsTab } from "./settings/SettingsPanel";
@@ -132,8 +132,8 @@ export function CollapsedRail({
   onSelectSettingsTab?: (tab: SettingsTab) => void;
   onBackToChat?: () => void;
 }) {
-  const { theme, toggleTheme } = useTheme();
   const { user, isAuthenticated, isAdmin, login, logout } = useAuth();
+  const nav = useConsoleNav();
   const [hoverLogo, setHoverLogo] = useState(false);
   const [messages, setMessages] = useState<{ used: number; limit: number } | null>(null);
   const [documents, setDocuments] = useState<{ used: number; limit: number } | null>(null);
@@ -194,9 +194,10 @@ export function CollapsedRail({
             <>
               <RailButton compact highlight icon={Plus} label="New chat" onClick={onNewChat} />
               <RailButton compact icon={Search} label="Search chats" onClick={onSearch} />
-              <RailButton compact icon={MessagesSquare} label="Agents and groups" onClick={onOpenAgents} active={isAgentsOpen || !!openGroupId} count={chatUnread} />
+              <RailButton compact icon={MessagesSquare} label="Agents" onClick={onOpenAgents} active={isAgentsOpen || !!openGroupId} count={chatUnread} />
               <RailButton compact icon={CalendarClock} label="Scheduled tasks" onClick={onOpenScheduled} active={isScheduledOpen} />
               <RailButton compact icon={Bell} label="Notifications" onClick={onOpenNotifications} active={isNotificationsOpen} count={unreadCount} />
+              {nav.openMarketplace && <RailButton compact icon={Store} label="Marketplace" onClick={nav.openMarketplace} active={nav.marketplaceOpen} />}
               {pinnedChats.length > 0 && (
                 <div className="mt-1 flex flex-col items-center gap-1.5 border-t border-border pt-2.5">
                   {pinnedChats.map((chat) => {
@@ -222,8 +223,6 @@ export function CollapsedRail({
         <div className="mt-auto flex flex-col items-center gap-1">
           {messages && <RailMeter icon={MessageSquare} label="Daily messages" used={messages.used} limit={messages.limit} />}
           {documents && <RailMeter icon={FileText} label="Daily documents" used={documents.used} limit={documents.limit} />}
-          <RailButton compact icon={theme === "dark" ? Sun : Moon} label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} onClick={toggleTheme} />
-
           {/* a gap, and a hairline, between the settings of the app above and who you are below */}
           <div className="my-1 h-px w-6 bg-border" aria-hidden />
           <Menu>

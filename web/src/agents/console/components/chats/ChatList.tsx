@@ -12,8 +12,6 @@ import { filterChatItems, type ChatFilter, type ChatItem } from "./items";
 const FILTERS: { value: ChatFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "unread", label: "Unread" },
-  { value: "groups", label: "Groups" },
-  { value: "agents", label: "Agents" },
 ];
 
 /** A list the server searches, filters and pages (an agent's chat list, which can be long): the list shows what it is given and asks for more. */
@@ -42,7 +40,7 @@ type Props = {
 };
 
 /** Your agents and groups as a chat list: search, filters, the pinned ones on top, and per row who said what last, who is typing and what you have not read. */
-export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onCollapse, title = "Chats", server }: Props) {
+export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onCollapse, title = "Agents", server }: Props) {
   const [ownQuery, setOwnQuery] = useState("");
   const [ownFilter, setOwnFilter] = useState<ChatFilter>("all");
   const query = server ? server.query : ownQuery;
@@ -86,12 +84,11 @@ export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onC
           {onNew && (
             <Menu>
               <MenuTrigger asChild>
-                <Button variant="primary" size="icon" aria-label="New chat" className="rounded-full">
+                <Button variant="primary" size="icon" aria-label="New agent" className="rounded-full">
                   <Plus />
                 </Button>
               </MenuTrigger>
               <MenuContent align="end">
-                <MenuItem onSelect={() => onNew("group")}>New group</MenuItem>
                 <MenuItem onSelect={() => onNew("agent")}>New agent</MenuItem>
               </MenuContent>
             </Menu>
@@ -99,7 +96,7 @@ export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onC
         </div>
         <label className="flex h-9 items-center gap-2 rounded-full bg-card px-3 text-sm focus-within:ring-1 focus-within:ring-accent">
           <Search className="shrink-0 text-muted" aria-hidden />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={onNew ? "Search or start a new chat" : "Search chats"} aria-label="Search chats" className="h-auto border-0 bg-transparent p-0 focus:ring-0" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={onNew ? "Search agents" : "Search chats"} aria-label="Search chats" className="h-auto border-0 bg-transparent p-0 focus:ring-0" />
         </label>
         <div role="group" aria-label="Show" className="flex gap-2 overflow-x-auto">
           {filters.map((f) => (
@@ -119,7 +116,7 @@ export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onC
       <ul className="scroll-area min-h-0 flex-1 px-2 pb-4">
         {shown.length === 0 && (
           <li className="px-4 py-10 text-center text-sm text-muted">
-            {server?.loading ? "Loading…" : server && !query.trim() && filter === "all" ? server.empty : items.length === 0 && !server ? "No chats yet. Make an agent to begin." : "Nothing matches."}
+            {server?.loading ? "Loading…" : server && !query.trim() && filter === "all" ? server.empty : items.length === 0 && !server ? "No agents yet. Make one to begin." : "Nothing matches."}
           </li>
         )}
         {shown.map((item, index) => {
