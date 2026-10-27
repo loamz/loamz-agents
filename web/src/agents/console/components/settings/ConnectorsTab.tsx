@@ -1,78 +1,55 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { Loader2 } from "lucide-react";
-import { Badge, Button, Page, SettingGroup } from "../../../../design";
-import { GitHubIcon, GoogleIcon, SpotifyIcon } from "./icons";
+import { Plug } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Badge, Button, Page, PageEmpty, SettingGroup } from "../../../../design";
+import { useConsoleNav } from "../../contexts/ConsoleNav";
+import { Logo } from "../../../marketplace/Logo";
+import { RealMarketplaceApi } from "../../../marketplace/realApi";
+import type { Install, Listing } from "../../../marketplace/api";
 
-interface ConnectorsTabProps {
-  spotifyAuth: boolean;
-  workspaceAuth: boolean;
-  loginWithSpotify: () => void;
-  loginWithWorkspace: () => void;
-  handleDisconnectSpotify: () => void;
-  handleDisconnectWorkspace: () => void;
-  disconnectingApp: "spotify" | "workspace" | null;
-}
+/** The accounts this person connected through the Marketplace, with the one thing to do about each. Finding and adding more happens in the Marketplace. */
+export function ConnectorsTab() {
+  const nav = useConsoleNav();
+  const [api] = useState(() => new RealMarketplaceApi());
+  const [rows, setRows] = useState<{ item: Listing; state: Install }[] | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
 
-/** One account the assistant can use: what it is, what it gives, whether it is connected, and the one thing you can do about it. */
-function ConnectorRow({ icon, name, description, status, action }: { icon: ReactNode; name: string; description: string; status: ReactNode; action?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5">
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-badge text-foreground">{icon}</div>
-      <div className="min-w-0 flex-1 basis-56">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-sm font-medium text-foreground">{name}</p>
-          {status}
-        </div>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted">{description}</p>
-      </div>
-      {action && <div className="ml-auto flex shrink-0 items-center gap-2">{action}</div>}
-    </div>
-  );
-}
+  const load = useCallback(async () => {
+    try {
+      const [items, installs] = await Promise.all([api.list({ kind: "Connector" }), api.installs()]);
+      setRows(installs.flatMap((state) => { const item = items.find((i) => i.id === state.id); return item ? [{ item, state }] : []; }));
+      setError("");
+    } catch { setError("We could not load your connected accounts. Please try again."); }
+  }, [api]);
+  useEffect(() => { void load(); }, [load]);
 
-export function ConnectorsTab({
-  spotifyAuth,
-  workspaceAuth,
-  handleDisconnectSpotify,
-  loginWithWorkspace,
-  handleDisconnectWorkspace,
-  disconnectingApp,
-}: ConnectorsTabProps) {
-  const connected = <Badge tone="success">Connected</Badge>;
-  const disconnect = (busy: boolean, onClick: () => void) => (
-    <Button variant="danger" disabled={busy} onClick={onClick}>
-      {busy && <Loader2 className="animate-spin" />}
-      {busy ? "Disconnecting…" : "Disconnect"}
-    </Button>
-  );
+  const disconnect = async (id: string) => { setBusy(id); try { await api.remove(id); await load(); } catch { setError("That could not be disconnected. Please try again."); } finally { setBusy(""); } };
+  const browse = nav.openMarketplace && <Button variant="primary" onClick={nav.openMarketplace}>Browse connectors</Button>;
 
   return (
-    <Page title="Connectors" subtitle="Accounts the assistant can use for you. It only reaches what you connect here, and you can disconnect at any time.">
+    <Page title="Connectors" subtitle="Accounts the assistant can use for you. It only reaches what you connect, and you can disconnect at any time.">
       <div className="w-full max-w-3xl space-y-6">
-        <SettingGroup title="Your accounts">
-          <ConnectorRow
-            icon={<GoogleIcon className="size-5" />}
-            name="Google Workspace"
-            description="Lets the assistant read and write your Drive files, Calendar events and Gmail."
-            status={workspaceAuth ? connected : <Badge>Not connected</Badge>}
-            action={
-              workspaceAuth ? disconnect(disconnectingApp === "workspace", handleDisconnectWorkspace) : <Button variant="primary" onClick={loginWithWorkspace}>Connect</Button>
-            }
-          />
-          <ConnectorRow
-            icon={<SpotifyIcon className="size-5 text-success" />}
-            name="Spotify"
-            description="Plays and controls your music. Needs Spotify Premium."
-            status={spotifyAuth ? connected : <Badge tone="warning">Unavailable</Badge>}
-            action={spotifyAuth && disconnect(disconnectingApp === "spotify", handleDisconnectSpotify)}
-          />
-        </SettingGroup>
-
-        <SettingGroup title="Coming soon">
-          <ConnectorRow icon={<GitHubIcon className="size-5" />} name="GitHub" description="Search your repositories’ docs and markdown from a chat." status={<Badge>Soon</Badge>} />
-        </SettingGroup>
+        {error && <div role="alert" className="text-sm text-danger">{error} <Button onClick={() => void load()}>Try again</Button></div>}
+        {rows === null && !error ? <p aria-busy="true" className="py-10 text-center text-sm text-muted">Loading…</p>
+        : rows && rows.length === 0 ? <PageEmpty icon={Plug} title="No accounts connected yet" action={browse}>Connect Notion, Todoist, Linear and more, and the assistant can work with them for you.</PageEmpty>
+        : rows && (
+          <SettingGroup title="Your accounts">
+            {rows.map(({ item, state }) => (
+              <div key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5">
+                <Logo item={item} />
+                <div className="min-w-0 flex-1 basis-56">
+                  <div className="flex flex-wrap items-center gap-2"><p className="text-sm font-medium text-foreground">{item.name}</p>
+                    {state.connection === "attention" ? <Badge tone="warning">Needs attention</Badge> : <Badge tone="success">{state.enabled ? "Connected" : "Connected, off"}</Badge>}</div>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">{item.tagline}</p>
+                </div>
+                <Button variant="danger" disabled={busy === item.id} onClick={() => void disconnect(item.id)}>{busy === item.id ? "Disconnecting…" : "Disconnect"}</Button>
+              </div>
+            ))}
+            {nav.openMarketplace && <div className="px-4 py-3"><Button onClick={nav.openMarketplace}>Add another in the Marketplace</Button></div>}
+          </SettingGroup>
+        )}
       </div>
     </Page>
   );

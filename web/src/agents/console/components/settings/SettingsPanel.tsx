@@ -467,17 +467,7 @@ export function SettingsPanel({
       >
         {activeTab === "general" && <GeneralTab onOpenTab={handleInlineTabChange} />}
 
-        {activeTab === "apps" && (
-          <ConnectorsTab
-            spotifyAuth={spotifyAuth}
-            workspaceAuth={workspaceAuth}
-            loginWithSpotify={loginWithSpotify}
-            loginWithWorkspace={loginWithWorkspace}
-            handleDisconnectSpotify={handleDisconnectSpotify}
-            handleDisconnectWorkspace={handleDisconnectWorkspace}
-            disconnectingApp={disconnectingApp}
-          />
-        )}
+        {activeTab === "apps" && <ConnectorsTab />}
 
         {activeTab === "llm" && (
           <ModelsTab
