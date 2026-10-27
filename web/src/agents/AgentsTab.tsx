@@ -135,11 +135,11 @@ export default function AgentsTab() {
           <div className="mt-2 flex gap-2"><Button variant="primary" size="md" onClick={() => { remember(agent.id); setConsent(false); const v = text.trim(); if (v) { setText(""); void run(v); } }}>Allow</Button><Button onClick={() => setConsent(false)}>Not now</Button></div>
         </div>
       )}
-      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="rounded-2xl border border-border bg-card p-2 shadow-sm focus-within:border-accent/60">
+      <form onSubmit={(e) => { e.preventDefault(); submit(); }} className="rounded-2xl border border-border bg-card p-2 shadow-sm focus-within:border-border-hover">
         <label htmlFor="agent-input" className="sr-only">Message</label>
         <textarea id="agent-input" ref={input} rows={1} value={text} disabled={busy} placeholder="Ask anything" onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } }}
-          className="max-h-40 min-h-control-lg w-full resize-none bg-transparent px-2 py-2 text-sm text-foreground placeholder:text-muted focus:outline-none" />
+          className="max-h-40 min-h-control-lg w-full resize-none bg-transparent px-2 py-2 text-sm text-foreground placeholder:text-muted focus:outline-none focus-visible:outline-none" />
         <div className="flex items-center gap-1">
           <Button size="icon" variant="ghost" aria-label="Attach a file" title="Attach a file (coming soon)" disabled><Paperclip /></Button>
           <span className="flex-1" />
