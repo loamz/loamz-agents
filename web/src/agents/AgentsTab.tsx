@@ -1,4 +1,4 @@
-import { PanelLeft, MessageSquare, Bell, CalendarClock, ChevronDown, ListChecks, Plus, Search, ShieldCheck, SquarePen, FileText, ChartColumn, ArrowUp, Menu as MenuIcon, X, Square } from "lucide-react";
+import { PanelLeft, Bell, CalendarClock, ChevronDown, ListChecks, Plus, Search, ShieldCheck, SquarePen, FileText, ChartColumn, ArrowUp, Menu as MenuIcon, X, Square } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "../Avatar";
 import { Mark } from "../Mark";
@@ -21,7 +21,7 @@ function remember(id: string) { try { localStorage.setItem(consentKey(id), "1");
 
 /** The Agents tab, laid out like the Loamz console: a sidebar of places and recent conversations, a welcome with starters,
  * and one composer. It runs on sample data until the agents server is connected (X13). */
-export default function AgentsTab({ name = "You", email = "", onLeave }: { name?: string; email?: string; onLeave?: () => void }) {
+export default function AgentsTab({ name = "You", email = "" }: { name?: string; email?: string }) {
   const [api] = useState(() => new FakeAgentsApi());
   const [agents, setAgents] = useState<Agent[]>([]);
   const [threads, setThreads] = useState<(Thread & { agent: string })[]>([]);
@@ -86,7 +86,7 @@ export default function AgentsTab({ name = "You", email = "", onLeave }: { name?
   const sidebar = (
     <aside aria-label="Conversations" className={cn("flex h-full w-full flex-col gap-3 border-r border-border bg-sidebar p-3", rail ? "sm:w-14 sm:items-center sm:px-2" : "sm:w-72 sm:shrink-0")}>
       <div className={cn("flex items-center gap-2", rail ? "sm:flex-col" : "justify-between")}>
-        <Button variant="ghost" size="icon" aria-label="Back to chats" title="Back to chats" onClick={onLeave}><Mark size={20} /></Button>
+        <Mark size={20} />
         {!rail && <strong className="flex-1 truncate text-sm font-semibold text-foreground">Agents</strong>}
         <Button size="icon" variant="ghost" className="hidden sm:inline-flex" aria-label={rail ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed((v) => !v)}><PanelLeft /></Button>
         <Button size="icon" variant="ghost" className="sm:hidden" aria-label="Close menu" onClick={() => setMenu(false)}><X /></Button>
@@ -95,7 +95,6 @@ export default function AgentsTab({ name = "You", email = "", onLeave }: { name?
         {([[SquarePen, "New chat", view === "chat" && !thread, fresh, 0], [CalendarClock, "Scheduled", view === "scheduled", () => { setView("scheduled"); setMenu(false); }, 0], [ShieldCheck, "Approvals", view === "approvals", () => { setView("approvals"); setMenu(false); }, pending], [Bell, "Notifications", view === "notifications", () => { setView("notifications"); setMenu(false); }, 0]] as const).map(([Icon, label, active, go, badge]) => rail ? (
           <Button key={label} variant="ghost" size="icon" className={cn(active && "bg-accent/12 text-accent")} aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={go}><Icon /></Button>
         ) : <NavItem key={label} icon={Icon} active={active} badge={badge} onClick={go}>{label}</NavItem>)}
-        {!rail && onLeave && <NavItem icon={MessageSquare} onClick={onLeave}>Back to chats</NavItem>}
       </nav>
       {!rail && (<>
       <label className="relative block">
