@@ -1,12 +1,14 @@
-import { Mic, Paperclip, PanelLeft, Bell, CalendarClock, ChevronDown, ListChecks, Plus, Search, ShieldCheck, SquarePen, FileText, ChartColumn, ArrowUp, Menu as MenuIcon, X, Square } from "lucide-react";
+import { Mic, Paperclip, PanelLeft, Bell, CalendarClock, ChevronDown, ListChecks, Plus, Search, ShieldCheck, SquarePen, FileText, ChartColumn, ArrowUp, Menu as MenuIcon, X, Square, Store } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mark } from "../Mark";
 import { Button, NavItem, Tooltip, TooltipProvider, cn } from "../design";
 import type { Agent, AgentsApi, Message, Thread } from "./api";
 import { FakeAgentsApi } from "./fakeApi";
 import { RealAgentsApi } from "./realApi";
+import Marketplace from "./marketplace/Marketplace";
+import { FakeMarketplaceApi } from "./marketplace/fakeCatalog";
 
-type View = "chat" | "scheduled" | "approvals" | "notifications";
+type View = "chat" | "scheduled" | "approvals" | "notifications" | "marketplace";
 
 const SUGGESTIONS = [
   { icon: FileText, text: "Summarize a document" },
@@ -37,6 +39,7 @@ function UsageRing({ used, limit }: { used: number; limit: number }) {
 export default function AgentsTab() {
   const [demo] = useState(() => new URLSearchParams(window.location.search).get("demo") === "agents");
   const [api] = useState<AgentsApi>(() => (demo ? new FakeAgentsApi() : new RealAgentsApi()));
+  const [marketplaceApi] = useState(() => new FakeMarketplaceApi());
   const [agents, setAgents] = useState<Agent[]>([]);
   const [threads, setThreads] = useState<(Thread & { agent: string })[]>([]);
   const [thread, setThread] = useState<Thread | null>(null);
@@ -106,7 +109,7 @@ export default function AgentsTab() {
         <Button size="icon" variant="ghost" className="sm:hidden" aria-label="Close menu" onClick={() => setMenu(false)}><X /></Button>
       </div>
       <nav aria-label="Agents" className="flex flex-col gap-0.5">
-        {([[SquarePen, "New chat", view === "chat" && !thread, fresh, 0], [CalendarClock, "Scheduled", view === "scheduled", () => { setView("scheduled"); setMenu(false); }, 0], [ShieldCheck, "Approvals", view === "approvals", () => { setView("approvals"); setMenu(false); }, pending], [Bell, "Notifications", view === "notifications", () => { setView("notifications"); setMenu(false); }, 0]] as const).map(([Icon, label, active, go, badge]) => rail ? (
+        {([[SquarePen, "New chat", view === "chat" && !thread, fresh, 0], [CalendarClock, "Scheduled", view === "scheduled", () => { setView("scheduled"); setMenu(false); }, 0], [ShieldCheck, "Approvals", view === "approvals", () => { setView("approvals"); setMenu(false); }, pending], [Bell, "Notifications", view === "notifications", () => { setView("notifications"); setMenu(false); }, 0], [Store, "Marketplace", view === "marketplace", () => { setView("marketplace"); setMenu(false); }, 0]] as const).map(([Icon, label, active, go, badge]) => rail ? (
           <Button key={label} variant="ghost" size="icon" className={cn(active && "bg-accent/12 text-accent")} aria-label={label} title={label} aria-current={active ? "page" : undefined} onClick={go}><Icon /></Button>
         ) : <NavItem key={label} icon={Icon} active={active} badge={badge} onClick={go}>{label}</NavItem>)}
       </nav>
@@ -164,9 +167,10 @@ export default function AgentsTab() {
     <section aria-label="Agent chat" className="flex min-w-0 flex-1 flex-col bg-background">
       <header className="flex h-control-lg items-center gap-2 border-b border-border px-3 sm:hidden">
         <Button size="icon" variant="ghost" aria-label="Open menu" onClick={() => setMenu(true)}><MenuIcon /></Button>
-        <strong className="text-sm">{thread?.title ?? "New chat"}</strong>
+        <strong className="text-sm">{view === "marketplace" ? "Marketplace" : thread?.title ?? "New chat"}</strong>
       </header>
-      {view === "scheduled" ? empty("Nothing scheduled yet", "Ask an agent to do something every morning or every week, and it appears here.")
+      {view === "marketplace" ? <Marketplace api={marketplaceApi} />
+        : view === "scheduled" ? empty("Nothing scheduled yet", "Ask an agent to do something every morning or every week, and it appears here.")
         : view === "notifications" ? empty("You are all caught up", "Things agents want you to know show up here.")
         : view === "approvals" ? empty(pending ? `${pending} waiting for you` : "Nothing needs your approval", "When an agent wants to do something that needs your yes, you answer it here.")
         : !thread && messages.length === 0 ? (
