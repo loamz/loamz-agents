@@ -9,7 +9,6 @@ import { NotificationsPage } from "./NotificationsPage";
 import { RealAgentsApi } from "./realApi";
 import { ScheduledPage } from "./ScheduledPage";
 import Marketplace from "./marketplace/Marketplace";
-import { FakeMarketplaceApi } from "./marketplace/fakeCatalog";
 
 type View = "chat" | "scheduled" | "approvals" | "notifications" | "marketplace";
 
@@ -42,7 +41,6 @@ function UsageRing({ used, limit }: { used: number; limit: number }) {
 export default function AgentsTab({ start = "chat" }: { start?: View }) {
   const [demo] = useState(() => new URLSearchParams(window.location.search).get("demo") === "agents");
   const [api] = useState<AgentsApi>(() => (demo ? new FakeAgentsApi() : new RealAgentsApi()));
-  const [marketplaceApi] = useState(() => new FakeMarketplaceApi());
   const [agents, setAgents] = useState<Agent[]>([]);
   const [threads, setThreads] = useState<(Thread & { agent: string })[]>([]);
   const [thread, setThread] = useState<Thread | null>(null);
@@ -224,7 +222,7 @@ export default function AgentsTab({ start = "chat" }: { start?: View }) {
         {view === "chat" && (thread || messages.length > 0) && <Button size="icon" variant="ghost" aria-label="New chat" onClick={fresh}><SquarePen /></Button>}
       </header>
       {view === "marketplace" ? (
-        <Marketplace api={marketplaceApi} />
+        <Marketplace />
       ) : view === "scheduled" ? (
         <ScheduledPage api={api} />
       ) : view === "approvals" ? (
