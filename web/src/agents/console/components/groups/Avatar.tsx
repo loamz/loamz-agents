@@ -43,7 +43,7 @@ export function Avatar({ name, src, className, isBot, badgeClassName }: AvatarPr
           badgeClassName
         )}
       >
-        <Bot className="size-[65%] text-current" strokeWidth={2.5} />
+        <Bot className="icon-free size-[65%] text-current" strokeWidth={2.5} />
       </span>
     </span>
   );

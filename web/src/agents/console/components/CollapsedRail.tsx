@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowLeft, Bell, Bot, CalendarClock, FileText, MessageSquare, MessagesSquare, LogOut, Plus, Search, Settings2, Store, User, type LucideIcon } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Bell, Bot, CalendarClock, MessagesSquare, LogOut, Plus, Search, Store, User, type LucideIcon } from "lucide-react";
+import { useMemo, useState } from "react";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Text, Tooltip, TooltipProvider, confirmAction } from "../../../design";
 import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
 import { Avatar } from "../components/groups/Avatar";
@@ -10,8 +10,6 @@ import { useConsoleNav } from "../contexts/ConsoleNav";
 import { useAuth } from "../contexts/AuthContext";
 import type { Agent } from "../lib/api/agents";
 import type { Group } from "../lib/api/groups";
-import { fetchDocQuotaStatus } from "../lib/api/doc_quota";
-import { fetchRateLimitStatus } from "../lib/api/rate_limit";
 import { getVisibleSettingsTabGroups, type SettingsTab } from "./settings/SettingsPanel";
 
 /** Every item in the rail sits on the same 44px square, so icons, meters and the avatar share one grid and one hover. */
@@ -36,7 +34,7 @@ function RailButton({ icon: Icon, label, onClick, active, count, compact, highli
         onClick={onClick}
         aria-label={label}
         aria-current={active ? "page" : undefined}
-        className={cn("relative h-auto! w-full flex-col gap-1 rounded-xl px-1 py-2 text-muted", compact && "size-11 h-11! w-11 py-0", active ? "bg-accent/12 text-accent hover:bg-accent/12" : highlight ? "text-accent-2 hover:bg-accent-2/12" : "hover:text-foreground")}
+        className={cn("relative h-auto! w-full flex-col gap-1 rounded-xl px-1 py-2 text-muted", compact && "size-11 h-11! w-11 py-0", active ? "bg-accent/20 text-accent hover:bg-accent/20" : highlight ? "text-accent-2 hover:bg-accent-2/12" : "hover:text-foreground")}
       >
         <span className="relative">
           <Icon aria-hidden />
@@ -57,24 +55,6 @@ function RailChat({ name, avatar, active, unread, typing, onClick }: { name: str
         {unread > 0 && !active && <Count n={unread} />}
         {typing && <span className="absolute bottom-0.5 right-0.5 size-2.5 rounded-full bg-success ring-2 ring-card" aria-hidden />}
       </Button>
-    </Tooltip>
-  );
-}
-
-/** A daily limit as an icon with a thin ring that fills as it is used (calm until 75%, then amber, then red). Same slot as the buttons. */
-function RailMeter({ icon: Icon, label, used, limit }: { icon: LucideIcon; label: string; used: number; limit: number }) {
-  const spent = limit > 0 ? Math.min(1, used / limit) : 0;
-  const tone = spent >= 1 ? "text-danger" : spent >= 0.75 ? "text-warning" : "text-accent";
-  const circumference = 2 * Math.PI * 19;
-  return (
-    <Tooltip label={`${label}: ${Math.max(0, limit - used)} of ${limit} left`} side="right">
-      <div role="img" aria-label={`${label}: ${used} of ${limit} used`} className={SLOT}>
-        <svg className="absolute inset-0 size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden>
-          <circle cx="22" cy="22" r="19" fill="none" strokeWidth="2" className="stroke-border" />
-          <circle cx="22" cy="22" r="19" fill="none" strokeWidth="2" strokeLinecap="round" className={`stroke-current ${tone}`} strokeDasharray={circumference} strokeDashoffset={circumference * (1 - spent)} />
-        </svg>
-        <Icon className="size-5" aria-hidden />
-      </div>
     </Tooltip>
   );
 }
@@ -134,25 +114,6 @@ export function CollapsedRail({
   const { user, isAuthenticated, isAdmin, login, logout } = useAuth();
   const nav = useConsoleNav();
   const [hoverLogo, setHoverLogo] = useState(false);
-  const [messages, setMessages] = useState<{ used: number; limit: number } | null>(null);
-  const [documents, setDocuments] = useState<{ used: number; limit: number } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      const [rate, docs] = await Promise.all([fetchRateLimitStatus(), fetchDocQuotaStatus()]);
-      if (cancelled) return;
-      setMessages(rate?.enabled ? { used: rate.used, limit: rate.limit } : null);
-      setDocuments(docs?.enabled ? { used: docs.used, limit: docs.limit } : null);
-    }
-    void load();
-    const id = setInterval(() => void load(), 30_000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, []);
-
   const pinnedChats = useMemo(() => buildChatItems(agents, groups).filter((i) => i.pinned), [agents, groups]);
   const chatUnread = groups.reduce((n, g) => n + g.unread, 0);
 
@@ -160,7 +121,7 @@ export function CollapsedRail({
 
   return (
     <TooltipProvider>
-      <div className="hidden w-14 shrink-0 flex-col items-center gap-1 border-r border-border bg-card px-1.5 py-3 lg:flex">
+      <div className="console-side hidden w-14 shrink-0 flex-col items-center gap-1 border-r border-border bg-card px-1.5 py-3 lg:flex">
         <Tooltip label="Open sidebar" side="right">
           <Button
             variant="ghost"
@@ -193,7 +154,6 @@ export function CollapsedRail({
             <>
               <RailButton compact highlight icon={Plus} label="New chat" onClick={onNewChat} />
               <RailButton compact icon={Search} label="Search chats" onClick={onSearch} />
-              <RailButton compact icon={Bot} label="Your agents" onClick={onOpenAgents} active={isAgentsOpen || !!openGroupId} count={chatUnread} />
               <RailButton compact icon={CalendarClock} label="Scheduled tasks" onClick={onOpenScheduled} active={isScheduledOpen} />
               <RailButton compact icon={Bell} label="Notifications" onClick={onOpenNotifications} active={isNotificationsOpen} count={unreadCount} />
               {nav.openMarketplace && <RailButton compact icon={Store} label="Marketplace" onClick={nav.openMarketplace} active={nav.marketplaceOpen} />}
@@ -219,12 +179,6 @@ export function CollapsedRail({
           )}
         </div>
 
-        <div className="mt-auto flex flex-col items-center gap-1">
-          {messages && <RailMeter icon={MessageSquare} label="Daily messages" used={messages.used} limit={messages.limit} />}
-          {documents && <RailMeter icon={FileText} label="Daily documents" used={documents.used} limit={documents.limit} />}
-          <div className="my-1 h-px w-6 bg-border" aria-hidden />
-          <RailButton compact icon={Settings2} label="Settings" onClick={() => onOpenSettings("general")} />
-        </div>
       </div>
     </TooltipProvider>
   );

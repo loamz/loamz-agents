@@ -43,7 +43,8 @@ export function useThreads(
         : false;
 
       if (currentThreadId && !hasCurrentThread && autoSelectFirstThread && !hasAutoSelected.current && !(await isAgentThread())) {
-        selectThread(fetchedThreads[0].id);
+        // An agent's conversation belongs to the Chats tab, so it is never the one picked here.
+        selectThread(fetchedThreads.find((thread: Thread) => !thread.agent_id)?.id ?? null);
       }
       hasAutoSelected.current = true;
     } catch (error) {

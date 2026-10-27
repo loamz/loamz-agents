@@ -198,13 +198,6 @@ export function Sidebar({
   const chatQuickActions = [
     { label: "New chat", icon: SquarePen, onClick: onNewChat },
     {
-      label: "Your agents",
-      icon: Bot,
-      onClick: onOpenAgents || (() => {}),
-      isActive: isAgentsOpen || !!openGroupId,
-      badge: groups.reduce((n, g) => n + g.unread, 0),
-    },
-    {
       label: "Scheduled",
       icon: CalendarClock,
       onClick: onOpenScheduled || (() => {}),
@@ -243,7 +236,7 @@ export function Sidebar({
   return (
     <>
       <aside
-        className="flex h-full min-h-0 w-full flex-col overflow-hidden border-r border-border bg-card shadow-2xl lg:shadow-none"
+        className="console-side flex h-full min-h-0 w-full flex-col overflow-hidden border-r border-border bg-card shadow-2xl lg:shadow-none"
         suppressHydrationWarning
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
@@ -336,7 +329,7 @@ export function Sidebar({
                       onClick={row.open}
                       aria-current={row.active ? "page" : undefined}
                       title={row.title}
-                      className={cn("h-auto! min-h-0 w-full justify-start gap-3 whitespace-normal rounded-lg px-2.5 py-2 text-left font-normal", row.active ? "bg-accent/12" : "hover:bg-card-hover")}
+                      className={cn("h-auto! min-h-0 w-full justify-start gap-3 whitespace-normal rounded-lg px-2.5 py-2 text-left font-normal", row.active ? "bg-accent/20" : "hover:bg-card-hover")}
                     >
                       <Avatar name={row.name} src={row.avatar} />
                       <span className="min-w-0 flex-1">
@@ -371,10 +364,6 @@ export function Sidebar({
             />
           </>
         )}
-
-        <div className="mt-auto border-t border-border px-2 pb-3 pt-2">
-          <NavItem icon={Settings2} onClick={() => onOpenSettings("general")} active={isSettingsMode}>Settings</NavItem>
-        </div>
       </aside>
 
     </>

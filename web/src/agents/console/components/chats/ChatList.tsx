@@ -84,8 +84,8 @@ export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onC
           {onNew && (
             <Menu>
               <MenuTrigger asChild>
-                <Button variant="primary" size="icon" aria-label="New agent" className="rounded-full">
-                  <Plus />
+                <Button variant="primary" size="icon" aria-label="New agent" className="agents-new rounded-full">
+                  <Plus size={24} />
                 </Button>
               </MenuTrigger>
               <MenuContent align="end">
@@ -113,7 +113,7 @@ export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onC
                 variant="ghost"
                 onClick={() => onSelect(item)}
                 aria-current={open ? "page" : undefined}
-                className={cn("h-auto! min-h-0 w-full justify-start gap-3 whitespace-normal rounded-lg px-3 py-2.5 text-left font-normal", open ? "bg-accent/12" : "hover:bg-card-hover")}
+                className={cn("h-auto! min-h-0 w-full justify-start gap-3 whitespace-normal rounded-lg px-3 py-2.5 text-left font-normal", open ? "bg-accent/20" : "hover:bg-card-hover")}
               >
                 <Avatar name={item.name} src={item.avatar} className="size-10 text-base" isBot badgeClassName="size-[16px] -bottom-0.5 -right-0.5 ring-2 ring-card" />
                 <span className="min-w-0 flex-1">

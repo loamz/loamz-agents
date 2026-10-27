@@ -19,7 +19,6 @@ import {
   ArrowUpRight,
   X,
   Download,
-  GitFork,
   ThumbsUp,
   ThumbsDown,
   Activity,
@@ -390,7 +389,6 @@ type Props = {
   /** Open a citation's source file in the side panel, at its cited page. */
   onOpenSource?: (source: CitationSource) => void;
   messageId?: string;
-  onForkBranch?: (messageId: string) => void;
   /** Rate this answer (shown on the latest answer): -1 bad, 1 good, 0 takes it back. */
   onRate?: (value: -1 | 0 | 1) => void;
   rating?: -1 | 0 | 1;
@@ -422,7 +420,6 @@ export function MessageBubble({
   sources,
   onOpenSource,
   messageId,
-  onForkBranch,
   onRate,
   rating = 0,
   onInspect,
@@ -889,7 +886,6 @@ export function MessageBubble({
                       />
                     )}
                   </div>
-                  {speaker && timestamp && <p className="px-3 pb-2 text-right text-2xs text-muted">{formatTime(timestamp)}</p>}
                   {isLongUserMessage && (
                     <div className="px-4 pb-2.5 pt-1 flex justify-start">
                       <button
@@ -927,21 +923,9 @@ export function MessageBubble({
                        aria-label="Copy message">
                         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
-                      {onForkBranch && messageId && (
-                        <button
-                          type="button"
-                          onClick={() => onForkBranch(messageId)}
-                          className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
-                          title="Fork branch from here"
-                          aria-label="Fork branch from here"
-                          style={{ minWidth: "unset", minHeight: "unset" }}
-                        >
-                          <GitFork className="w-3.5 h-3.5" />
-                        </button>
-                      )}
                     </div>
                   )}
-                  {timestamp && !speaker && (
+                  {timestamp && (
                     <span className="text-[11px] text-muted select-none">
                       {formatTime(timestamp)}
                     </span>
@@ -955,6 +939,52 @@ export function MessageBubble({
       </>
     );
   }
+
+  /* The copy, read-aloud, regenerate and rate buttons with the time: inside a plain reply, and below the bubble in a messenger chat. */
+  const actions = safeContent ? (
+      <div className={speaker ? "mt-1 flex items-center gap-0.5 pl-1" : "flex items-center gap-0.5"}>
+      <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
+        <button
+          onClick={copyToClipboard}
+          className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
+          title="Copy"
+         aria-label="Copy">
+          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+        </button>
+        <AudioPlayer text={safeContent} />
+        {onRegenerate && (
+          <button
+            onClick={onRegenerate}
+            className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
+            title="Regenerate"
+           aria-label="Regenerate">
+            <RotateCw className="w-3.5 h-3.5" />
+          </button>
+        )}
+        {onRate && (
+          <>
+            <Button variant="ghost" size="icon" className={`size-6 ${rating === 1 ? "text-success" : "text-muted"}`} onClick={() => onRate(rating === 1 ? 0 : 1)} aria-label="Good answer" aria-pressed={rating === 1}>
+              <ThumbsUp />
+            </Button>
+            <Button variant="ghost" size="icon" className={`size-6 ${rating === -1 ? "text-danger" : "text-muted"}`} onClick={() => onRate(rating === -1 ? 0 : -1)} aria-label="Bad answer" aria-pressed={rating === -1}>
+              <ThumbsDown />
+            </Button>
+          </>
+        )}
+        {onInspect && (
+          <Button variant="ghost" size="icon" className="size-6 text-muted" onClick={onInspect} aria-label="Run details">
+            <Activity />
+          </Button>
+        )}
+        {timestamp && !speaker && (
+          <span className="text-[11px] ml-1.5 text-muted">
+            {formatTime(timestamp)}
+          </span>
+        )}
+      </div>
+      {timestamp && speaker && <span className="order-first mr-2 text-[11px] text-muted select-none">{formatTime(timestamp)}</span>}
+      </div>
+  ) : null;
 
   /* ── Assistant message: left-aligned, clean layout ── */
   return (
@@ -1303,67 +1333,14 @@ export function MessageBubble({
               </details>
             )}
 
-            {/* Action buttons — fade in on hover */}
-            {safeContent && (
-              <div className="flex items-center gap-0.5">
-              <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-                <button
-                  onClick={copyToClipboard}
-                  className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
-                  title="Copy"
-                 aria-label="Copy">
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                </button>
-                <AudioPlayer text={safeContent} />
-                {onRegenerate && (
-                  <button
-                    onClick={onRegenerate}
-                    className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
-                    title="Regenerate"
-                   aria-label="Regenerate">
-                    <RotateCw className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {onForkBranch && messageId && (
-                  <button
-                    onClick={() => onForkBranch(messageId)}
-                    className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
-                    title="Fork branch from here"
-                    aria-label="Fork branch from here"
-                  >
-                    <GitFork className="w-3.5 h-3.5" />
-                  </button>
-                )}
-                {onRate && (
-                  <>
-                    <Button variant="ghost" size="icon" className={`size-6 ${rating === 1 ? "text-success" : "text-muted"}`} onClick={() => onRate(rating === 1 ? 0 : 1)} aria-label="Good answer" aria-pressed={rating === 1}>
-                      <ThumbsUp />
-                    </Button>
-                    <Button variant="ghost" size="icon" className={`size-6 ${rating === -1 ? "text-danger" : "text-muted"}`} onClick={() => onRate(rating === -1 ? 0 : -1)} aria-label="Bad answer" aria-pressed={rating === -1}>
-                      <ThumbsDown />
-                    </Button>
-                  </>
-                )}
-                {onInspect && (
-                  <Button variant="ghost" size="icon" className="size-6 text-muted" onClick={onInspect} aria-label="Run details">
-                    <Activity />
-                  </Button>
-                )}
-                {timestamp && !speaker && (
-                  <span className="text-[11px] ml-1.5 text-muted">
-                    {formatTime(timestamp)}
-                  </span>
-                )}
-              </div>
-              {timestamp && speaker && <span className="ml-auto text-2xs text-muted">{formatTime(timestamp)}</span>}
-              </div>
-            )}
+            {!speaker && actions}
 
             {/* One ad slot per completed assistant message — same bottom-
               of-completion placement as ChatGPT's. Gated on !isStreaming
               so it appears once the message stops writing, not mid-token. */}
             {role === "assistant" && safeContent && !isStreaming && <AdSlot />}
           </div>
+          {speaker && actions}
           </div>
         </div>
       </div>

@@ -127,7 +127,7 @@ export default function Marketplace({ api: supplied }: { api?: MarketplaceApi })
               <div role="radiogroup" aria-label="Type" className="mt-4 flex flex-wrap gap-1.5">
                 {kindFilters.map((k) => (
                   <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}
-                    className={`h-control-sm cursor-pointer rounded-full border px-3 text-xs ${kind === k ? "border-transparent bg-accent/15 font-semibold text-accent" : "border-border/70 bg-transparent text-muted hover:bg-card-hover hover:text-foreground"}`}>{kindLabel[k]}</button>
+                    className={`h-control-sm cursor-pointer rounded-full border px-3 text-xs ${kind === k ? "border-accent bg-accent font-semibold text-accent-foreground" : "border-border/70 bg-transparent text-muted hover:bg-card-hover hover:text-foreground"}`}>{kindLabel[k]}</button>
                 ))}
               </div>
               <div className="mt-4">

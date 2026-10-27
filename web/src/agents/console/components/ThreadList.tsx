@@ -239,7 +239,7 @@ function ThreadRow(props: {
 
   return (
     <div
-      className={`group relative flex h-control-lg items-center rounded-lg transition-colors ${active ? "bg-accent/12" : "hover:bg-card-hover"}`}
+      className={`group relative flex h-control-lg items-center rounded-lg transition-colors ${active ? "bg-accent/20" : "hover:bg-card-hover"}`}
     >
       <button type="button" onClick={props.onSelect} className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 text-left" aria-current={active ? "page" : undefined}>
         {thread.pinned_at && <Pin className="size-3 shrink-0 text-muted" aria-label="Pinned" />}

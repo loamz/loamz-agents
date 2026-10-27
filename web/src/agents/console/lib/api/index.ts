@@ -13,7 +13,6 @@ import { scheduledApi } from "./scheduled";
 import { workspaceApi } from "./workspace";
 import { memoryApi } from "./memory";
 import { artifactsApi } from "./artifacts";
-import { branchApi } from "./branches";
 import { runsApi } from "./runs";
 import { agentsApi } from "./agents";
 import { groupsApi } from "./groups";
@@ -35,12 +34,10 @@ export const api = {
   ...approvalsApi,
   ...preferencesApi,
   ...artifactsApi,
-  ...branchApi,
   ...runsApi,
   ...agentsApi,
   ...groupsApi,
   ...observeApi,
 };
-export { branchApi };
 
 export type { ChatStreamRequest } from "./_client";

@@ -113,7 +113,6 @@ export type ChatStreamRequest = {
   file_ids?: string[];
   system_instructions?: string;
   model?: string;
-  branch_id?: string;
   /** How hard a reasoning model thinks; ignored by models that do not reason. */
   reasoning?: "off" | "low" | "medium" | "high";
 };

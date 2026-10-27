@@ -955,7 +955,7 @@ export function StorageTab() {
                               onContextMenu={(e) => handleFileContextMenu(file, e)}
                               className={`group relative flex flex-col items-center rounded-lg px-2 py-2.5 transition cursor-pointer ${
                                 isSelected
-                                  ? "bg-accent/12 ring-1 ring-accent/40"
+                                  ? "bg-accent/20 ring-1 ring-accent/40"
                                   : "hover:bg-background"
                               }`}
                             >
@@ -1017,7 +1017,7 @@ export function StorageTab() {
                                   onDoubleClick={() => void openInspector(file)}
                                   onContextMenu={(e) => handleFileContextMenu(file, e)}
                                   className={`cursor-pointer transition ${
-                                    isSelected ? "bg-accent/12" : "hover:bg-card/40"
+                                    isSelected ? "bg-accent/20" : "hover:bg-card/40"
                                   }`}
                                 >
                                   <td className="px-3 py-2.5">

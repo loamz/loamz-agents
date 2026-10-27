@@ -11,8 +11,6 @@ import { reportError } from "../../lib/report-error";
 import { GroupChat } from "../../components/groups/GroupChat";
 import { NewGroup } from "../../components/groups/NewGroup";
 import { AgentDetail } from "./AgentDetail";
-import { ChatList } from "./ChatList";
-import { buildChatItems } from "./items";
 
 export const NEW = "new";
 /** What the address names: an agent (its conversation, or its profile with `tab: "info"`) or a group. */
@@ -48,20 +46,8 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
     api.getAgentTools().then(setTools).catch((err) => reportError("Couldn't load the tool list", err));
   }, []);
 
-  const items = useMemo(() => buildChatItems(agents, []), [agents]);
-  const selectedKey = selection?.id && selection.id !== NEW ? chatKey(selection.kind, selection.id) : null;
   const agent = selection?.kind === "agent" && selection.id ? (agents.find((a) => a.id === selection.id) ?? null) : null;
   const group = selection?.kind === "group" && selection.id ? (groups.find((g) => g.id === selection.id) ?? null) : null;
-  const detailOpen = selection !== null && selection.id !== null;
-
-  const pin = async (kind: ChatKind, id: string, pinned: boolean, name: string) => {
-    try {
-      if (!(await setPinned(kind, id, pinned))) toast.error(`You can pin up to ${MAX_PINS} chats. Unpin one to pin ${name}.`);
-      onChanged();
-    } catch (err) {
-      reportError("Couldn't change the pin", err);
-    }
-  };
 
   const removeAgent = async (a: Agent) => {
     if (!(await confirmAction({ title: `Delete ${a.name}?`, description: "Its files are deleted too. Conversations you had with it stay, as ordinary ones.", confirmLabel: "Delete", danger: true }))) return;
@@ -97,24 +83,7 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
   return (
     <div className="@container h-full w-full bg-background text-foreground">
       <div className="flex h-full min-h-0 w-full overflow-hidden">
-        <div
-          className={cn(
-            "min-h-0 shrink-0 border-r border-border transition-all duration-300 ease-in-out overflow-hidden",
-            detailOpen
-              ? isCollapsed
-                ? "w-0 border-r-0 hidden"
-                : "hidden w-80 xl:w-96 @4xl:block"
-              : "w-full @4xl:w-80 xl:w-96"
-          )}
-        >
-          <ChatList
-            items={items}
-            selectedKey={selectedKey}
-            onSelect={(i) => onSelect("agent", i.id, "info")}
-            onNew={(kind) => onSelect(kind, NEW)}
-          />
-        </div>
-        <div className={cn("min-h-0 flex-1 min-w-0 flex flex-col", !detailOpen && "hidden @4xl:flex")}>
+        <div className="min-h-0 flex-1 min-w-0 flex flex-col">
           {selection?.kind === "group" && selection.id === NEW ? (
             <NewGroup
               agents={agents}

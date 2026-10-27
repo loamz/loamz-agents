@@ -7,7 +7,6 @@ import Image from "../shims/next-image";
 import { usePathname, useRouter } from "../shims/next-navigation";
 import { MessageBubble } from "../components/MessageBubble";
 import { Header } from "../components/Header";
-import { ForkBranchModal } from "../components/ForkBranchModal";
 import { RunInspector } from "../components/RunInspector";
 import { ChatsPanel, type ChatSelection } from "../components/chats/ChatsPanel";
 import { ComputerPanel } from "../components/ComputerPanel";
@@ -28,8 +27,9 @@ import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
 import { SettingsPanel } from "../components/SettingsPanel";
 import { ScheduledPanel } from "../components/ScheduledPanel";
 import Marketplace from "../../marketplace/Marketplace";
-import { ConsoleNavContext } from "../contexts/ConsoleNav";
+import { ConsoleNavContext, useAgentsHost, useEmbedded } from "../contexts/ConsoleNav";
 import { ModelPicker } from "../components/ModelPicker";
+import { usePhone } from "../../../phoneUi";
 import { WaitingIndicator } from "../components/WaitingIndicator";
 import type { SettingsTab } from "../components/SettingsPanel";
 import { VoiceRecorder } from "../components/VoiceRecorder";
@@ -43,9 +43,8 @@ import { ChatHeader } from "../components/chats/ChatHeader";
 import { DayDivider } from "../components/chats/DayDivider";
 import { sameDay } from "../components/groups/text";
 import { RealtimeVoicePanel } from "../components/RealtimeVoicePanel";
-import { Message, UploadedFile, TaskList, CitationSource, Branch } from "../types";
+import { Message, UploadedFile, TaskList, CitationSource } from "../types";
 import { api } from "../lib/api";
-import type { ResolvedBranchMessage } from "../lib/api/branches";
 import { ChatConflictError, ChatLockedError } from "../lib/api/chat";
 import { ApiError, getMessageAttachments, buildWorkspaceFileUrl, buildFileContentUrl } from "../lib/api/_client";
 import { mergeSources, parseCitations } from "../lib/citations";
@@ -138,7 +137,11 @@ function ChatPageContent() {
   const { user, isAuthenticated, isLoading: authLoading, isAdmin, login } = useAuth();
   const shownName = useDisplayName(user?.name);
   const router = useRouter();
-  const pathname = usePathname();
+  // Inside the Chats tab the console is one agent's conversation: its address is that agent's, whatever the browser's says.
+  const embedded = useEmbedded();
+  const host = useAgentsHost();
+  const livePathname = usePathname();
+  const pathname = embedded ? embedded.path : livePathname;
   const routeState = parseChatPath(pathname);
   const settingsPanelOpen = routeState.settingsTab !== null;
   const settingsPanelTab: SettingsTab = routeState.settingsTab === "admin" && !isAdmin
@@ -363,8 +366,19 @@ function ChatPageContent() {
   // and lose an in-flight reply (see selectThread).
   const openView = useCallback((view: ChatView, id?: string) => {
     setMobileSidebarOpen(false);
+    if (embedded) {
+      // Inside the Chats tab only an agent's own pages exist; anything else means going back to the list.
+      if (view === "agents" && id) embedded.onNavigate(`/agents/${id}`);
+      else embedded.onClose();
+      return;
+    }
+    if (view === "agents" && host) {
+      // Agents are among the chats, not in this tab.
+      if (id) host.openAgent(`/agents/${id}`);
+      return;
+    }
     window.history.pushState(null, "", buildViewPath(view, id));
-  }, []);
+  }, [embedded, host]);
   const handleOpenScheduled = useCallback(() => openView("scheduled"), [openView]);
   const handleOpenAgents = useCallback(() => openView("agents"), [openView]);
   const handleOpenNotifications = useCallback(() => openView("notifications"), [openView]);
@@ -850,32 +864,10 @@ function ChatPageContent() {
     textarea.style.height = Math.min(textarea.scrollHeight, 200) + 'px';
   }, [input]);
 
-  async function loadMessages(threadId: string, branchIdToLoad?: string) {
+  async function loadMessages(threadId: string) {
     try {
-      const branchId = branchIdToLoad || activeBranchId || "main";
-      const branchNodes = await api
-        .getBranchMessages(threadId, branchId)
-        .catch(() => [] as ResolvedBranchMessage[]);
-
-      // The wire-event fold is what the user saw (their typed text, attachments, reasoning, tool steps). A branch node's
-      // text is what the model was given, which includes extracted file content, so nodes only supply the ids used for
-      // forking: paired turn by turn (a turn starts at each user message; its assistant id is the last assistant node).
+      // What the user saw: their typed text, attachments, reasoning and tool steps.
       const correlated = await api.getMessages(threadId).catch(() => [] as Message[]);
-      const nodeTurns: { user?: string; assistant?: string }[] = [];
-      for (const node of branchNodes) {
-        if (node.role === "user") nodeTurns.push({ user: node.id });
-        else if (nodeTurns.length) nodeTurns[nodeTurns.length - 1].assistant = node.id;
-      }
-      const userCount = correlated.filter((m) => m.role === "user").length;
-      if (userCount === nodeTurns.length) {
-        let turn = -1;
-        for (let i = 0; i < correlated.length; i++) {
-          const m = correlated[i];
-          if (m.role === "user") turn++;
-          const id = turn < 0 ? undefined : m.role === "user" ? nodeTurns[turn].user : nodeTurns[turn].assistant;
-          if (id) correlated[i] = { ...m, metadata: { ...m.metadata, historyNodeId: id } };
-        }
-      }
 
       setMessages((current) => {
         // The user already navigated away from this thread while the fetch
@@ -954,69 +946,6 @@ function ChatPageContent() {
     }
   }
 
-  // Branching support: fetch branches and track active branch
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [activeBranchId, setActiveBranchId] = useState<string>("main");
-
-  useEffect(() => {
-    if (!currentThreadId) {
-      setBranches([]);
-      setActiveBranchId("main");
-      return;
-    }
-    api.getBranches(currentThreadId)
-      .then((bList) => {
-        setBranches(bList);
-        if (!bList.some((b) => b.id === activeBranchId)) {
-          setActiveBranchId("main");
-        }
-      })
-      .catch(() => setBranches([]));
-  }, [currentThreadId]);
-
-  const handleSelectBranch = useCallback(
-    async (branchId: string) => {
-      if (!currentThreadId) return;
-      setActiveBranchId(branchId);
-      await loadMessages(currentThreadId, branchId);
-    },
-    [currentThreadId],
-  );
-
-  const handleRenameBranch = useCallback(
-    async (branchId: string, newName: string) => {
-      if (!currentThreadId) return;
-      try {
-        const updated = await api.renameBranch(currentThreadId, branchId, newName);
-        setBranches((prev) =>
-          prev.map((b) => (b.id === branchId ? { ...b, name: updated.name } : b)),
-        );
-      } catch (err) {
-        reportError("Couldn't rename the branch", err);
-      }
-    },
-    [currentThreadId],
-  );
-
-  const handleForkBranch = useCallback(
-    async (sourceBranchId: string, newBranchId: string, forkFromMessageId?: string) => {
-      if (!currentThreadId) return;
-      try {
-        const newBranch = await api.forkBranch(currentThreadId, {
-          source_branch_id: sourceBranchId,
-          new_branch_id: newBranchId,
-          fork_from_message_id: forkFromMessageId,
-        });
-        const updated = await api.getBranches(currentThreadId);
-        setBranches(updated);
-        await handleSelectBranch(newBranch.id);
-      } catch (err) {
-        reportError("Couldn't branch the conversation", err);
-      }
-    },
-    [currentThreadId, handleSelectBranch],
-  );
-
   // The Computer panel: the files, activity and terminal of this conversation's workspace (an agent's own, if it has one).
   const [computerOpen, setComputerOpen] = useState(false);
   // What the open conversation is with comes from its own record, not from the agents list, which may not have loaded when it opens.
@@ -1026,12 +955,19 @@ function ChatPageContent() {
     [currentThreadId, currentThread, agents],
   );
   const isAgentChat = !!threadAgent || !!currentThread?.agent_id;
-  // A conversation with an agent has one address, /agents/<id>: an old /<threadId> link to it is rewritten in place (no remount, no history entry).
+  // A messenger's composer is one row; so is any composer on a phone (the model is chosen in settings there).
+  const phone = usePhone();
+  const oneRow = isAgentChat || phone;
+  // Agents live among the chats, so there is no page of agents: its old address goes home.
   useEffect(() => {
-    if (routeState.view === null && routeState.settingsTab === null && routeState.threadId && currentThread?.id === routeState.threadId && currentThread.agent_id) {
-      window.history.replaceState(null, "", buildViewPath("agents", currentThread.agent_id));
-    }
-  }, [routeState.view, routeState.settingsTab, routeState.threadId, currentThread]);
+    if (!embedded && routeState.view === "agents" && !routeState.agentId) window.history.replaceState(null, "", "/chat");
+  }, [embedded, routeState.view, routeState.agentId]);
+  // Agents are among the chats, in the Chats tab: an address here that names one (its page, or its conversation's thread) hands over to it.
+  useEffect(() => {
+    if (embedded || !host) return;
+    if (routeState.view === "agents" && routeState.agentId) host.openAgent(`/agents/${routeState.agentId}${routeState.agentTab === "info" ? "/info" : ""}`);
+    else if (routeState.view === null && routeState.settingsTab === null && routeState.threadId && currentThread?.id === routeState.threadId && currentThread.agent_id) host.openAgent(`/agents/${currentThread.agent_id}`);
+  }, [embedded, host, routeState.view, routeState.agentId, routeState.agentTab, routeState.settingsTab, routeState.threadId, currentThread]);
   const workspaceId = threadAgent ? threadAgent.workspace_id : currentThreadId;
 
   const editAgent = useCallback(() => {
@@ -1084,33 +1020,6 @@ function ChatPageContent() {
       cancelled = true;
     };
   }, [currentThreadId, loading, messages.length]);
-
-  // Fork branch modal state
-  const [forkModalOpen, setForkModalOpen] = useState(false);
-  const [forkSourceBranchId, setForkSourceBranchId] = useState("main");
-  const [forkSourceMessageId, setForkSourceMessageId] = useState<string | null>(null);
-  const [forkSourceMessageText, setForkSourceMessageText] = useState<string | null>(null);
-
-  const handleForkFromMessage = useCallback(
-    (messageId: string) => {
-      if (!currentThreadId) return;
-      const targetMsg = messages.find((m) => m.id === messageId);
-      const dagNodeId = (targetMsg?.metadata as Record<string, unknown> | undefined)?.historyNodeId as string | undefined || messageId;
-      setForkSourceBranchId(activeBranchId);
-      setForkSourceMessageId(dagNodeId);
-      setForkSourceMessageText(targetMsg?.content || null);
-      setForkModalOpen(true);
-    },
-    [currentThreadId, activeBranchId, messages],
-  );
-
-  const handleModalForkSubmit = useCallback(
-    async (newBranchName: string) => {
-      if (!currentThreadId) return;
-      await handleForkBranch(forkSourceBranchId, newBranchName, forkSourceMessageId || undefined);
-    },
-    [currentThreadId, forkSourceBranchId, forkSourceMessageId, handleForkBranch],
-  );
 
   // HITL: respond to a tool approval or human input request.
   // The Next.js route at /api/chat/respond/[requestId] proxies to the backend.
@@ -1356,7 +1265,6 @@ function ChatPageContent() {
           ...(currentFileIds.length ? { file_ids: currentFileIds } : {}),
           model: requestedModel,
           ...(effectiveReasoning(requestedModel, reasoning) ? { reasoning: effectiveReasoning(requestedModel, reasoning)! } : {}),
-          branch_id: activeBranchId || "main",
         },
         signal,
       ),
@@ -2035,14 +1943,13 @@ function ChatPageContent() {
   const agentWorking = loading || !!threadAgent?.working;
   const chatHeader = isAgentChat ? (
     <ChatHeader
-      bot={isAgentChat}
       onBack={agentChatId ? () => handleSelectChat("agent", null) : undefined}
-      onToggleList={() => setChatListCollapsed((c) => !c)}
+      onToggleList={embedded ? undefined : () => setChatListCollapsed((c) => !c)}
       isListOpen={!chatListCollapsed}
       title={threadAgent?.name ?? currentThread?.name ?? ""}
       subtitle={agentWorking ? "typing…" : (threadAgent?.role || "Agent")}
       live={agentWorking}
-      avatar={<Avatar name={threadAgent?.name ?? currentThread?.name ?? ""} src={threadAgent?.avatar} className="size-10" />}
+      avatar={<Avatar name={threadAgent?.name ?? currentThread?.name ?? ""} src={threadAgent?.avatar} className="size-10" isBot badgeClassName="ring-background" />}
     >
       <Button variant="ghost" size="icon" aria-label="Computer: files and activity" aria-pressed={computerOpen} onClick={() => setComputerOpen((o) => !o)}>
         <Monitor />
@@ -2059,17 +1966,7 @@ function ChatPageContent() {
       )}
     </ChatHeader>
   ) : (
-            <Header
-      onOpenMobileSidebar={() => setMobileSidebarOpen(true)}
-      desktopSidebarOpen={desktopSidebarOpen}
-      threadName={currentThread?.name}
-      branches={branches}
-      activeBranchId={activeBranchId}
-      onSelectBranch={handleSelectBranch}
-      onRenameBranch={handleRenameBranch}
-      onToggleComputer={() => setComputerOpen((o) => !o)}
-      computerOpen={computerOpen}
-    />
+    <Header threadName={currentThread?.name} />
   );
   // A conversation with one agent fills the pane and has the same wallpaper as a group chat; a plain chat keeps its reading column and a plain background.
   const agentWide = isAgentChat ? "chat-wide" : "";
@@ -2094,7 +1991,7 @@ function ChatPageContent() {
                     name={shownName}
                     agents={agents}
                     onOpenScheduled={handleOpenScheduled}
-                    onOpenAgents={handleOpenAgents}
+                    onOpenAgents={() => (host ? host.openAgent("/agents/new") : handleOpenAgents())}
                     onOpenNotifications={handleOpenNotifications}
                     onOpenFiles={() => openSettingsPanel("storage")}
                   />
@@ -2207,7 +2104,6 @@ function ChatPageContent() {
                               messageId={m.id}
                               onSendMessage={(text) => doSendMessage(text)}
                               speaker={threadAgent ? { name: threadAgent.name, avatar: threadAgent.avatar } : undefined}
-                              onForkBranch={threadAgent ? undefined : handleForkFromMessage}
                               onInspect={m.role === "assistant" && currentThreadId ? () => setInspectOpen(true) : undefined}
                               onRate={
                                 m.role === "assistant" && !loading && latestRunId && m.id === messages[messages.length - 1]?.id
@@ -2263,7 +2159,7 @@ function ChatPageContent() {
                 )}
               </div>
 
-              <div className={`bg-background pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3 sm:pb-5 ${agentWide}`}>
+              <div className={`bg-background pb-[calc(env(safe-area-inset-bottom)+0.25rem)] pt-2 sm:pb-5 sm:pt-3 ${agentWide}`}>
                 <div className="mx-auto w-full max-w-chat px-3 sm:px-6">
                   {lockedReason && (
                     <div className="mb-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-500">
@@ -2274,7 +2170,7 @@ function ChatPageContent() {
                     onSubmit={sendMessage}
                     // A messenger's composer is one row (attach, the message, then the microphone and send on the right); the
                     // assistant's keeps the message on top with its model controls below.
-                    className={`overflow-hidden rounded-xl bg-card py-2 shadow-md ${isAgentChat ? "flex flex-row flex-wrap items-end gap-1.5 px-2" : "flex flex-col px-3"}`}
+                    className={`console-input overflow-hidden rounded-xl bg-card py-2 shadow-md ${oneRow ? "flex flex-row flex-wrap items-end gap-1.5 px-2" : "flex flex-col px-3"}`}
                   >
                     {attachedFiles.length > 0 && (
                       <div className="flex basis-full flex-wrap gap-2 pb-3 pt-1">
@@ -2314,13 +2210,13 @@ function ChatPageContent() {
                         }
                       }}
                       rows={1}
-                      className={`max-h-48 resize-none overflow-y-auto bg-transparent px-2 text-[15px] outline-none placeholder:text-muted ${isAgentChat ? "order-2 min-w-0 flex-1 py-2" : "w-full py-2.5"}`}
+                      className={`max-h-48 resize-none overflow-y-auto bg-transparent px-2 text-[15px] outline-none placeholder:text-muted ${oneRow ? "order-2 min-w-0 flex-1 py-2" : "w-full py-2.5"}`}
                       placeholder={lockedReason ? "This conversation is locked" : threadAgent ? `Message ${threadAgent.name}` : "Ask anything"}
                       disabled={!!lockedReason}
                     />
 
                     {/* ── Bottom bar: [+] left · [model][mic][audio/send] right ── */}
-                    <div className={isAgentChat ? "contents" : "flex items-center gap-1.5 px-1 pb-0.5 pt-0.5"}>
+                    <div className={oneRow ? "contents" : "flex items-center gap-1.5 px-1 pb-0.5 pt-0.5"}>
                       {/* Attach — left */}
                       <button
                         type="button"
@@ -2333,7 +2229,7 @@ function ChatPageContent() {
                         {uploadingFile ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-5 w-5" />}
                       </button>
                       {/* In a messenger the microphone sits on the right, beside send. */}
-                      {isAgentChat && (
+                      {oneRow && (
                         <div className="order-3 rounded-full" style={{ background: "var(--card-hover)" }}>
                           <VoiceRecorder
                             onTranscript={(text) => setInput((prev) => (prev ? prev + " " + text : text))}
@@ -2345,9 +2241,9 @@ function ChatPageContent() {
 
                       {/* Right group */}
                       <div className="order-4 ml-auto flex items-center gap-1.5">
-                        <ComposerLimit refreshOn={messages.length} />
+                        {!phone && <ComposerLimit refreshOn={messages.length} />}
                         {/* An agent thinks with its own model (set in its profile), so there is nothing to pick here. */}
-                        {!isAgentChat && (
+                        {!oneRow && (
                           <ModelPicker
                             models={CHAT_MODEL_OPTIONS}
                             selectedModel={selectedModel}
@@ -2383,7 +2279,7 @@ function ChatPageContent() {
                           )
                         ) : (
                           <>
-                            {!isAgentChat && (
+                            {!oneRow && (
                               <div className="rounded-full" style={{ background: "var(--card-hover)" }}>
                                 <VoiceRecorder
                                   onTranscript={(text) => setInput((prev) => (prev ? prev + " " + text : text))}
@@ -2408,11 +2304,6 @@ function ChatPageContent() {
                   </form>
 
                   <RealtimeVoicePanel isOpen={realtimeOpen} onClose={() => setRealtimeOpen(false)} />
-                  {!isAgentChat && (
-                    <p className="mt-2 text-center text-xs text-muted">
-                      AI can make mistakes. Verify important information.
-                    </p>
-                  )}
                 </div>
               </div>
             </>
@@ -2434,7 +2325,7 @@ function ChatPageContent() {
       )}
       <ViewAsPicker agents={agents} open={viewPickerOpen} onOpenChange={setViewPickerOpen} onPick={(a) => handleViewAs(a.id)} />
       {/* Desktop Sidebar */}
-      <div
+      {!embedded && <div
         className={`hidden shrink-0 overflow-hidden transition-all duration-300 ease-in-out lg:block ${desktopSidebarOpen ? "lg:w-[15rem]" : "lg:w-0"
           }`}
       >
@@ -2473,9 +2364,9 @@ function ChatPageContent() {
           onSelectSettingsTab={selectSettingsTab}
           onBackToChat={closeSettingsPanel}
         />
-      </div>
+      </div>}
 
-      {!desktopSidebarOpen && (
+      {!embedded && !desktopSidebarOpen && (
         <CollapsedRail
           onExpand={() => setDesktopSidebarOpen(true)}
           onNewChat={handleNewChat}
@@ -2508,16 +2399,18 @@ function ChatPageContent() {
       <div className="flex min-w-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {!settingsPanelOpen && !scheduledPanelOpen && !notificationsPanelOpen && !marketplacePanelOpen && !agentsPanelOpen && !groupsPanelOpen && chatHeader}
-          <div className="pointer-events-none absolute left-3 top-1.5 z-20 flex gap-2">
+          {!embedded && (
+          <div className="pointer-events-none absolute left-3 top-1 z-20 flex gap-2">
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              className="btn-icon pointer-events-auto flex h-9 w-9 cursor-pointer items-center justify-center rounded-xl border border-border bg-card/95 text-muted shadow-sm backdrop-blur-sm transition-colors hover:bg-background hover:text-foreground lg:hidden"
+              className="btn-icon pointer-events-auto flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-card/95 text-muted shadow-sm backdrop-blur-sm transition-colors hover:bg-background hover:text-foreground lg:hidden"
               aria-label="Open sidebar"
             >
-              <SidebarToggleIcon direction="open" className="h-4 w-4" />
+              <SidebarToggleIcon direction="open" className="icon-free h-[26px] w-[26px]" />
             </button>
           </div>
+          )}
 
           {settingsPanelOpen ? (
             <div
@@ -2623,17 +2516,8 @@ function ChatPageContent() {
 
       <RunInspector threadId={currentThreadId} open={inspectOpen} onClose={() => setInspectOpen(false)} ratings={ratings} onRate={(runId, value) => void rateRun(runId, value)} />
 
-      {/* Fork Branch Modal */}
-      <ForkBranchModal
-        isOpen={forkModalOpen}
-        onClose={() => setForkModalOpen(false)}
-        onFork={handleModalForkSubmit}
-        sourceBranchId={forkSourceBranchId}
-        sourceMessageText={forkSourceMessageText}
-      />
-
       {/* Mobile Sidebar Drawer */}
-      {mobileSidebarOpen && (
+      {!embedded && mobileSidebarOpen && (
         <div className="loamz-fade-in fixed inset-0 z-40 lg:hidden">
           {/* Backdrop */}
           <button

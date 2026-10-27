@@ -51,8 +51,10 @@ export function HomeScreen({ name, agents, onOpenScheduled, onOpenAgents, onOpen
   const first = name?.trim().split(/\s+/)[0];
 
   return (
-    <div className="flex h-full items-center justify-center">
-      <div className="w-full max-w-chat space-y-6 px-3 py-10 sm:px-6">
+    // Centred while it fits; on a short screen it scrolls from the top (centring alone would cut the greeting off), below the phone's menu button.
+    <div className="h-full overflow-y-auto">
+    <div className="flex min-h-full items-center justify-center max-lg:pt-14">
+      <div className="w-full max-w-chat space-y-6 px-3 py-10 max-lg:pt-2 max-lg:pb-6 sm:px-6">
         <header className="loamz-fade-up flex items-center gap-4">
           <LoamzMark className="icon-free size-10 shrink-0 text-foreground" />
           <div>
@@ -61,18 +63,19 @@ export function HomeScreen({ name, agents, onOpenScheduled, onOpenAgents, onOpen
           </div>
         </header>
 
-        <div className="grid gap-2.5 sm:grid-cols-4">
+        <div className="grid gap-2.5 max-[899px]:hidden sm:grid-cols-4">
           <Card icon={CalendarClock} title="Schedule work" hint="A morning briefing or a weekly review, delivered to you." onClick={onOpenScheduled} />
           <Card
             icon={Bot}
-            title={agents.length ? "Your agents" : "Make an agent"}
-            hint={agents.length ? agents.slice(0, 3).map((a) => a.name).join(" · ") : "A saved role with its own instructions, tools and files."}
+            title="Make an agent"
+            hint="A saved role with its own instructions, tools and files. It appears in your chats."
             onClick={onOpenAgents}
           />
           <Card icon={ShieldQuestion} title="Stay in control" hint="It asks before it changes anything, and you approve each step." onClick={onOpenNotifications} />
           <Card icon={FolderOpen} title="Your files" hint="What you attach and what it makes, kept in one place." onClick={onOpenFiles} />
         </div>
       </div>
+    </div>
     </div>
   );
 }

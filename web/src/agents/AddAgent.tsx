@@ -5,7 +5,7 @@ import { Button, Dialog, DialogContent, DialogFooter } from "../design";
 import { AGENTS, type DirectoryAgent } from "./directory";
 
 /** Consent is required for both a new private chat and adding an agent to a named group. */
-export function AddAgent({ engine, conversation, onClose, onStarted }: { engine: Engine; conversation?: string; onClose: () => void; onStarted?: (id: string) => void }) {
+export function AddAgent({ engine, conversation, onClose, onStarted, onCreate }: { engine: Engine; conversation?: string; onClose: () => void; onStarted?: (id: string) => void; /** Offers "Make your own agent": it hands over to the agent form. */ onCreate?: () => void }) {
   const [agent, setAgent] = useState<DirectoryAgent | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -36,7 +36,7 @@ export function AddAgent({ engine, conversation, onClose, onStarted }: { engine:
   };
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent title={agent ? `Add ${agent.name} to ${conversation ? "this chat" : "a chat"}?` : "Add an agent"} onEscapeKeyDown={(e) => { if (busy) e.preventDefault(); }} onPointerDownOutside={(e) => { if (busy) e.preventDefault(); }}>
-      {!agent ? <ul className="agent-picker">{AGENTS.map((item) => <li key={item.handle}><div><strong>{item.name}</strong><p className="hint">{item.description}</p></div><Button onClick={() => setAgent(item)}>Choose {item.name}</Button></li>)}</ul> : <div className="space-y-3 text-sm">
+      {!agent ? <><ul className="agent-picker">{AGENTS.map((item) => <li key={item.handle}><div><strong>{item.name}</strong><p className="hint">{item.description}</p></div><Button onClick={() => setAgent(item)}>Choose {item.name}</Button></li>)}</ul>{onCreate && <Button variant="primary" onClick={onCreate}>Make your own agent</Button>}</> : <div className="space-y-3 text-sm">
         <p>Loamz runs {agent.name}. It can read new messages here, but not earlier messages. OpenAI receives the text sent to {agent.name}.</p>
         <p>{conversation ? `Everyone here will see ${agent.name} in the member list. An admin can remove it from Group info.` : `You can delete the chat to remove ${agent.name}.`}</p>
         {error && <p className="text-danger" role="alert">{error}</p>}

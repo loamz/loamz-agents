@@ -229,7 +229,7 @@ export function ScheduledPanel({ onOpenThread }: ScheduledPanelProps) {
                     const Icon = ICONS[task.task_type] ?? CalendarClock;
                     const open = selected?.id === task.id;
                     return (
-                      <li key={task.id} className={cn("flex items-center gap-1 rounded-xl border px-2 py-2 transition-colors", open ? "border-accent/40 bg-accent/12" : "border-transparent hover:bg-card-hover")}>
+                      <li key={task.id} className={cn("flex items-center gap-1 rounded-xl border px-2 py-2 transition-colors", open ? "border-accent/40 bg-accent/20" : "border-transparent hover:bg-card-hover")}>
                         <button type="button" onClick={() => setSelected(task)} aria-current={open} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 px-1 text-left">
                           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-badge text-muted">
                             <Icon className="size-4" aria-hidden />
