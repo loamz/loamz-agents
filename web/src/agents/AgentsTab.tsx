@@ -3,8 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Mark } from "../Mark";
 import { Button, NavItem, Tooltip, TooltipProvider, cn } from "../design";
 import type { Agent, AgentsApi, Message, Thread } from "./api";
+import { ApprovalsPage } from "./ApprovalsPage";
 import { FakeAgentsApi } from "./fakeApi";
+import { NotificationsPage } from "./NotificationsPage";
 import { RealAgentsApi } from "./realApi";
+import { ScheduledPage } from "./ScheduledPage";
 import Marketplace from "./marketplace/Marketplace";
 import { FakeMarketplaceApi } from "./marketplace/fakeCatalog";
 
@@ -52,20 +55,49 @@ export default function AgentsTab({ start = "chat" }: { start?: View }) {
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [error, setError] = useState("");
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const stop = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const agent = agents[0] ?? null;
 
   const load = async () => {
-    const list = await api.listAgents(); setAgents(list);
-    const all = (await Promise.all(list.map(async (a) => (await api.listThreads(a.id)).map((t) => ({ ...t, agent: a.name }))))).flat();
-    setThreads(all.sort((a, b) => b.updated - a.updated));
+    try {
+      const list = await api.listAgents(); setAgents(list);
+      const all = (await Promise.all(list.map(async (a) => (await api.listThreads(a.id)).map((t) => ({ ...t, agent: a.name }))))).flat();
+      setThreads(all.sort((a, b) => b.updated - a.updated));
+    } catch {
+      // Keep going
+    }
   };
-  useEffect(() => { void load(); return () => { stop.current = true; }; }, []);
+
+  const pollApprovals = async () => {
+    try {
+      const list = await api.listApprovals();
+      setPendingApprovalsCount(list.length);
+    } catch {
+      // Non-intrusive
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    void pollApprovals();
+    const interval = setInterval(() => {
+      void pollApprovals();
+    }, 20000);
+    return () => {
+      stop.current = true;
+      clearInterval(interval);
+    };
+  }, []);
+
   useEffect(() => { log.current?.scrollTo({ top: log.current.scrollHeight }); }, [messages]);
   const shown = useMemo(() => threads.filter((t) => t.title.toLowerCase().includes(query.trim().toLowerCase())), [threads, query]);
-  const pending = useMemo(() => messages.filter((m) => m.approval && m.approval.answer === undefined).length, [messages]);
+  const pending = useMemo(() => {
+    const inline = messages.filter((m) => m.approval && m.approval.answer === undefined).length;
+    return Math.max(inline, pendingApprovalsCount);
+  }, [messages, pendingApprovalsCount]);
 
   const open = async (t: Thread) => { setView("chat"); setThread(t); setMessages(await api.messages(t.id)); setMenu(false); setError(""); };
   const fresh = () => { setView("chat"); setThread(null); setMessages([]); setMenu(false); setError(""); requestAnimationFrame(() => input.current?.focus()); };
@@ -97,7 +129,32 @@ export default function AgentsTab({ start = "chat" }: { start?: View }) {
     if (!allowed(agent.id)) { setConsent(true); return; }
     setText(""); void run(value);
   };
-  const answer = async (id: string, yes: boolean) => { try { await api.answerApproval(id, yes); if (thread) setMessages(await api.messages(thread.id)); } catch { setError("That choice could not be saved."); } };
+  const answer = async (id: string, yes: boolean) => {
+    try {
+      await api.answerApproval(id, yes);
+      if (thread) setMessages(await api.messages(thread.id));
+      void pollApprovals();
+    } catch {
+      setError("That choice could not be saved.");
+    }
+  };
+
+  const openThreadById = async (threadId: string) => {
+    const found = threads.find((t) => t.id === threadId);
+    if (found) {
+      await open(found);
+    } else {
+      setView("chat");
+      setThread({ id: threadId, agentId: agent?.id ?? "assistant", title: "Conversation", updated: Date.now() });
+      try {
+        setMessages(await api.messages(threadId));
+      } catch {
+        setMessages([]);
+      }
+      setMenu(false);
+      setError("");
+    }
+  };
 
   const rail = collapsed && !menu;
   const sidebar = (
@@ -159,52 +216,52 @@ export default function AgentsTab({ start = "chat" }: { start?: View }) {
     </div>
   );
 
-  const empty = (title: string, hint: string) => (
-    <div className="grid flex-1 place-content-center gap-1 p-6 text-center"><p className="text-sm font-medium text-foreground">{title}</p><p className="text-xs text-muted">{hint}</p></div>
-  );
-
   const main = (
     <section aria-label="Agent chat" className="flex min-w-0 flex-1 flex-col bg-background">
       <header className="flex h-control-lg items-center gap-2 border-b border-border px-3 sm:hidden">
         <Button size="icon" variant="ghost" aria-label="Open menu" onClick={() => setMenu(true)}><MenuIcon /></Button>
-        <strong className="text-sm">{view === "marketplace" ? "Marketplace" : thread?.title ?? "New chat"}</strong>
+        <strong className="text-sm">{view === "marketplace" ? "Marketplace" : view === "chat" ? (thread?.title ?? "New chat") : view === "scheduled" ? "Scheduled" : view === "approvals" ? "Approvals" : "Notifications"}</strong>
       </header>
-      {view === "marketplace" ? <Marketplace api={marketplaceApi} />
-        : view === "scheduled" ? empty("Nothing scheduled yet", "Ask an agent to do something every morning or every week, and it appears here.")
-        : view === "notifications" ? empty("You are all caught up", "Things agents want you to know show up here.")
-        : view === "approvals" ? empty(pending ? `${pending} waiting for you` : "Nothing needs your approval", "When an agent wants to do something that needs your yes, you answer it here.")
-        : !thread && messages.length === 0 ? (
-          <div className="flex flex-1 flex-col overflow-y-auto">
-            <div className="m-auto grid w-full max-w-2xl justify-items-center gap-5 px-4 py-10">
-              <Mark size={44} />
-              <div className="text-center"><h1 className="text-2xl font-semibold tracking-tight text-foreground">How can I help you today?</h1><p className="mt-1 text-sm text-muted">Ask me anything and I will keep the working area clean and focused.</p></div>
-              <div className="grid w-full gap-2 sm:grid-cols-2">{SUGGESTIONS.map((s) => (
-                <button key={s.text} type="button" onClick={() => { setText(s.text); input.current?.focus(); }} className="flex h-control-lg items-center gap-2.5 rounded-xl border border-border bg-card px-3 text-left text-sm text-muted transition-colors hover:bg-card-hover hover:text-foreground"><s.icon className="shrink-0" aria-hidden /><span className="truncate">{s.text}</span></button>
-              ))}</div>
-              <div className="grid justify-items-center gap-2"><p className="text-2xs font-semibold uppercase tracking-wider text-muted">Apps</p><button type="button" onClick={() => { setText("Help me manage my tasks"); input.current?.focus(); }} className="h-control-sm rounded-full border border-border bg-card px-3 text-xs text-muted transition-colors hover:bg-card-hover hover:text-foreground">manage tasks</button></div>
-            </div>
+      {view === "marketplace" ? (
+        <Marketplace api={marketplaceApi} />
+      ) : view === "scheduled" ? (
+        <ScheduledPage api={api} />
+      ) : view === "approvals" ? (
+        <ApprovalsPage api={api} onOpenThread={openThreadById} />
+      ) : view === "notifications" ? (
+        <NotificationsPage api={api} onOpenThread={openThreadById} onChanged={() => void pollApprovals()} />
+      ) : !thread && messages.length === 0 ? (
+        <div className="flex flex-1 flex-col overflow-y-auto">
+          <div className="m-auto grid w-full max-w-2xl justify-items-center gap-5 px-4 py-10">
+            <Mark size={44} />
+            <div className="text-center"><h1 className="text-2xl font-semibold tracking-tight text-foreground">How can I help you today?</h1><p className="mt-1 text-sm text-muted">Ask me anything and I will keep the working area clean and focused.</p></div>
+            <div className="grid w-full gap-2 sm:grid-cols-2">{SUGGESTIONS.map((s) => (
+              <button key={s.text} type="button" onClick={() => { setText(s.text); input.current?.focus(); }} className="flex h-control-lg items-center gap-2.5 rounded-xl border border-border bg-card px-3 text-left text-sm text-muted transition-colors hover:bg-card-hover hover:text-foreground"><s.icon className="shrink-0" aria-hidden /><span className="truncate">{s.text}</span></button>
+            ))}</div>
+            <div className="grid justify-items-center gap-2"><p className="text-2xs font-semibold uppercase tracking-wider text-muted">Apps</p><button type="button" onClick={() => { setText("Help me manage my tasks"); input.current?.focus(); }} className="h-control-sm rounded-full border border-border bg-card px-3 text-xs text-muted transition-colors hover:bg-card-hover hover:text-foreground">manage tasks</button></div>
           </div>
-        ) : (
-          <div ref={log} role="log" aria-label="Messages" aria-live="polite" className="flex-1 overflow-y-auto">
-            <div className="mx-auto flex w-full max-w-chat flex-col gap-4 px-3 py-6 sm:px-6">
-              {messages.map((m) => m.role === "you" ? (
-                <div key={m.id} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl bg-card-hover px-3.5 py-2 text-sm text-foreground">{m.text}</div>
-              ) : (
-                <div key={m.id} className="flex max-w-[92%] flex-col gap-2 text-sm text-foreground">
-                  {m.step && <p className="text-xs text-muted">{m.step}</p>}
-                  {m.text && <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>}
-                  {m.approval && (
-                    <div className="rounded-xl border border-border bg-card p-3"><p className="font-medium">{m.approval.title}</p><p className="mt-0.5 text-xs text-muted">{m.approval.detail}</p>
-                      {m.approval.answer === undefined ? <div className="mt-2 flex gap-2"><Button variant="primary" onClick={() => void answer(m.approval!.id, true)}>Approve</Button><Button onClick={() => void answer(m.approval!.id, false)}>Decline</Button></div>
-                        : <p className="mt-2 text-xs text-muted">{m.approval.answer ? "Approved" : "Declined"}</p>}
-                    </div>
-                  )}
-                </div>
-              ))}
-              {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-            </div>
+        </div>
+      ) : (
+        <div ref={log} role="log" aria-label="Messages" aria-live="polite" className="flex-1 overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-chat flex-col gap-4 px-3 py-6 sm:px-6">
+            {messages.map((m) => m.role === "you" ? (
+              <div key={m.id} className="ml-auto max-w-[85%] whitespace-pre-wrap rounded-2xl bg-card-hover px-3.5 py-2 text-sm text-foreground">{m.text}</div>
+            ) : (
+              <div key={m.id} className="flex max-w-[92%] flex-col gap-2 text-sm text-foreground">
+                {m.step && <p className="text-xs text-muted">{m.step}</p>}
+                {m.text && <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>}
+                {m.approval && (
+                  <div className="rounded-xl border border-border bg-card p-3"><p className="font-medium">{m.approval.title}</p><p className="mt-0.5 text-xs text-muted">{m.approval.detail}</p>
+                    {m.approval.answer === undefined ? <div className="mt-2 flex gap-2"><Button variant="primary" onClick={() => void answer(m.approval!.id, true)}>Approve</Button><Button onClick={() => void answer(m.approval!.id, false)}>Decline</Button></div>
+                      : <p className="mt-2 text-xs text-muted">{m.approval.answer ? "Approved" : "Declined"}</p>}
+                  </div>
+                )}
+              </div>
+            ))}
+            {error && <p role="alert" className="text-xs text-danger">{error}</p>}
           </div>
-        )}
+        </div>
+      )}
       {view === "chat" && composer}
     </section>
   );

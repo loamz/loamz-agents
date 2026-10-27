@@ -1,5 +1,18 @@
 import { authed, ApiError } from "../api";
-import type { Agent, AgentsApi, Approval, Message, StreamEvent, Thread } from "./api";
+import type {
+  Agent,
+  AgentsApi,
+  Approval,
+  Message,
+  NotificationItem,
+  ScheduledTask,
+  ScheduledTaskCreate,
+  ScheduleParseResult,
+  StreamEvent,
+  Thread,
+  ToolApproval,
+} from "./api";
+import { describe } from "./schedule";
 
 /** The Loamz Agents server, reached through this site's own address (`/agents-api`) with the signed-in person's token.
  * One assistant for now: threads belong to the person, and the server picks the model. */
@@ -104,4 +117,154 @@ export class RealAgentsApi implements AgentsApi {
   }
 
   async removeAgent() { /* the assistant is part of the app */ }
+
+  // Scheduled
+  async listScheduled(): Promise<ScheduledTask[]> {
+    const r = await check(await authed(`${BASE}/scheduled`));
+    const items = (await r.json()) as Array<{
+      id: string;
+      name: string;
+      prompt: string;
+      cron_expression: string;
+      kind?: "cron" | "interval";
+      status: "active" | "paused" | "completed" | "error";
+      next_run_at: number | string | null;
+      last_run_at?: number | string | null;
+      recent_runs?: Array<{ status: string }>;
+      ask_before_acting?: boolean;
+    }>;
+    return items.map((t) => ({
+      id: t.id,
+      name: t.name,
+      prompt: t.prompt,
+      cron_expression: t.cron_expression,
+      kind: t.kind,
+      enabled: t.status === "active",
+      status: t.status,
+      next_run_at: t.next_run_at,
+      last_run_at: t.last_run_at,
+      last_status: t.recent_runs?.[0]?.status ?? null,
+      ask_before_acting: t.ask_before_acting,
+    }));
+  }
+
+  async parseSchedule(text: string): Promise<ScheduleParseResult> {
+    const r = await check(
+      await authed(`${BASE}/scheduled/parse`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      })
+    );
+    const body = (await r.json()) as {
+      name: string;
+      prompt: string;
+      cron_expression: string;
+      kind: "cron" | "interval";
+    };
+    const summary = describe({ kind: body.kind, expression: body.cron_expression });
+    return {
+      name: body.name,
+      prompt: body.prompt,
+      cron_expression: body.cron_expression,
+      kind: body.kind,
+      summary,
+    };
+  }
+
+  async createScheduled(b: ScheduledTaskCreate): Promise<ScheduledTask> {
+    const r = await check(
+      await authed(`${BASE}/scheduled`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: b.name,
+          prompt: b.prompt,
+          cron_expression: b.cron_expression,
+          kind: b.kind ?? "cron",
+          ask_before_acting: b.ask_before_acting ?? true,
+        }),
+      })
+    );
+    const t = (await r.json()) as {
+      id: string;
+      name: string;
+      prompt: string;
+      cron_expression: string;
+      kind?: "cron" | "interval";
+      status: "active" | "paused" | "completed" | "error";
+      next_run_at: number | string | null;
+      ask_before_acting?: boolean;
+    };
+    return {
+      id: t.id,
+      name: t.name,
+      prompt: t.prompt,
+      cron_expression: t.cron_expression,
+      kind: t.kind,
+      enabled: t.status === "active",
+      status: t.status,
+      next_run_at: t.next_run_at,
+      ask_before_acting: t.ask_before_acting,
+    };
+  }
+
+  async runNow(id: string): Promise<void> {
+    await check(await authed(`${BASE}/scheduled/${id}/run`, { method: "POST" }));
+  }
+
+  async setEnabled(id: string, enabled: boolean): Promise<void> {
+    await check(
+      await authed(`${BASE}/scheduled/${id}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ status: enabled ? "active" : "paused" }),
+      })
+    );
+  }
+
+  async removeScheduled(id: string): Promise<void> {
+    await check(await authed(`${BASE}/scheduled/${id}`, { method: "DELETE" }));
+  }
+
+  // Approvals
+  async listApprovals(): Promise<ToolApproval[]> {
+    try {
+      const r = await check(await authed(`${BASE}/approvals`));
+      return (await r.json()) as ToolApproval[];
+    } catch {
+      return [];
+    }
+  }
+
+  // Notifications
+  async listNotifications(): Promise<NotificationItem[]> {
+    try {
+      const r = await check(await authed(`${BASE}/notifications`));
+      const data = (await r.json()) as {
+        items: Array<{
+          id: string;
+          title: string;
+          body: string;
+          created_at: string | number;
+          read_at: string | number | null;
+          thread_id?: string | null;
+        }>;
+      };
+      return data.items.map((n) => ({
+        id: n.id,
+        title: n.title,
+        body: n.body,
+        read: Boolean(n.read_at),
+        created_at: n.created_at,
+        thread_id: n.thread_id,
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async markNotificationRead(id: string): Promise<void> {
+    await check(await authed(`${BASE}/notifications/${id}/read`, { method: "POST" }));
+  }
 }
