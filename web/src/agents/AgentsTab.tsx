@@ -219,8 +219,9 @@ export default function AgentsTab({ start = "chat" }: { start?: View }) {
   const main = (
     <section aria-label="Agent chat" className="flex min-w-0 flex-1 flex-col bg-background">
       <header className="flex h-control-lg items-center gap-2 border-b border-border px-3 sm:hidden">
-        <Button size="icon" variant="ghost" aria-label="Open menu" onClick={() => setMenu(true)}><MenuIcon /></Button>
-        <strong className="text-sm">{view === "marketplace" ? "Marketplace" : view === "chat" ? (thread?.title ?? "New chat") : view === "scheduled" ? "Scheduled" : view === "approvals" ? "Approvals" : "Notifications"}</strong>
+        {view !== "marketplace" && <Button size="icon" variant="ghost" aria-label="Open menu" onClick={() => setMenu(true)}><MenuIcon /></Button>}
+        <strong className="min-w-0 flex-1 truncate text-sm">{view === "marketplace" ? "Marketplace" : view === "chat" ? (thread?.title ?? "New chat") : view === "scheduled" ? "Scheduled" : view === "approvals" ? "Approvals" : "Notifications"}</strong>
+        {view === "chat" && (thread || messages.length > 0) && <Button size="icon" variant="ghost" aria-label="New chat" onClick={fresh}><SquarePen /></Button>}
       </header>
       {view === "marketplace" ? (
         <Marketplace api={marketplaceApi} />
