@@ -2,8 +2,10 @@ import { Mic, Paperclip, PanelLeft, Bell, CalendarClock, ChevronDown, ListChecks
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Mark } from "../Mark";
 import { Button, NavItem, Tooltip, TooltipProvider, cn } from "../design";
-import type { Agent, Message, Thread } from "./api";
+import type { Agent, AgentsApi, Message, Thread } from "./api";
+import { getFlag } from "../flags";
 import { FakeAgentsApi } from "./fakeApi";
+import { RealAgentsApi } from "./realApi";
 
 type View = "chat" | "scheduled" | "approvals" | "notifications";
 
@@ -34,7 +36,8 @@ function UsageRing({ used, limit }: { used: number; limit: number }) {
 /** The Agents tab, laid out like the Loamz console: a sidebar of places and recent conversations, a welcome with starters,
  * and one composer. It runs on sample data until the agents server is connected (X13). */
 export default function AgentsTab() {
-  const [api] = useState(() => new FakeAgentsApi());
+  const [demo] = useState(() => getFlag("agents-demo"));
+  const [api] = useState<AgentsApi>(() => (demo ? new FakeAgentsApi() : new RealAgentsApi()));
   const [agents, setAgents] = useState<Agent[]>([]);
   const [threads, setThreads] = useState<(Thread & { agent: string })[]>([]);
   const [thread, setThread] = useState<Thread | null>(null);
@@ -144,7 +147,7 @@ export default function AgentsTab() {
           <Button size="icon" variant="ghost" aria-label="Attach a file" title="Attach a file (coming soon)" disabled><Paperclip /></Button>
           <span className="flex-1" />
           <Button variant="ghost" size="md" aria-label="Model: GPT-5.4 mini" disabled className="gap-1 text-muted">GPT-5.4 mini <ChevronDown /></Button>
-          <TooltipProvider><Tooltip label="Usage today: 2 of 60 messages (sample data)"><span className="grid size-control-md place-items-center"><UsageRing used={2} limit={60} /></span></Tooltip></TooltipProvider>
+          {demo && <TooltipProvider><Tooltip label="Usage today: 2 of 60 messages (sample data)"><span className="grid size-control-md place-items-center"><UsageRing used={2} limit={60} /></span></Tooltip></TooltipProvider>}
           {busy ? <Button size="icon" variant="primary" className="rounded-full" aria-label="Stop" onClick={() => { stop.current = true; }}><Square /></Button>
             : text.trim() ? <Button type="submit" size="icon" variant="primary" className="rounded-full" aria-label="Send"><ArrowUp /></Button>
             : <Button type="button" size="icon" variant="primary" className="rounded-full" aria-label="Dictate a message" title="Dictate (coming soon)" disabled><Mic /></Button>}
