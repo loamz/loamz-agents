@@ -4,7 +4,6 @@ import { ArrowLeft, Bell, CalendarClock, FileText, MessageSquare, MessagesSquare
 import { useEffect, useMemo, useState } from "react";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Text, Tooltip, TooltipProvider, confirmAction } from "../../../design";
 import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
-import { LoamzMark } from "../components/LoamzMark";
 import { Avatar } from "../components/groups/Avatar";
 import { buildChatItems, isOpenChat } from "../components/chats/items";
 import { useConsoleNav } from "../contexts/ConsoleNav";
@@ -174,7 +173,7 @@ export function CollapsedRail({
             aria-label="Open sidebar"
             className={BUTTON}
           >
-            {hoverLogo ? <SidebarToggleIcon direction="open" /> : <LoamzMark className="size-5" />}
+            <SidebarToggleIcon direction="open" />
           </Button>
         </Tooltip>
 
@@ -194,7 +193,7 @@ export function CollapsedRail({
             <>
               <RailButton compact highlight icon={Plus} label="New chat" onClick={onNewChat} />
               <RailButton compact icon={Search} label="Search chats" onClick={onSearch} />
-              <RailButton compact icon={MessagesSquare} label="Agents" onClick={onOpenAgents} active={isAgentsOpen || !!openGroupId} count={chatUnread} />
+              <RailButton compact icon={MessagesSquare} label="Your agents" onClick={onOpenAgents} active={isAgentsOpen || !!openGroupId} count={chatUnread} />
               <RailButton compact icon={CalendarClock} label="Scheduled tasks" onClick={onOpenScheduled} active={isScheduledOpen} />
               <RailButton compact icon={Bell} label="Notifications" onClick={onOpenNotifications} active={isNotificationsOpen} count={unreadCount} />
               {nav.openMarketplace && <RailButton compact icon={Store} label="Marketplace" onClick={nav.openMarketplace} active={nav.marketplaceOpen} />}
@@ -223,53 +222,8 @@ export function CollapsedRail({
         <div className="mt-auto flex flex-col items-center gap-1">
           {messages && <RailMeter icon={MessageSquare} label="Daily messages" used={messages.used} limit={messages.limit} />}
           {documents && <RailMeter icon={FileText} label="Daily documents" used={documents.used} limit={documents.limit} />}
-          {/* a gap, and a hairline, between the settings of the app above and who you are below */}
           <div className="my-1 h-px w-6 bg-border" aria-hidden />
-          <Menu>
-            <Tooltip label={name} side="right">
-              <MenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Account menu" className={BUTTON}>
-                  <span className="flex size-7 items-center justify-center overflow-hidden rounded-full bg-badge text-sm font-bold text-foreground">
-                    {isAuthenticated && user ? (
-                      name[0].toUpperCase()
-                    ) : (
-                      <User className="size-4" />
-                    )}
-                  </span>
-                </Button>
-              </MenuTrigger>
-            </Tooltip>
-            <MenuContent side="right" align="end" className="w-56">
-              {isAuthenticated && user && (
-                <>
-                  <MenuLabel>
-                    <Text className="truncate font-medium">{user.name ?? "User"}</Text>
-                    <Text size="small" tone="muted" className="truncate">{user.email ?? ""}</Text>
-                  </MenuLabel>
-                  <MenuSeparator />
-                </>
-              )}
-              <MenuItem onSelect={() => onOpenSettings("general")}>
-                <Settings2 /> Settings
-              </MenuItem>
-              <MenuSeparator />
-              {isAuthenticated ? (
-                <MenuItem
-                  tone="danger"
-                  onSelect={async () => {
-                    if (!(await confirmAction({ title: "Sign out?", description: "Spotify stays connected until you disconnect it in Apps.", confirmLabel: "Sign out" }))) return;
-                    await logout();
-                  }}
-                >
-                  <LogOut /> Sign out
-                </MenuItem>
-              ) : (
-                <MenuItem onSelect={() => login()}>
-                  <User /> Sign in
-                </MenuItem>
-              )}
-            </MenuContent>
-          </Menu>
+          <RailButton compact icon={Settings2} label="Settings" onClick={() => onOpenSettings("general")} />
         </div>
       </div>
     </TooltipProvider>

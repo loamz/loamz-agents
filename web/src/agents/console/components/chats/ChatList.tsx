@@ -40,7 +40,7 @@ type Props = {
 };
 
 /** Your agents and groups as a chat list: search, filters, the pinned ones on top, and per row who said what last, who is typing and what you have not read. */
-export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onCollapse, title = "Agents", server }: Props) {
+export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onCollapse, title = "Your agents", server }: Props) {
   const [ownQuery, setOwnQuery] = useState("");
   const [ownFilter, setOwnFilter] = useState<ChatFilter>("all");
   const query = server ? server.query : ownQuery;

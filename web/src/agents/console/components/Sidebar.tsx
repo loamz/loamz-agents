@@ -26,7 +26,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { LoamzMark } from "../components/LoamzMark";
+
 import type { Agent } from "../lib/api/agents";
 import type { Group } from "../lib/api/groups";
 import { Avatar } from "../components/groups/Avatar";
@@ -198,7 +198,7 @@ export function Sidebar({
   const chatQuickActions = [
     { label: "New chat", icon: SquarePen, onClick: onNewChat },
     {
-      label: "Agents",
+      label: "Your agents",
       icon: Bot,
       onClick: onOpenAgents || (() => {}),
       isActive: isAgentsOpen || !!openGroupId,
@@ -250,9 +250,7 @@ export function Sidebar({
         onTouchEnd={handleTouchEnd}
       >
         <div className="flex items-center justify-between px-2 py-2">
-          <div className="flex items-center gap-3 ml-2">
-            <LoamzMark className="h-6 w-6 text-foreground" />
-          </div>
+          <p className="ml-3 text-base font-semibold tracking-tight text-foreground">Agents</p>
           {onCollapse && (
             <button
               type="button"
@@ -374,118 +372,8 @@ export function Sidebar({
           </>
         )}
 
-        <div className="mt-auto px-2 pb-3 pt-2" ref={menuRef}>
-          {menuOpen && (
-            <div className="loamz-pop-in mb-1.5 overflow-hidden rounded-2xl bg-card" style={{ boxShadow: "var(--shadow-lg)", transformOrigin: "bottom center" }}>
-              {isAuthenticated && user && (
-                <div className="border-b border-border px-2.5 py-3">
-                  <div className="truncate text-sm font-medium">{shownName || "User"}</div>
-                  <div className="mt-0.5 truncate text-xs text-muted">{user.email ?? ""}</div>
-                  {isAdmin && (
-                    <span className="mt-1.5 inline-flex items-center gap-1 text-xs text-emerald-500">
-                      <ShieldCheck className="h-3 w-3" /> Admin
-                    </span>
-                  )}
-                </div>
-              )}
-
-              <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-                <span className="text-sm">{theme === "dark" ? "Dark mode" : "Light mode"}</span>
-                <button
-                  type="button"
-                  onClick={toggleTheme}
-                  className="flex items-center justify-center cursor-pointer rounded-xl p-1.5 transition-colors hover:bg-card-hover"
-                  aria-label="Toggle theme"
-                >
-                  {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-                </button>
-              </div>
-
-              {onViewAs && agents.length > 0 && (
-                <div className="py-1">
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onViewAs();
-                    }}
-                    className="h-auto! w-full justify-start gap-3 rounded-none px-4 py-2.5 text-sm font-normal"
-                  >
-                    <Eye className="text-muted" />
-                    View an agent&apos;s account
-                  </Button>
-                </div>
-              )}
-
-              <div className="py-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onOpenSettings("general");
-                  }}
-                  className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-card-hover"
-                >
-                  <Settings2 className="h-4 w-4 text-muted" />
-                  Settings
-                </button>
-              </div>
-
-              <div className="border-t border-border py-1">
-                {isAuthenticated ? (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      setMenuOpen(false);
-                      const confirmed = await confirmAction({
-        title: "Sign out?",
-        description: "Spotify stays connected until you disconnect it in Apps.",
-        confirmLabel: "Sign out",
-      });
-                      if (!confirmed) return;
-                      await logout();
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-sm text-red-400 transition-colors hover:bg-card-hover"
-                  >
-                    <LogOut className="h-4 w-4" />
-                    Sign out
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      login();
-                    }}
-                    className="flex w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-sm transition-colors hover:bg-card-hover"
-                  >
-                    Sign in
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-            className="flex w-full cursor-pointer items-center gap-3 rounded-2xl px-3 py-3 transition-colors hover:bg-card-hover"
-            aria-expanded={menuOpen}
-            aria-haspopup="true"
-          >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-badge text-xs font-bold text-foreground">
-              {isAuthenticated && user ? (shownName || user.email || "?")[0].toUpperCase() : <User className="h-3.5 w-3.5" />}
-            </div>
-            <div className="min-w-0 flex-1 text-left">
-              <p className="truncate text-sm font-medium">
-                {isAuthenticated && user ? shownName || user.email || "My Account" : "My Account"}
-              </p>
-              <p className="truncate text-xs text-muted">
-                {isAuthenticated && user?.email ? user.email : "Open account menu"}
-              </p>
-            </div>
-            <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted" />
-          </button>
+        <div className="mt-auto border-t border-border px-2 pb-3 pt-2">
+          <NavItem icon={Settings2} onClick={() => onOpenSettings("general")} active={isSettingsMode}>Settings</NavItem>
         </div>
       </aside>
 
