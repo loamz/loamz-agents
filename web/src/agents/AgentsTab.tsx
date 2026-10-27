@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Mark } from "../Mark";
 import { Button, NavItem, Tooltip, TooltipProvider, cn } from "../design";
 import type { Agent, AgentsApi, Message, Thread } from "./api";
-import { getFlag } from "../flags";
 import { FakeAgentsApi } from "./fakeApi";
 import { RealAgentsApi } from "./realApi";
 
@@ -36,7 +35,7 @@ function UsageRing({ used, limit }: { used: number; limit: number }) {
 /** The Agents tab, laid out like the Loamz console: a sidebar of places and recent conversations, a welcome with starters,
  * and one composer. It runs on sample data until the agents server is connected (X13). */
 export default function AgentsTab() {
-  const [demo] = useState(() => getFlag("agents-demo"));
+  const [demo] = useState(() => new URLSearchParams(window.location.search).get("demo") === "agents");
   const [api] = useState<AgentsApi>(() => (demo ? new FakeAgentsApi() : new RealAgentsApi()));
   const [agents, setAgents] = useState<Agent[]>([]);
   const [threads, setThreads] = useState<(Thread & { agent: string })[]>([]);
