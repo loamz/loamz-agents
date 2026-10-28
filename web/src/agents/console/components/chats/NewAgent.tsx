@@ -10,6 +10,7 @@ import { api } from "../../lib/api";
 import type { Agent, AgentDraft, ToolInfo } from "../../lib/api/agents";
 import { reportError } from "../../lib/report-error";
 import { AbilitiesField, AdvancedField, BLANK, DRAFT, FormPage, IdentityFields, InstructionsField, useAgentForm } from "./agentForm";
+import { focusOnOpen } from "../../../../flags";
 
 /** What came with the form when it went to a vendor's sign-in: the sentence it was written from, and what its example works best with. */
 type Extra = { idea?: string; drafted?: AgentDraft | null; wants?: string[] };
@@ -106,7 +107,7 @@ export function NewAgent({ tools, onBack, onCreated }: { tools: ToolInfo[]; onBa
               onSubmit={(e) => { e.preventDefault(); void draft(); }}
             >
               <Textarea
-                autoFocus
+                autoFocus={focusOnOpen()}
                 className="min-h-28 resize-none border-0 bg-transparent px-4 pb-1 pt-4 text-base font-normal"
                 rows={3}
                 maxLength={1000}
