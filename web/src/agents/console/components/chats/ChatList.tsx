@@ -94,7 +94,7 @@ export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onC
             </Menu>
           )}
         </div>
-        <label className="flex h-9 items-center gap-2 rounded-full bg-card px-3 text-sm focus-within:ring-1 focus-within:ring-accent">
+        <label className="flex h-9 items-center gap-2 rounded-full bg-card px-3 text-sm focus-within:ring-0">
           <Search className="shrink-0 text-muted" aria-hidden />
           <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={onNew ? "Search agents" : "Search chats"} aria-label="Search chats" className="h-auto border-0 bg-transparent p-0 focus:ring-0" />
         </label>

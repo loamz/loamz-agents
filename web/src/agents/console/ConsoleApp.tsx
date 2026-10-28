@@ -17,7 +17,7 @@ export default function ConsoleApp({ me, onSignOut, embedded = null, host = null
       <AuthProvider me={me} onSignOut={onSignOut}>
         <EmbeddedContext.Provider value={embedded}>
           <AgentsHostContext.Provider value={host}>
-            <div className="agents-console block h-full min-h-0 w-full"><Console /></div>
+            <div className={`agents-console block h-full min-h-0 w-full${embedded ? " embedded" : ""}`}><Console /></div>
           </AgentsHostContext.Provider>
         </EmbeddedContext.Provider>
         <ConfirmHost />

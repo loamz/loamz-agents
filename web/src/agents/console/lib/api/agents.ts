@@ -1,4 +1,8 @@
 import { requestJson, requestVoid, requestList } from "./_client";
+import type { AgentLook } from "../../../look";
+
+/** Which tools of each connector an agent may use: `{connector: {tool: "allow" | "ask"}}`. A connector with no entry offers every tool; one with an entry offers only those listed. */
+export type ToolAccess = Record<string, Record<string, "allow" | "ask">>;
 
 export interface Agent {
   id: string;
@@ -7,6 +11,9 @@ export interface Agent {
   instructions: string;
   /** `null`: every tool. */
   allowed_tools: string[] | null;
+  /** Marketplace skills, tools and connectors it uses (listing ids). */
+  abilities: string[];
+  tool_access: ToolAccess;
   /** Where its files live; the Storage page shows them under its name. */
   workspace_id: string;
   created_at: string;
@@ -23,6 +30,8 @@ export interface Agent {
   sees: boolean | null;
   /** Its picture (an object key; show it with `buildObjectUrl`), or null for initials. */
   avatar: string | null;
+  /** The icon and colour it has when it has no picture, or null for its first letter. */
+  look: AgentLook | null;
   /** When you pinned its chat to the top of your list, or null. */
   pinned_at: string | null;
 }
@@ -32,7 +41,19 @@ export interface AgentInput {
   role: string;
   instructions: string;
   allowed_tools: string[] | null;
+  abilities: string[];
+  tool_access: ToolAccess;
   model: string | null;
+  look: AgentLook | null;
+}
+
+/** What the model drafted from a person's description: the form to start from, and what it could not give. */
+export interface AgentDraft {
+  name: string;
+  role: string;
+  instructions: string;
+  abilities: string[];
+  missing: string[];
 }
 
 export interface ToolInfo {
@@ -49,12 +70,17 @@ export const agentsApi = {
     return requestList<ToolInfo>("/agents/tools");
   },
 
+  /** A draft agent for a sentence of description. Nothing is created. */
+  async draftAgent(prompt: string): Promise<AgentDraft> {
+    return requestJson<AgentDraft>("/agents/draft", { method: "POST", body: JSON.stringify({ prompt }) });
+  },
+
   async createAgent(body: AgentInput): Promise<Agent> {
     return requestJson<Agent>("/agents", { method: "POST", body: JSON.stringify(body) });
   },
 
   async updateAgent(id: string, body: AgentInput): Promise<Agent> {
-    const { allowed_tools, model, ...rest } = body;
+    const { allowed_tools, model, look, ...rest } = body;
     // `null` means "all tools" and "the deployment's model": for a patch, where null also means "leave it", they are flags.
     return requestJson<Agent>(`/agents/${id}`, {
       method: "PATCH",
@@ -62,6 +88,7 @@ export const agentsApi = {
         ...rest,
         ...(allowed_tools === null ? { all_tools: true } : { allowed_tools }),
         ...(model === null ? { default_model: true } : { model }),
+        ...(look === null ? { clear_look: true } : { look }),
       }),
     });
   },
@@ -71,7 +98,7 @@ export const agentsApi = {
     return (await requestJson<{ id: string }>(`/agents/${id}/thread`, { method: "POST" })).id;
   },
 
-  async setAgentAvatar(id: string, file: File): Promise<Agent> {
+  async setAgentPhoto(id: string, file: File): Promise<Agent> {
     const form = new FormData();
     form.append("file", file);
     return requestJson<Agent>(`/agents/${id}/avatar`, { method: "PUT", body: form });

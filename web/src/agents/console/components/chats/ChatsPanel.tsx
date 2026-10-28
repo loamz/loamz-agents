@@ -11,6 +11,7 @@ import { reportError } from "../../lib/report-error";
 import { GroupChat } from "../../components/groups/GroupChat";
 import { NewGroup } from "../../components/groups/NewGroup";
 import { AgentDetail } from "./AgentDetail";
+import { NewAgent } from "./NewAgent";
 
 export const NEW = "new";
 /** What the address names: an agent (its conversation, or its profile with `tab: "info"`) or a group. */
@@ -60,14 +61,14 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
     }
   };
 
-  /** The agent's contact card beside its conversation, or the page for a new one. */
-  const profile = () => (
+  /** The agent's contact card beside its conversation. */
+  const profile = (agent: Agent) => (
     <AgentDetail
-      key={agent?.id ?? NEW}
+      key={agent.id}
       agent={agent}
-      others={agents.filter((a) => a.id !== agent?.id)}
+      others={agents.filter((a) => a.id !== agent.id)}
       groups={[]}
-      onChat={() => agent && onSelect("agent", agent.id)}
+      onChat={() => onSelect("agent", agent.id)}
       onOpenGroup={(id) => onSelect("group", id)}
       tools={tools}
       onBack={() => onSelect("agent", null)}
@@ -76,7 +77,7 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
         onSelect("agent", saved.id, "info");
       }}
       onPictureChanged={onChanged}
-      onDelete={() => agent && void removeAgent(agent)}
+      onDelete={() => void removeAgent(agent)}
     />
   );
 
@@ -108,11 +109,19 @@ export function ChatsPanel({ agents, groups, selection, onSelect, onViewAs, onCh
               }}
             />
           ) : agent && selection?.tab === "info" ? (
-            <div className="h-full min-h-0 w-full">{profile()}</div>
+            <div className="h-full min-h-0 w-full">{profile(agent)}</div>
           ) : agent ? (
             <div className="relative flex h-full min-h-0 w-full min-w-0 flex-col">{conversation}</div>
           ) : selection?.kind === "agent" && selection.id === NEW ? (
-            profile()
+            <NewAgent
+              tools={tools}
+              onBack={() => onSelect("agent", null)}
+              // Made: straight into its conversation, where it is used.
+              onCreated={(saved) => {
+                onChanged();
+                onSelect("agent", saved.id);
+              }}
+            />
           ) : (
             <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
               <div className="flex size-16 items-center justify-center rounded-2xl bg-badge text-muted">

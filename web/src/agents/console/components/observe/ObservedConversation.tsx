@@ -49,7 +49,6 @@ export function ObservedConversation({ agent, chatKey, feed, onBack }: Props) {
 
   const title = !chat ? "" : chat.kind === "group" ? chat.name : `${agent.name} and ${chat.name}`;
   const names = [agent.name, chat?.name ?? ""].filter(Boolean);
-  const avatars = { [agent.name]: agent.avatar, ...(chat ? { [chat.name]: chat.avatar } : {}) };
   return (
     <section className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
       <ChatHeader
@@ -77,7 +76,7 @@ export function ObservedConversation({ agent, chatKey, feed, onBack }: Props) {
       {!loading && entries.length === 0 ? (
         <div className="flex flex-1 items-center justify-center px-6 text-center text-sm text-muted">Nothing has been said here yet.</div>
       ) : (
-        <Messages entries={entries} names={names} avatars={avatars} typing={[]} readByAll={-1} onReply={() => undefined} onReact={() => undefined} onEdit={async () => undefined} onDelete={async () => undefined} readOnly />
+        <Messages groupId={chatKey} entries={entries} names={names} typing={[]} readByAll={-1} onReply={() => undefined} onReact={() => undefined} onEdit={async () => undefined} onDelete={async () => undefined} readOnly />
       )}
       <div className="flex items-center justify-center gap-2 border-t border-border bg-background px-4 py-3 text-sm text-muted">
         <Eye aria-hidden />

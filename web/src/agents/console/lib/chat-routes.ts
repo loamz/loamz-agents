@@ -35,14 +35,14 @@ export function isSettingsTab(value: string | null): value is SettingsTab {
  *   /agents/<id>          → the conversation with that agent; /agents/<id>/info is its profile
  *   /view/<id>[/<chat>]   → that agent's own account, read only: its chat list and one conversation in it
  */
-export type ChatView = "scheduled" | "notifications" | "agents" | "groups" | "view" | "marketplace";
+export type ChatView = "agents" | "groups" | "view" | "marketplace";
 
-const VIEWS: readonly string[] = ["scheduled", "notifications", "agents", "groups", "view", "marketplace"];
+const VIEWS: readonly string[] = ["agents", "groups", "view", "marketplace"];
 
 export function parseChatPath(pathname: string): {
   threadId: string | null;
   settingsTab: SettingsTab | null;
-  /** A page of its own in place of the conversation (`/scheduled`, `/notifications`). */
+  /** A page of its own in place of the conversation (`/agents`, `/groups`). */
   view: ChatView | null;
   /** The group open on the Groups page (`/groups/<id>`, or `new`). */
   groupId: string | null;
@@ -56,7 +56,7 @@ export function parseChatPath(pathname: string): {
 } {
   const segments = pathname.split("/").filter(Boolean);
 
-  // /scheduled or /notifications
+  // /agents, /groups, /view or /marketplace
   if (segments[0] && VIEWS.includes(segments[0])) {
     return { threadId: null, settingsTab: null, view: segments[0] as ChatView, groupId: segments[0] === "groups" ? (segments[1] ?? null) : null, agentId: segments[0] === "agents" ? (segments[1] ?? null) : null, agentTab: segments[0] === "agents" && segments[2] === "info" ? "info" : null, observeAgentId: segments[0] === "view" ? (segments[1] ?? null) : null, observeChat: segments[0] === "view" ? (segments[2] ?? null) : null };
   }

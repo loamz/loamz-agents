@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bot, CalendarClock, FolderOpen, ShieldQuestion, type LucideIcon } from "lucide-react";
+import { Bot, FolderOpen, type LucideIcon } from "lucide-react";
 import { Button } from "../../../design";
 import { LoamzMark } from "../components/LoamzMark";
 import type { Agent } from "../lib/api/agents";
@@ -34,12 +34,10 @@ function Card({ icon: Icon, title, hint, onClick }: { icon: LucideIcon; title: s
  * and the files themselves).
  * No generic starters ("research a topic", "analyse data"): any assistant does those, so they say nothing about this one.
  */
-export function HomeScreen({ name, agents, onOpenScheduled, onOpenAgents, onOpenNotifications, onOpenFiles }: {
+export function HomeScreen({ name, agents, onOpenAgents, onOpenFiles }: {
   name?: string | null;
   agents: Agent[];
-  onOpenScheduled: () => void;
   onOpenAgents: () => void;
-  onOpenNotifications: () => void;
   onOpenFiles: () => void;
 }) {
   // Decided after mount: the hour differs between the server and the browser.
@@ -63,15 +61,13 @@ export function HomeScreen({ name, agents, onOpenScheduled, onOpenAgents, onOpen
           </div>
         </header>
 
-        <div className="grid gap-2.5 max-[899px]:hidden sm:grid-cols-4">
-          <Card icon={CalendarClock} title="Schedule work" hint="A morning briefing or a weekly review, delivered to you." onClick={onOpenScheduled} />
+        <div className="grid gap-2.5 max-[899px]:hidden sm:grid-cols-2">
           <Card
             icon={Bot}
             title="Make an agent"
             hint="A saved role with its own instructions, tools and files. It appears in your chats."
             onClick={onOpenAgents}
           />
-          <Card icon={ShieldQuestion} title="Stay in control" hint="It asks before it changes anything, and you approve each step." onClick={onOpenNotifications} />
           <Card icon={FolderOpen} title="Your files" hint="What you attach and what it makes, kept in one place." onClick={onOpenFiles} />
         </div>
       </div>

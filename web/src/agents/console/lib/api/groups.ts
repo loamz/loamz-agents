@@ -1,3 +1,4 @@
+import type { AgentLook } from "../../../look";
 import { consoleFetch } from "../fetcher";
 import { API_BASE, requestJson, requestVoid, requestList } from "./_client";
 
@@ -46,6 +47,8 @@ export interface Group {
   /** How many messages in a row the agents may add without you before the group pauses. */
   breaker: number;
   avatar: string | null;
+  /** The icon and colour it has when it has no photo, or null for its first letter. */
+  look: AgentLook | null;
   pinned_at: string | null;
 }
 
@@ -138,6 +141,11 @@ export const groupsApi = {
 
   async renameGroup(id: string, name: string): Promise<Group> {
     return requestJson<Group>(`/groups/${id}`, { method: "PATCH", body: JSON.stringify({ name }) });
+  },
+
+  /** Its icon and colour, or (null) back to its first letter. */
+  async setGroupLook(id: string, look: AgentLook | null): Promise<Group> {
+    return requestJson<Group>(`/groups/${id}`, { method: "PATCH", body: JSON.stringify(look ? { look } : { clear_look: true }) });
   },
 
   async setGroupTokenCap(id: string, tokenCap: number): Promise<Group> {

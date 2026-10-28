@@ -4,9 +4,7 @@ import { useState, useMemo, useRef, useEffect } from "react";
 import type { Thread } from "../types";
 import {
   ArrowLeft,
-  Bell,
   Store,
-  CalendarClock,
   Check,
   ChevronsUpDown,
   LogOut,
@@ -16,7 +14,6 @@ import {
   Settings2,
   Eye,
   ShieldCheck,
-  ShieldQuestion,
   Bot,
   Plus,
   SquarePen,
@@ -59,9 +56,6 @@ type Props = {
   showArchived: boolean;
   onCollapse?: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
-  onOpenScheduled?: () => void;
-  isScheduledOpen?: boolean;
-  scheduledCount?: number;
   onOpenAgents?: () => void;
   isAgentsOpen?: boolean;
   /** The user's agents: each is a conversation of its own, listed like a contact. */
@@ -73,10 +67,8 @@ type Props = {
   /** The agent whose conversation is open, to mark its row. */
   openAgentId?: string | null;
   onOpenGroup?: (groupId: string | null) => void;
-  onOpenNotifications?: () => void;
   /** Open another agent's account, read only. */
   onViewAs?: () => void;
-  isNotificationsOpen?: boolean;
   unreadCount?: number;
   mode?: SidebarMode;
   settingsTab?: SettingsTab;
@@ -129,9 +121,6 @@ export function Sidebar({
   showArchived,
   onCollapse,
   onOpenSettings,
-  onOpenScheduled,
-  isScheduledOpen,
-  scheduledCount,
   onOpenAgents,
   isAgentsOpen,
   agents = [],
@@ -140,9 +129,7 @@ export function Sidebar({
   openGroupId,
   openAgentId = null,
   onOpenGroup,
-  onOpenNotifications,
   onViewAs,
-  isNotificationsOpen,
   unreadCount,
   mode = "chat",
   settingsTab,
@@ -197,20 +184,6 @@ export function Sidebar({
 
   const chatQuickActions = [
     { label: "New chat", icon: SquarePen, onClick: onNewChat },
-    {
-      label: "Scheduled",
-      icon: CalendarClock,
-      onClick: onOpenScheduled || (() => {}),
-      isActive: isScheduledOpen,
-      badge: scheduledCount,
-    },
-    {
-      label: "Notifications",
-      icon: Bell,
-      onClick: onOpenNotifications || (() => {}),
-      isActive: isNotificationsOpen,
-      badge: unreadCount,
-    },
     ...(nav.openMarketplace ? [{ label: "Marketplace", icon: Store, onClick: nav.openMarketplace, isActive: nav.marketplaceOpen, badge: 0 }] : []),
   ];
 

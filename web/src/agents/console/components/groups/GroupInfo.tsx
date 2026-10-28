@@ -8,7 +8,7 @@ import type { Agent } from "../../lib/api/agents";
 import type { Group, GroupFile, MemberMode, Person } from "../../lib/api/groups";
 import { reportError } from "../../lib/report-error";
 import { MAX_PINS, setPinned } from "../../lib/pins";
-import { PictureEditor } from "../../components/PictureEditor";
+import { PicturePicker } from "../chats/PicturePicker";
 import { Attachment } from "./Attachments";
 import { Avatar } from "./Avatar";
 import { PeoplePicker } from "./PeoplePicker";
@@ -67,13 +67,18 @@ export function GroupInfo({ group, agents, onChanged, onDeleted }: Props) {
   return (
     <div className="space-y-6">
       <Section title="Picture">
-        <PictureEditor
-          name={group.name}
-          src={group.avatar}
-          className="flex items-center gap-4"
-          save={async (file) => onChanged(await api.setGroupAvatar(group.id, file))}
-          clear={async () => onChanged(await api.clearGroupAvatar(group.id))}
-        />
+        <div className="flex items-center gap-4">
+          <PicturePicker
+            name={group.name}
+            avatar={group.avatar}
+            look={group.look}
+            photo={null}
+            size={64}
+            onLook={(look) => void run(() => api.setGroupLook(group.id, look), "Couldn't change the picture")}
+            onPhoto={(photo) => photo && void run(() => ("file" in photo ? api.setGroupAvatar(group.id, photo.file) : api.clearGroupAvatar(group.id)), "Couldn't change the picture")}
+          />
+          <p className="text-sm text-muted">An icon on a colour, or a photo. Everyone in the group sees it.</p>
+        </div>
       </Section>
 
       <Section title="Name">

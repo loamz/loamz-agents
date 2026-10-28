@@ -22,6 +22,7 @@ import {
   ThumbsUp,
   ThumbsDown,
   Activity,
+  CalendarClock,
 } from "lucide-react";
 import { CitationSource, ToolCall, UploadedFile } from "../types";
 import { Button } from "../../../design";
@@ -34,6 +35,7 @@ import { getAttachmentKind, getFileGlyph, formatFileSize } from "../lib/file-uti
 import { FileTypeIcon } from "../components/FileTypeIcon";
 import { AdSlot } from "../components/AdSlot";
 import { A2ui } from "../components/A2ui";
+import { Bubble } from "../../../chat/Bubble";
 import { OpenUiFence } from "../components/OpenUi";
 import { separateFence, type A2uiMessage } from "../lib/a2ui/check";
 
@@ -429,6 +431,9 @@ export function MessageBubble({
   onSendMessage,
 }: Props) {
   const isUser = role === "user";
+  // In a messenger chat (an agent with a name) the message is the same bubble as in every other chat; the plain assistant keeps its open layout.
+  const UserShell = (speaker ? Bubble : "div") as React.ElementType;
+  const AssistantShell = (speaker ? Bubble : "div") as React.ElementType;
   const [copied, setCopied] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState<number>(-1);
   // Which gallery the lightbox is currently showing — "main" (user uploads /
@@ -463,7 +468,10 @@ export function MessageBubble({
   };
 
   // Ensure content is always a valid string
-  const safeContent = typeof content === 'string' ? content : String(content || "");
+  const rawContent = typeof content === 'string' ? content : String(content || "");
+  // A scheduled run's prompt begins "Scheduled task “name” (when).": shown as a small label, then what it asked.
+  const scheduled = isUser ? /^Scheduled task “(.+?)” \((.+?)\)\.\n/.exec(rawContent) : null;
+  const safeContent = scheduled ? rawContent.slice(scheduled[0].length) : rawContent;
   const safeReasoning = typeof reasoning === 'string' ? reasoning : String(reasoning || "");
   // Every markdown image ref in THIS message's raw content, in document
   // order, deduped — the navigable list for the "inline" lightbox below.
@@ -852,16 +860,15 @@ export function MessageBubble({
                   ))}
                 </div>
               )}
+              {scheduled && (
+                <p className="flex items-center gap-1.5 text-xs text-muted"><CalendarClock className="size-3.5 shrink-0" aria-hidden />Scheduled · {scheduled[1]} · {scheduled[2]}</p>
+              )}
               {safeContent && (
-                <div
-                  className={`user-bubble-md overflow-hidden flex flex-col ${speaker ? "rounded-xl rounded-tr-sm bg-accent/15" : ""}`}
-                  style={speaker ? undefined : {
-                    background: "var(--user-bubble)",
-                    borderRadius: "20px 20px 4px 20px",
-                  }}
+                <UserShell
+                  {...(speaker ? { mine: true } : { className: "user-bubble-md overflow-hidden flex flex-col", style: { background: "var(--user-bubble)", borderRadius: "20px 20px 4px 20px" } })}
                 >
                   <div
-                    className={`${speaker ? "px-3 pt-2 text-sm" : "px-4 pt-3 text-[15px]"} leading-relaxed relative ${isLongUserMessage && isCollapsed ? "max-h-[140px] overflow-hidden" : speaker ? "pb-1" : "pb-3"
+                    className={`${speaker ? "text-[15px]" : "px-4 pt-3 text-[15px]"} leading-relaxed relative ${isLongUserMessage && isCollapsed ? "max-h-[140px] overflow-hidden" : speaker ? "" : "pb-3"
                       }`}
                   >
                     <ReactMarkdown
@@ -908,7 +915,7 @@ export function MessageBubble({
                       </button>
                     </div>
                   )}
-                </div>
+                </UserShell>
               )}
               {(safeContent || timestamp) && (
                 <div className="flex items-center gap-2 mt-1 pr-1">
@@ -994,10 +1001,10 @@ export function MessageBubble({
           {/* Content column */}
           {/* In a one-to-one chat the header already says who this is: a bubble sized to its content, no avatar or name. */}
           <div>
-          <div
+          <AssistantShell
             ref={bubbleRef}
             style={dragWidth ? { width: dragWidth, maxWidth: "100%" } : undefined}
-            className={speaker ? "chat-bubble group/bubble relative min-w-0 w-fit space-y-2 rounded-xl rounded-tl-sm bg-card px-3 py-2 shadow-sm" : "space-y-3"}
+            className={speaker ? "group/bubble space-y-2" : "space-y-3"}
           >
             {speaker && (
               <div
@@ -1339,7 +1346,7 @@ export function MessageBubble({
               of-completion placement as ChatGPT's. Gated on !isStreaming
               so it appears once the message stops writing, not mid-token. */}
             {role === "assistant" && safeContent && !isStreaming && <AdSlot />}
-          </div>
+          </AssistantShell>
           {speaker && actions}
           </div>
         </div>

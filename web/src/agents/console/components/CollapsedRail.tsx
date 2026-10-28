@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Bell, Bot, CalendarClock, MessagesSquare, LogOut, Plus, Search, Store, User, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Bot, MessagesSquare, LogOut, Plus, Search, Store, User, type LucideIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Button, cn, Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Text, Tooltip, TooltipProvider, confirmAction } from "../../../design";
 import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
@@ -68,12 +68,8 @@ export function CollapsedRail({
   onNewChat,
   onSearch,
   onOpenSettings,
-  onOpenScheduled,
   onOpenAgents,
-  onOpenNotifications,
   isAgentsOpen,
-  isScheduledOpen,
-  isNotificationsOpen,
   unreadCount,
   agents = [],
   groups = [],
@@ -90,12 +86,8 @@ export function CollapsedRail({
   onNewChat: () => void;
   onSearch: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
-  onOpenScheduled: () => void;
   onOpenAgents: () => void;
   isAgentsOpen?: boolean;
-  onOpenNotifications: () => void;
-  isScheduledOpen?: boolean;
-  isNotificationsOpen?: boolean;
   unreadCount?: number;
   /** The chats you pin appear here as avatars. */
   agents?: Agent[];
@@ -154,8 +146,6 @@ export function CollapsedRail({
             <>
               <RailButton compact highlight icon={Plus} label="New chat" onClick={onNewChat} />
               <RailButton compact icon={Search} label="Search chats" onClick={onSearch} />
-              <RailButton compact icon={CalendarClock} label="Scheduled tasks" onClick={onOpenScheduled} active={isScheduledOpen} />
-              <RailButton compact icon={Bell} label="Notifications" onClick={onOpenNotifications} active={isNotificationsOpen} count={unreadCount} />
               {nav.openMarketplace && <RailButton compact icon={Store} label="Marketplace" onClick={nav.openMarketplace} active={nav.marketplaceOpen} />}
               {pinnedChats.length > 0 && (
                 <div className="mt-1 flex flex-col items-center gap-1.5 border-t border-border pt-2.5">

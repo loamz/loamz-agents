@@ -23,7 +23,7 @@ export function ViewAsPicker({ agents, open, onOpenChange, onPick }: Props) {
   return (
     <Dialog open={open} onOpenChange={(next) => (setQuery(""), onOpenChange(next))}>
       <DialogContent title="View an agent's account" description="You see its chats as it sees them. It is read only: you cannot write in them.">
-        <label className="mt-3 flex h-control-lg items-center gap-2 rounded-full bg-background px-4 text-sm focus-within:ring-1 focus-within:ring-accent">
+        <label className="mt-3 flex h-control-lg items-center gap-2 rounded-full bg-background px-4 text-sm focus-within:ring-0">
           <Search className="shrink-0 text-muted" aria-hidden />
           <Input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search agents" aria-label="Search agents" className="h-auto border-0 bg-transparent p-0 focus:ring-0" />
         </label>

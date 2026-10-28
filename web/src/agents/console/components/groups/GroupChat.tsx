@@ -10,6 +10,7 @@ import { groupFeed } from "../../lib/group-feed";
 import { enableNotifications } from "../../lib/push";
 import { reportError } from "../../lib/report-error";
 import { Avatar } from "./Avatar";
+import { AgentPicture } from "../../../AgentPicture";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ChatHeader } from "../../components/chats/ChatHeader";
 import { GroupInfo } from "./GroupInfo";
@@ -177,14 +178,12 @@ export function GroupChat({ group, agents, onBack, onToggleList, isListOpen, onC
         )}
         <ChatHeader
           onBack={onBack}
-          onToggleList={onToggleList}
-          isListOpen={isListOpen}
           title={group.name}
           subtitle={typing.length + peopleTyping.length > 0 ? typingLine([...typing, ...peopleTyping]) : names.join(", ")}
           live={typing.length + peopleTyping.length > 0}
           avatar={
-            group.avatar ? (
-              <Avatar name={group.name} src={group.avatar} className="size-10" />
+            group.avatar || group.look ? (
+              <AgentPicture name={group.name} avatar={group.avatar} look={group.look} size={40} />
             ) : (
               <div className="flex -space-x-2" aria-hidden>
                 {group.members.slice(0, 3).map((m) => (
@@ -200,7 +199,7 @@ export function GroupChat({ group, agents, onBack, onToggleList, isListOpen, onC
           </Button>
         </ChatHeader>
         {group.members.some((m) => m.kind === "agent") && <p role="note" className="flex items-center gap-2 border-b border-border bg-surface px-4 py-2 text-xs text-muted">AI agents {group.members.filter((m) => m.kind === "agent").map((m) => m.name).join(", ")} and their AI providers can read this chat.</p>}
-        <Messages entries={entries} names={names} avatars={avatars} typing={[...typing, ...peopleTyping]} readByAll={readByAll} members={group.members} readBy={readBy} deliveredBy={deliveredBy} onReply={setReplyTo} onReact={react} onEdit={edit} onDelete={remove} onCardAction={cardAction} />
+        <Messages groupId={group.id} entries={entries} names={names} typing={[...typing, ...peopleTyping]} readByAll={readByAll} members={group.members} readBy={readBy} deliveredBy={deliveredBy} onReply={setReplyTo} onReact={react} onEdit={edit} onDelete={remove} onCardAction={cardAction} />
         <Composer ref={composer} groupId={group.id} names={names} avatars={avatars} replyTo={replyTo} onClearReply={() => setReplyTo(null)} onSend={send} />
       </section>
       {infoOpen && (

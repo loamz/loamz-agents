@@ -10,7 +10,9 @@ import { Header } from "../components/Header";
 import { RunInspector } from "../components/RunInspector";
 import { ChatsPanel, type ChatSelection } from "../components/chats/ChatsPanel";
 import { ComputerPanel } from "../components/ComputerPanel";
+import { NotesPanel } from "../components/NotesPanel";
 import { ComposerLimit } from "../components/ComposerLimit";
+import { Composer } from "../../../Composer";
 import { HomeScreen } from "../components/HomeScreen";
 import { AgentIntro } from "../components/chats/AgentIntro";
 import { useDisplayName } from "../lib/display-name";
@@ -25,16 +27,17 @@ import { CollapsedRail } from "../components/CollapsedRail";
 import { Sidebar } from "../components/Sidebar";
 import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
 import { SettingsPanel } from "../components/SettingsPanel";
-import { ScheduledPanel } from "../components/ScheduledPanel";
 import Marketplace from "../../marketplace/Marketplace";
 import { ConsoleNavContext, useAgentsHost, useEmbedded } from "../contexts/ConsoleNav";
 import { ModelPicker } from "../components/ModelPicker";
 import { usePhone } from "../../../phoneUi";
 import { WaitingIndicator } from "../components/WaitingIndicator";
+import { Thread } from "../../../chat/Thread";
+import { Bubble } from "../../../chat/Bubble";
 import type { SettingsTab } from "../components/SettingsPanel";
 import { VoiceRecorder } from "../components/VoiceRecorder";
 import { Button } from "../../../design";
-import { Avatar } from "../components/groups/Avatar";
+import { AgentPicture } from "../../AgentPicture";
 import { groupAfterEntry } from "../components/groups/entries";
 import { groupFeed } from "../lib/group-feed";
 import { ObservedAccount } from "../components/observe/ObservedAccount";
@@ -80,11 +83,10 @@ import {
 import { useAppPanel } from "../hooks/useAppPanel";
 import { useTaskBoards } from "../hooks/useTaskBoards";
 import { PlanCardStack } from "../components/PlanCard";
-import { NotificationsPanel } from "../components/NotificationsPanel";
 import { reportError } from "../lib/report-error";
 import { useFileDrop } from "../hooks/useFileDrop";
 import { pullPreferences, watchPreferenceChanges } from "../lib/preferences-sync";
-import { Send, Plus, StopCircle, Loader2, X, Radio, ChevronDown, Settings2, AudioLines, ArrowUp, SquarePen, Info, Monitor, Eye, type LucideIcon } from "lucide-react";
+import { Send, Plus, StopCircle, Loader2, X, Radio, ChevronDown, Settings2, AudioLines, ArrowUp, SquarePen, Info, Monitor, Eye, NotebookPen, type LucideIcon } from "lucide-react";
 
 const LAST_ACTIVE_THREAD_STORAGE_KEY = "loamz:last-active-thread";
 
@@ -167,15 +169,10 @@ function ChatPageContent() {
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const wasAuthenticatedRef = useRef(false);
 
-  const scheduledPanelOpen = routeState.view === "scheduled";
   const agentsPanelOpen = routeState.view === "agents";
   const groupsPanelOpen = routeState.view === "groups";
-  const notificationsPanelOpen = routeState.view === "notifications";
   const marketplacePanelOpen = routeState.view === "marketplace";
   const observePanelOpen = routeState.view === "view";
-  const [unreadCount, setUnreadCount] = useState(0);
-  const [scheduledCount, setScheduledCount] = useState(0);
-  const [approvalsCount, setApprovalsCount] = useState(0);
 
   const updateLastActiveThreadId = useCallback((threadId: string | null) => {
     setLastActiveThreadId(threadId);
@@ -190,7 +187,7 @@ function ChatPageContent() {
   const agentChatThreadId = agentChatId ? (agents.find((a) => a.id === agentChatId)?.thread_id ?? openedAgentThreads[agentChatId] ?? null) : null;
   // An agent's chat never falls back to the last plain chat: until its own thread is known it shows nothing, not somebody else's messages.
   const currentThreadId = routeState.threadId ?? (agentChatId ? agentChatThreadId : lastActiveThreadId);
-  // What the sidebar highlights: the open conversation, and nothing while a page of its own (Agents, Groups, Notifications…) is open.
+  // What the sidebar highlights: the open conversation, and nothing while a page of its own (Agents, Groups…) is open.
   const selectedThreadId = routeState.view !== null || routeState.settingsTab !== null ? null : currentThreadId;
   // Mirrors currentThreadId so an in-flight loadMessages() fetch can tell,
   // once it resolves, whether the user has already navigated to a different
@@ -200,43 +197,6 @@ function ChatPageContent() {
   const shownThreadRef = useRef<string | null>(null);
   const currentThreadIdRef = useRef<string | null>(currentThreadId);
   currentThreadIdRef.current = currentThreadId;
-
-  // Poll for active scheduled tasks count
-  useEffect(() => {
-    if (!isAuthenticated || authLoading) return;
-
-    const updateCount = async () => {
-      try {
-        const tasks = await api.getScheduledTasks();
-        const activeCount = tasks.filter(t => t.status === "active").length;
-        setScheduledCount(activeCount);
-      } catch (err) {
-        console.error("Failed to fetch scheduled count:", err);
-      }
-    };
-
-    updateCount();
-    const interval = setInterval(updateCount, 30000);
-    return () => clearInterval(interval);
-  }, [isAuthenticated, authLoading]);
-
-  // Poll for unread notifications, for the sidebar badge
-  const refreshUnread = useCallback(async () => setUnreadCount((await api.getNotifications()).unread), []);
-  useEffect(() => {
-    if (!isAuthenticated || authLoading) return;
-    void refreshUnread();
-    const interval = setInterval(() => void refreshUnread(), 30000);
-    return () => clearInterval(interval);
-  }, [isAuthenticated, authLoading, refreshUnread]);
-
-  // Poll for approvals waiting on the user, for the sidebar badge
-  useEffect(() => {
-    if (!isAuthenticated || authLoading) return;
-    const update = async () => setApprovalsCount((await api.getApprovals()).length);
-    void update();
-    const interval = setInterval(() => void update(), 30000);
-    return () => clearInterval(interval);
-  }, [isAuthenticated, authLoading]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   // Tracks whether the user is currently near the bottom of the scroll
@@ -362,13 +322,13 @@ function ChatPageContent() {
     router.push(buildChatRoute(lastActiveThreadId), { scroll: false });
   }, [lastActiveThreadId, router]);
 
-  // Scheduled and Notifications are pages with their own URL. The raw History API (not router.push) so the page does not remount
+  // Agents, Groups and the Marketplace are pages with their own URL. The raw History API (not router.push) so the page does not remount
   // and lose an in-flight reply (see selectThread).
   const openView = useCallback((view: ChatView, id?: string) => {
     setMobileSidebarOpen(false);
     if (embedded) {
       // Inside the Chats tab only an agent's own pages exist; anything else means going back to the list.
-      if (view === "agents" && id) embedded.onNavigate(`/agents/${id}`);
+      if ((view === "agents" || view === "groups") && id) embedded.onNavigate(`/${view}/${id}`);
       else embedded.onClose();
       return;
     }
@@ -379,9 +339,7 @@ function ChatPageContent() {
     }
     window.history.pushState(null, "", buildViewPath(view, id));
   }, [embedded, host]);
-  const handleOpenScheduled = useCallback(() => openView("scheduled"), [openView]);
   const handleOpenAgents = useCallback(() => openView("agents"), [openView]);
-  const handleOpenNotifications = useCallback(() => openView("notifications"), [openView]);
   const handleOpenMarketplace = useCallback(() => openView("marketplace"), [openView]);
   const handleOpenGroup = useCallback((groupId: string | null) => openView("groups", groupId ?? undefined), [openView]);
   const handleSelectChat = useCallback(
@@ -393,7 +351,7 @@ function ChatPageContent() {
   const handleViewAs = useCallback((agentId: string, chat?: string | null) => openView("view", chat ? `${agentId}/${chat}` : agentId), [openView]);
   const chatSelection: ChatSelection = groupsPanelOpen ? { kind: "group", id: routeState.groupId } : agentsPanelOpen ? { kind: "agent", id: routeState.agentId, tab: routeState.agentTab } : null;
 
-  /** Leave Scheduled/Notifications for the conversation they came from (or a given one). */
+  /** Leave a page for the conversation they came from (or a given one). */
   const handleCloseView = useCallback(
     (threadId?: string | null) => selectThread(threadId === undefined ? lastActiveThreadId : threadId, "push"),
     [lastActiveThreadId, selectThread],
@@ -948,6 +906,7 @@ function ChatPageContent() {
 
   // The Computer panel: the files, activity and terminal of this conversation's workspace (an agent's own, if it has one).
   const [computerOpen, setComputerOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
   // What the open conversation is with comes from its own record, not from the agents list, which may not have loaded when it opens.
   const currentThread = useThreadRecord(currentThreadId, threads);
   const threadAgent = useMemo(
@@ -955,9 +914,9 @@ function ChatPageContent() {
     [currentThreadId, currentThread, agents],
   );
   const isAgentChat = !!threadAgent || !!currentThread?.agent_id;
-  // A messenger's composer is one row; so is any composer on a phone (the model is chosen in settings there).
+  // On a phone the assistant's message box is one row (the model is chosen in settings there). A chat with an agent uses the shared message box instead.
   const phone = usePhone();
-  const oneRow = isAgentChat || phone;
+  const oneRow = phone;
   // Agents live among the chats, so there is no page of agents: its old address goes home.
   useEffect(() => {
     if (!embedded && routeState.view === "agents" && !routeState.agentId) window.history.replaceState(null, "", "/chat");
@@ -1944,13 +1903,16 @@ function ChatPageContent() {
   const chatHeader = isAgentChat ? (
     <ChatHeader
       onBack={agentChatId ? () => handleSelectChat("agent", null) : undefined}
-      onToggleList={embedded ? undefined : () => setChatListCollapsed((c) => !c)}
-      isListOpen={!chatListCollapsed}
       title={threadAgent?.name ?? currentThread?.name ?? ""}
       subtitle={agentWorking ? "typing…" : (threadAgent?.role || "Agent")}
       live={agentWorking}
-      avatar={<Avatar name={threadAgent?.name ?? currentThread?.name ?? ""} src={threadAgent?.avatar} className="size-10" isBot badgeClassName="ring-background" />}
+      avatar={<AgentPicture name={threadAgent?.name ?? currentThread?.name ?? ""} avatar={threadAgent?.avatar} look={threadAgent?.look} size={32} badge />}
     >
+      {currentThreadId && (
+        <Button variant="ghost" size="icon" aria-label="Notes and search" aria-pressed={notesOpen} onClick={() => setNotesOpen((o) => !o)}>
+          <NotebookPen />
+        </Button>
+      )}
       <Button variant="ghost" size="icon" aria-label="Computer: files and activity" aria-pressed={computerOpen} onClick={() => setComputerOpen((o) => !o)}>
         <Monitor />
       </Button>
@@ -1968,21 +1930,10 @@ function ChatPageContent() {
   ) : (
     <Header threadName={currentThread?.name} />
   );
-  // A conversation with one agent fills the pane and has the same wallpaper as a group chat; a plain chat keeps its reading column and a plain background.
+  // A conversation with one agent fills the pane like a group chat; a plain chat keeps its reading column.
   const agentWide = isAgentChat ? "chat-wide" : "";
-  const chatArea = (
+  const messageBody = (
             <>
-              <div
-                ref={containerRef}
-                onScroll={(e) => {
-                  const el = e.currentTarget;
-                  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
-                  // 150px slack so a small streaming-driven scrollHeight change
-                  // doesn't flip this back to true while the user is reading.
-                  isNearBottomRef.current = distanceFromBottom < 150;
-                }}
-                className={`flex-1 overflow-y-auto scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent ${isAgentChat ? "chat-wallpaper chat-wide" : ""}`}
-              >
                 {messages.length === 0 ? (
                   isAgentChat ? (
                     <AgentIntro agent={threadAgent} onOpenInfo={editAgent} />
@@ -1990,9 +1941,7 @@ function ChatPageContent() {
                   <HomeScreen
                     name={shownName}
                     agents={agents}
-                    onOpenScheduled={handleOpenScheduled}
                     onOpenAgents={() => (host ? host.openAgent("/agents/new") : handleOpenAgents())}
-                    onOpenNotifications={handleOpenNotifications}
                     onOpenFiles={() => openSettingsPanel("storage")}
                   />
                   )
@@ -2143,12 +2092,9 @@ function ChatPageContent() {
                       <div className="px-4 py-2 sm:px-6">
                         <div className="mx-auto max-w-chat">
                           {threadAgent ? (
-                            <div className="flex items-end gap-2">
-                              <Avatar name={threadAgent.name} src={threadAgent.avatar} className="size-8 text-xs" />
-                              <div className="rounded-xl rounded-tl-sm bg-card px-3 shadow-sm">
-                                <WaitingIndicator />
-                              </div>
-                            </div>
+                            <Bubble>
+                              <WaitingIndicator />
+                            </Bubble>
                           ) : (
                             <WaitingIndicator />
                           )}
@@ -2157,15 +2103,86 @@ function ChatPageContent() {
                     )}
                   </div>
                 )}
-              </div>
+            </>
+  );
+  const chatArea = (
+            <>
+              {isAgentChat ? (
+                <Thread className="chat-wide" resetKey={currentThreadId ?? "new"} count={messages.length} newestMine={messages[messages.length - 1]?.role === "user"}>
+                  {messageBody}
+                </Thread>
+              ) : (
+                <div
+                  ref={containerRef}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                    // 150px slack so a small streaming-driven scrollHeight change
+                    // doesn't flip this back to true while the user is reading.
+                    isNearBottomRef.current = distanceFromBottom < 150;
+                  }}
+                  className={`flex-1 overflow-y-auto scrollbar-thin scrollbar-thumb-zinc-800 scrollbar-track-transparent ${isAgentChat ? "chat-wide" : ""}`}
+                >
+                  {messageBody}
+                </div>
+              )}
 
-              <div className={`bg-background pb-[calc(env(safe-area-inset-bottom)+0.25rem)] pt-2 sm:pb-5 sm:pt-3 ${agentWide}`}>
-                <div className="mx-auto w-full max-w-chat px-3 sm:px-6">
+              <div className={`bg-background ${isAgentChat ? "pb-[calc(.75rem+env(safe-area-inset-bottom))] pt-1" : "pb-[calc(env(safe-area-inset-bottom)+0.25rem)] pt-2 sm:pb-5 sm:pt-3"} ${agentWide}`}>
+                <div className={isAgentChat ? "mx-auto w-full px-3" : "mx-auto w-full max-w-chat px-3 sm:px-6"}>
                   {lockedReason && (
                     <div className="mb-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-500">
                       {lockedReason}
                     </div>
                   )}
+                  {isAgentChat ? (
+                  // A chat with an agent uses the very same message box as a chat with a person.
+                  <form className="composer" style={{ padding: 0 }} onSubmit={sendMessage}>
+                    {attachedFiles.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pb-2">
+                        {attachedFiles.map((file) => renderComposerAttachment(file))}
+                      </div>
+                    )}
+                    <Composer
+                      key={currentThreadId ?? "new"}
+                      value={input}
+                      onValue={setInput}
+                      boxRef={textareaRef}
+                      pickerRef={fileInputRef}
+                      onPick={handleFileSelected}
+                      attachDisabled={uploadingFile}
+                      placeholder={lockedReason ? "This conversation is locked" : "Type a message"}
+                      textareaProps={{
+                        disabled: !!lockedReason,
+                        onChange: (e) => setInput(e.target.value),
+                        onPaste: (e) => {
+                          const text = e.clipboardData.getData("text/plain");
+                          if (text.length < PASTE_TO_DOCUMENT_THRESHOLD) return;
+                          // A long paste becomes a document attachment instead of filling the box.
+                          e.preventDefault();
+                          void handleFilesPasted([buildPastedDocumentFile(text)]);
+                        },
+                        onKeyDown: (e) => {
+                          // A keyboard with a real Enter key sends; a phone's keyboard makes a new line and has a Send button. Not mid-reply.
+                          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) {
+                            e.preventDefault();
+                            if (!loading) sendMessage(e);
+                          }
+                        },
+                      }}
+                      action={
+                        loading && !hitlPending ? (
+                          <Button variant="primary" size="icon" type="button" className="composer-action" aria-label="Stop" onClick={handleStop}><StopCircle size={20} /></Button>
+                        ) : input.trim() ? (
+                          <Button variant="primary" size="icon" className="composer-action" type="submit" disabled={sendQueued} aria-label={sendQueued ? "Waiting for attachments to finish processing" : "Send"}>{sendQueued ? <Loader2 size={20} className="animate-spin" /> : <ArrowUp size={20} />}</Button>
+                        ) : (
+                          <div className="human-mic">
+                            <VoiceRecorder onTranscript={(text) => setInput((prev) => (prev ? prev + " " + text : text))} disabled={loading} className="h-9 w-9" />
+                          </div>
+                        )
+                      }
+                    />
+                  </form>
+                  ) : (
                   <form
                     onSubmit={sendMessage}
                     // A messenger's composer is one row (attach, the message, then the microphone and send on the right); the
@@ -2211,7 +2228,7 @@ function ChatPageContent() {
                       }}
                       rows={1}
                       className={`max-h-48 resize-none overflow-y-auto bg-transparent px-2 text-[15px] outline-none placeholder:text-muted ${oneRow ? "order-2 min-w-0 flex-1 py-2" : "w-full py-2.5"}`}
-                      placeholder={lockedReason ? "This conversation is locked" : threadAgent ? `Message ${threadAgent.name}` : "Ask anything"}
+                      placeholder={lockedReason ? "This conversation is locked" : "Ask anything"}
                       disabled={!!lockedReason}
                     />
 
@@ -2302,6 +2319,7 @@ function ChatPageContent() {
                       </div>
                     </div>{/* end bottom bar */}
                   </form>
+                  )}
 
                   <RealtimeVoicePanel isOpen={realtimeOpen} onClose={() => setRealtimeOpen(false)} />
                 </div>
@@ -2344,9 +2362,6 @@ function ChatPageContent() {
           showArchived={showArchived}
           onCollapse={() => setDesktopSidebarOpen(false)}
           onOpenSettings={openSettingsPanel}
-          onOpenScheduled={handleOpenScheduled}
-          isScheduledOpen={scheduledPanelOpen}
-          scheduledCount={scheduledCount}
           onOpenAgents={handleOpenAgents}
           agents={agents}
           onOpenAgent={(a) => handleSelectChat("agent", a.id)}
@@ -2355,10 +2370,7 @@ function ChatPageContent() {
           openAgentId={agentChatId}
           onOpenGroup={handleOpenGroup}
           isAgentsOpen={agentsPanelOpen}
-          onOpenNotifications={handleOpenNotifications}
           onViewAs={() => setViewPickerOpen(true)}
-          isNotificationsOpen={notificationsPanelOpen}
-          unreadCount={unreadCount + approvalsCount}
           mode={settingsPanelOpen ? "settings" : "chat"}
           settingsTab={settingsPanelTab}
           onSelectSettingsTab={selectSettingsTab}
@@ -2375,13 +2387,8 @@ function ChatPageContent() {
             setTimeout(() => document.querySelector<HTMLInputElement>("[data-thread-search]")?.focus(), 50);
           }}
           onOpenSettings={openSettingsPanel}
-          onOpenScheduled={handleOpenScheduled}
           onOpenAgents={handleOpenAgents}
           isAgentsOpen={agentsPanelOpen}
-          onOpenNotifications={handleOpenNotifications}
-          isScheduledOpen={scheduledPanelOpen}
-          isNotificationsOpen={notificationsPanelOpen}
-          unreadCount={unreadCount + approvalsCount}
           agents={agents}
           groups={groups}
           openGroupId={groupsPanelOpen ? routeState.groupId : null}
@@ -2398,7 +2405,7 @@ function ChatPageContent() {
       {/* Main Content */}
       <div className="flex min-w-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {!settingsPanelOpen && !scheduledPanelOpen && !notificationsPanelOpen && !marketplacePanelOpen && !agentsPanelOpen && !groupsPanelOpen && chatHeader}
+          {!settingsPanelOpen && !marketplacePanelOpen && !agentsPanelOpen && !groupsPanelOpen && chatHeader}
           {!embedded && (
           <div className="pointer-events-none absolute left-3 top-1 z-20 flex gap-2">
             <button
@@ -2429,8 +2436,6 @@ function ChatPageContent() {
             </div>
           ) : marketplacePanelOpen ? (
             <Marketplace />
-          ) : scheduledPanelOpen ? (
-            <ScheduledPanel onBack={() => handleCloseView()} onOpenThread={(threadId) => handleCloseView(threadId)} />
           ) : observePanelOpen ? (
             observeAgent ? (
               <ObservedAccount
@@ -2466,12 +2471,14 @@ function ChatPageContent() {
                 </>
               }
             />
-          ) : notificationsPanelOpen ? (
-            <NotificationsPanel onOpenThread={(threadId) => handleCloseView(threadId)} onChanged={() => void refreshUnread()} groups={groups} onOpenGroup={handleOpenGroup} />
           ) : (
             chatArea
           )}
         </div>
+
+        {!settingsPanelOpen && notesOpen && currentThreadId && isAgentChat && (
+          <NotesPanel threadId={currentThreadId} agentName={threadAgent?.name ?? "Agent"} onClose={() => setNotesOpen(false)} />
+        )}
 
         {!settingsPanelOpen && computerOpen && currentThreadId && (
           <ComputerPanel
@@ -2547,9 +2554,6 @@ function ChatPageContent() {
           showArchived={showArchived}
               onCollapse={() => setMobileSidebarOpen(false)}
               onOpenSettings={openSettingsPanel}
-              onOpenScheduled={handleOpenScheduled}
-              isScheduledOpen={scheduledPanelOpen}
-              scheduledCount={scheduledCount}
               onOpenAgents={handleOpenAgents}
               agents={agents}
               onOpenAgent={(a) => handleSelectChat("agent", a.id)}
@@ -2558,10 +2562,7 @@ function ChatPageContent() {
               openAgentId={agentChatId}
               onOpenGroup={handleOpenGroup}
               isAgentsOpen={agentsPanelOpen}
-              onOpenNotifications={handleOpenNotifications}
-              onViewAs={() => setViewPickerOpen(true)}
-              isNotificationsOpen={notificationsPanelOpen}
-              unreadCount={unreadCount + approvalsCount}
+                  onViewAs={() => setViewPickerOpen(true)}
               mode={settingsPanelOpen ? "settings" : "chat"}
               settingsTab={settingsPanelTab}
               onSelectSettingsTab={selectSettingsTab}

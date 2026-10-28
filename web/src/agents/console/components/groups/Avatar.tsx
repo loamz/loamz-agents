@@ -1,7 +1,8 @@
 import { Bot } from "lucide-react";
 import { cn } from "../../../../design";
-import { buildObjectUrl } from "../../lib/api/_client";
-import { hueOf, initialOf } from "./text";
+import { useObjectUrl } from "../../../../objectUrl";
+import { avatarColors } from "../../../../format";
+import { initialOf } from "./text";
 
 export type AvatarProps = {
   name: string;
@@ -13,16 +14,17 @@ export type AvatarProps = {
   badgeClassName?: string;
 };
 
-/** A person's or agent's picture, or their initial in their own colour when they have none. */
+/** A person's or agent's picture, or their initial on a solid colour of their own when they have none: the same colours as everywhere else. */
 export function Avatar({ name, src, className, isBot, badgeClassName }: AvatarProps) {
-  const content = src ? (
-    // eslint-disable-next-line @next/next/no-img-element -- an authenticated, already-resized 256px picture: nothing for next/image to optimise
-    <img src={buildObjectUrl(src)} alt="" aria-hidden className={cn("size-9 shrink-0 rounded-full object-cover", className)} />
+  // The picture is fetched with the person's sign-in (an image tag cannot send it); until then, or without one, the initial shows.
+  const url = useObjectUrl(src);
+  const content = url ? (
+    <img src={url} alt="" aria-hidden className={cn("size-9 shrink-0 rounded-full object-cover", className)} />
   ) : (
     <span
       aria-hidden
       className={cn("flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold", className)}
-      style={{ backgroundColor: `hsl(${hueOf(name)} 60% 55% / 0.18)`, color: `hsl(${hueOf(name)} 55% 45%)` }}
+      style={avatarColors(name)}
     >
       {initialOf(name)}
     </span>
