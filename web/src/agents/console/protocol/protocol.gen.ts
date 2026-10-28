@@ -1,8 +1,8 @@
 /* eslint-disable */
 /**
  * GENERATED — DO NOT EDIT.
- * Source: loamz-server/src/loamz/server/protocol/ (Pydantic).
- * Regenerate: cd ../loamz-server && make protocol-schema && cd ../agents-console && pnpm gen:protocol
+ * Source: loamz-agents/server/runtime/src/loamz/runtime/kernel/wire (Pydantic).
+ * Regenerate: cd ../../loamz-agents && uv run python -m loamz.runtime.kernel.wire.export && cd ../loamz-chat/web && pnpm gen:protocol
  * Protocol version: 1.0.0
  */
 
@@ -82,7 +82,7 @@ export type Message = string;
 export type Code1 = string | null;
 export type Type15 = "ping";
 
-export interface LoamzProtocol {
+export interface LoamzWireProtocol {
   WireEvent?:
     | HelloEvent
     | TextDeltaEvent

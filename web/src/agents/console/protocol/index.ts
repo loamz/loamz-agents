@@ -82,7 +82,7 @@ export function assertProtocolVersion(engineVersion: string): void {
     console.error(
       `[protocol] version mismatch: engine sent ${engineVersion}, ` +
         `UI generated against ${PROTOCOL_VERSION}. ` +
-        `Run: cd ../loamz-server && make protocol-schema && cd ../agents-console && pnpm gen:protocol`
+        `Run: cd ../../loamz-agents && uv run python -m loamz.runtime.kernel.wire.export && cd ../loamz-chat/web && pnpm gen:protocol`
     );
   }
 }
