@@ -406,6 +406,11 @@ type Props = {
   onSendMessage?: (text: string) => void;
 };
 
+/** A message's buttons (copy, listen, regenerate, rate, run details) are out of sight until the pointer is over the message, the keyboard
+ * is on one of them, or the message was tapped (`data-open`): the time stays, the rest costs no space. */
+const REVEAL =
+  "pointer-events-none opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 data-[open=true]:pointer-events-auto data-[open=true]:opacity-100";
+
 export function MessageBubble({
   role,
   content,
@@ -431,6 +436,13 @@ export function MessageBubble({
   onSendMessage,
 }: Props) {
   const isUser = role === "user";
+  const [showActions, setShowActions] = useState(false);
+  // A touch screen has no hover: a tap on the message (not on a link or a button in it) shows or hides its buttons.
+  const toggleActions = (e: React.MouseEvent) => {
+    if (!window.matchMedia("(hover: none)").matches) return;
+    if ((e.target as HTMLElement).closest("a, button, input, textarea, select, [role=button], [role=menuitem]")) return;
+    setShowActions((open) => !open);
+  };
   // In a messenger chat (an agent with a name) the message is the same bubble as in every other chat; the plain assistant keeps its open layout.
   const UserShell = (speaker ? Bubble : "div") as React.ElementType;
   const AssistantShell = (speaker ? Bubble : "div") as React.ElementType;
@@ -845,7 +857,7 @@ export function MessageBubble({
   if (isUser) {
     return (
       <>
-        <div className="loamz-fade-up group px-4 sm:px-6">
+        <div className="loamz-fade-up group px-4 sm:px-6" onClick={toggleActions}>
           <div className="mx-auto max-w-chat flex justify-end">
             <div className={`flex flex-col items-end gap-2 ${speaker ? "chat-bubble-out" : "max-w-[85%] sm:max-w-[75%]"}`}>
               {imageAttachments.length > 0 && (
@@ -918,24 +930,20 @@ export function MessageBubble({
                 </UserShell>
               )}
               {(safeContent || timestamp) && (
-                <div className="flex items-center gap-2 mt-1 pr-1">
+                <div className="relative mt-1 flex min-h-4 items-center pr-1">
+                  {timestamp && <span className="text-[11px] text-muted select-none">{formatTime(timestamp)}</span>}
                   {safeContent && (
-                    <div className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 flex items-center">
+                    <div data-open={showActions} className={`absolute right-full top-1/2 mr-1 flex -translate-y-1/2 items-center ${REVEAL}`}>
                       <button
                         type="button"
                         onClick={copyToClipboard}
                         className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
                         title="Copy message"
                         style={{ minWidth: "unset", minHeight: "unset" }}
-                       aria-label="Copy message">
+                        aria-label="Copy message">
                         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       </button>
                     </div>
-                  )}
-                  {timestamp && (
-                    <span className="text-[11px] text-muted select-none">
-                      {formatTime(timestamp)}
-                    </span>
                   )}
                 </div>
               )}
@@ -949,54 +957,52 @@ export function MessageBubble({
 
   /* The copy, read-aloud, regenerate and rate buttons with the time: inside a plain reply, and below the bubble in a messenger chat. */
   const actions = safeContent ? (
-      <div className={speaker ? "mt-1 flex items-center gap-0.5 pl-1" : "flex items-center gap-0.5"}>
-      <div className="flex items-center gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-        <button
-          onClick={copyToClipboard}
-          className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
-          title="Copy"
-         aria-label="Copy">
-          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-        </button>
-        <AudioPlayer text={safeContent} />
-        {onRegenerate && (
+    <div className={speaker ? "mt-1 flex min-h-4 items-center gap-1 pl-1" : "flex min-h-4 items-center gap-1"}>
+      {timestamp && <span className="text-[11px] text-muted select-none">{formatTime(timestamp)}</span>}
+      {/* Zero width: the buttons float out beside the time, so showing them never makes the row taller. */}
+      <div className="relative w-0">
+        <div data-open={showActions} className={`absolute left-1 top-1/2 flex -translate-y-1/2 items-center gap-0.5 ${REVEAL}`}>
           <button
-            onClick={onRegenerate}
+            onClick={copyToClipboard}
             className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
-            title="Regenerate"
-           aria-label="Regenerate">
-            <RotateCw className="w-3.5 h-3.5" />
+            title="Copy"
+            aria-label="Copy">
+            {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
           </button>
-        )}
-        {onRate && (
-          <>
-            <Button variant="ghost" size="icon" className={`size-6 ${rating === 1 ? "text-success" : "text-muted"}`} onClick={() => onRate(rating === 1 ? 0 : 1)} aria-label="Good answer" aria-pressed={rating === 1}>
-              <ThumbsUp />
+          <AudioPlayer text={safeContent} />
+          {onRegenerate && (
+            <button
+              onClick={onRegenerate}
+              className="btn-icon flex items-center justify-center w-6 h-6 rounded-md hover:bg-card-hover transition-colors cursor-pointer text-muted"
+              title="Regenerate"
+              aria-label="Regenerate">
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {onRate && (
+            <>
+              <Button variant="ghost" size="icon" className={`size-6 ${rating === 1 ? "text-success" : "text-muted"}`} onClick={() => onRate(rating === 1 ? 0 : 1)} aria-label="Good answer" aria-pressed={rating === 1}>
+                <ThumbsUp />
+              </Button>
+              <Button variant="ghost" size="icon" className={`size-6 ${rating === -1 ? "text-danger" : "text-muted"}`} onClick={() => onRate(rating === -1 ? 0 : -1)} aria-label="Bad answer" aria-pressed={rating === -1}>
+                <ThumbsDown />
+              </Button>
+            </>
+          )}
+          {onInspect && (
+            <Button variant="ghost" size="icon" className="size-6 text-muted" onClick={onInspect} aria-label="Run details">
+              <Activity />
             </Button>
-            <Button variant="ghost" size="icon" className={`size-6 ${rating === -1 ? "text-danger" : "text-muted"}`} onClick={() => onRate(rating === -1 ? 0 : -1)} aria-label="Bad answer" aria-pressed={rating === -1}>
-              <ThumbsDown />
-            </Button>
-          </>
-        )}
-        {onInspect && (
-          <Button variant="ghost" size="icon" className="size-6 text-muted" onClick={onInspect} aria-label="Run details">
-            <Activity />
-          </Button>
-        )}
-        {timestamp && !speaker && (
-          <span className="text-[11px] ml-1.5 text-muted">
-            {formatTime(timestamp)}
-          </span>
-        )}
+          )}
+        </div>
       </div>
-      {timestamp && speaker && <span className="order-first mr-2 text-[11px] text-muted select-none">{formatTime(timestamp)}</span>}
-      </div>
+    </div>
   ) : null;
 
   /* ── Assistant message: left-aligned, clean layout ── */
   return (
     <>
-      <div className="loamz-fade-up group relative px-4 sm:px-6">
+      <div className="loamz-fade-up group relative px-4 sm:px-6" onClick={toggleActions}>
         <div className="mx-auto max-w-chat">
           {/* Content column */}
           {/* In a one-to-one chat the header already says who this is: a bubble sized to its content, no avatar or name. */}
