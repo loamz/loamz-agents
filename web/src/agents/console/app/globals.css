@@ -315,11 +315,6 @@ select {
   transition-duration: 0.01ms !important;
 }
 .reduce-motion .scroll-area { scroll-behavior: auto; }
-/* The faint dotted wallpaper behind every conversation, in the border colour so it follows the theme. */
-.chat-wallpaper {
-  background-image: radial-gradient(var(--border) 1px, transparent 1px);
-  background-size: 22px 22px;
-}
 /* A conversation with one agent fills the pane like a group chat, instead of keeping the reading column. */
 .chat-wide { --chat-width: none; }
 
