@@ -204,7 +204,7 @@ export function GroupChat({ group, agents, onBack, onToggleList, isListOpen, onC
       </section>
       {infoOpen && (
         <aside className="scroll-area h-full min-h-0 w-full border-l border-border @3xl:w-80 @3xl:shrink-0">
-          <div className="px-4 pb-8 pt-16 sm:px-6 sm:pt-6">
+          <div className="px-4 pb-8 pt-[var(--menu-room,4rem)] sm:px-6 sm:pt-6">
             <div className="mb-4 flex items-center gap-2 @3xl:hidden">
               <Button variant="ghost" size="icon" aria-label="Back to the conversation" onClick={() => setInfoOpen(false)}>
                 <ArrowLeft />

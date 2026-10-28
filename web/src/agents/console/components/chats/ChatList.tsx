@@ -64,7 +64,7 @@ export function ChatList({ items, selectedKey, onSelect, onTogglePin, onNew, onC
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <div className="space-y-2.5 px-3.5 pb-2.5 pt-16 sm:pt-3">
+      <div className="space-y-2.5 px-3.5 pb-2.5 pt-[var(--menu-room,4rem)] sm:pt-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 min-w-0">
             <h1 className="truncate text-xl font-bold tracking-tight text-foreground">{title}</h1>

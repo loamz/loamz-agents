@@ -25,7 +25,6 @@ import { CircularProgress } from "../components/CircularProgress";
 import { AppPanel } from "../components/AppPanel";
 import { CollapsedRail } from "../components/CollapsedRail";
 import { Sidebar } from "../components/Sidebar";
-import { SidebarToggleIcon } from "../components/SidebarToggleIcon";
 import { SettingsPanel } from "../components/SettingsPanel";
 import Marketplace from "../../marketplace/Marketplace";
 import { ConsoleNavContext, useAgentsHost, useEmbedded } from "../contexts/ConsoleNav";
@@ -86,6 +85,7 @@ import { PlanCardStack } from "../components/PlanCard";
 import { reportError } from "../lib/report-error";
 import { useFileDrop } from "../hooks/useFileDrop";
 import { pullPreferences, watchPreferenceChanges } from "../lib/preferences-sync";
+import { MenuIcon } from "../components/MenuIcon";
 import { Send, Plus, StopCircle, Loader2, X, Radio, ChevronDown, Settings2, AudioLines, ArrowUp, SquarePen, Info, Monitor, Eye, NotebookPen, type LucideIcon } from "lucide-react";
 
 const LAST_ACTIVE_THREAD_STORAGE_KEY = "loamz:last-active-thread";
@@ -2411,10 +2411,10 @@ function ChatPageContent() {
             <button
               type="button"
               onClick={() => setMobileSidebarOpen(true)}
-              className="btn-icon pointer-events-auto flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-border bg-card/95 text-muted shadow-sm backdrop-blur-sm transition-colors hover:bg-background hover:text-foreground lg:hidden"
-              aria-label="Open sidebar"
+              className="btn-icon pointer-events-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-foreground transition-colors hover:bg-card-hover active:bg-card-hover lg:hidden"
+              aria-label="Menu"
             >
-              <SidebarToggleIcon direction="open" className="icon-free h-[26px] w-[26px]" />
+              <MenuIcon className="icon-free h-7 w-7" />
             </button>
           </div>
           )}

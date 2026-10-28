@@ -51,13 +51,13 @@ export function HomeScreen({ name, agents, onOpenAgents, onOpenFiles }: {
   return (
     // Centred while it fits; on a short screen it scrolls from the top (centring alone would cut the greeting off), below the phone's menu button.
     <div className="h-full overflow-y-auto">
-    <div className="flex min-h-full items-center justify-center max-lg:pt-14">
+    <div className="flex min-h-full items-center justify-center max-lg:pt-[var(--menu-room,3.5rem)]">
       <div className="w-full max-w-chat space-y-6 px-3 py-10 max-lg:pt-2 max-lg:pb-6 sm:px-6">
-        <header className="loamz-fade-up flex items-center gap-4">
-          <LoamzMark className="icon-free size-10 shrink-0 text-foreground" />
+        <header className="loamz-fade-up flex flex-col items-center gap-5 text-center">
+          <LoamzMark className="icon-free size-20 shrink-0 text-foreground sm:size-24" />
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">{first ? `${greeting}, ${first}` : greeting}</h1>
-            <p className="mt-0.5 text-sm text-muted">What would you like to get done?</p>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">{first ? `${greeting}, ${first}` : greeting}</h1>
+            <p className="mt-1 text-sm text-muted sm:text-base">What would you like to get done?</p>
           </div>
         </header>
 

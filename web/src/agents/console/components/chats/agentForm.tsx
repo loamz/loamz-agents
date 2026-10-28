@@ -206,7 +206,7 @@ export function AdvancedField({ form }: { form: AgentForm }) {
 export function FormPage({ title, subtitle, onBack, actions, children }: { title: string; subtitle?: string; onBack: () => void; actions: ReactNode; children: ReactNode }) {
   return (
     <div className="scroll-area @container h-full min-h-0 w-full bg-background text-foreground">
-      <header className="sticky top-0 z-20 bg-background/95 px-4 pb-3 pt-14 backdrop-blur sm:px-8 sm:pt-6">
+      <header className="sticky top-0 z-20 bg-background/95 px-4 pb-3 pt-[var(--menu-room,3.5rem)] backdrop-blur sm:px-8 sm:pt-6">
         <div className="flex items-start gap-3">
           <Button variant="ghost" size="icon" aria-label="Back" onClick={onBack} className="-ml-2 mt-0.5"><ArrowLeft /></Button>
           <div className="min-w-0 flex-1">

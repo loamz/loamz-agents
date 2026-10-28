@@ -96,7 +96,7 @@ export function NewAgent({ tools, onBack, onCreated }: { tools: ToolInfo[]; onBa
   if (stage === "start") {
     return (
       <div className="scroll-area @container h-full min-h-0 w-full bg-background text-foreground">
-        <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col px-4 pb-12 pt-14 sm:px-8 sm:pt-6">
+        <div className="mx-auto flex min-h-full w-full max-w-5xl flex-col px-4 pb-12 pt-[var(--menu-room,3.5rem)] sm:px-8 sm:pt-6">
           <Button variant="ghost" size="icon" aria-label="Back" onClick={cancel} className="-ml-2 self-start"><ArrowLeft /></Button>
           <div className="mx-auto mt-6 w-full max-w-3xl text-center @3xl:mt-14">
             <h1 className="text-2xl font-semibold tracking-tight text-foreground @3xl:text-3xl">What should your agent do?</h1>

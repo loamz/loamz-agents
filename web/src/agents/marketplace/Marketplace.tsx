@@ -45,7 +45,8 @@ function Row({ item, install, onOpen, onAdd }: { item: Listing; install?: Instal
   );
 }
 
-const grid = "grid gap-x-6 sm:grid-cols-2";
+// One column that may shrink below its longest line, so a long tagline is cut off instead of widening the page on a phone.
+const grid = "grid grid-cols-[minmax(0,1fr)] gap-x-6 sm:grid-cols-2";
 
 export default function Marketplace({ api: supplied }: { api?: MarketplaceApi }) {
   const [api] = useState<MarketplaceApi>(() => supplied ?? (new URLSearchParams(window.location.search).get("demo") === "agents" ? new FakeMarketplaceApi() : new RealMarketplaceApi()));
@@ -208,7 +209,7 @@ export default function Marketplace({ api: supplied }: { api?: MarketplaceApi })
   };
 
   return (
-    <div className="marketplace flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 max-lg:pt-14 sm:px-8" aria-label="Marketplace">
+    <div className="marketplace flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-5 max-lg:pt-[var(--menu-room,3.5rem)] sm:px-8" aria-label="Marketplace">
       {live && live.kind === "Plugin" ? (
         <PluginDetail item={live} parts={parts} installs={installed} installed={!!find(live.id)} busy={busy} onBack={() => setSelected(null)}
           onAdd={() => add(live)} onRemove={() => void perform(async () => { await api.remove(live.id); })} onOpen={open} onConnect={connectPart} />
@@ -222,7 +223,7 @@ export default function Marketplace({ api: supplied }: { api?: MarketplaceApi })
           <div role="tablist" aria-label="What to customize" className="mt-4 flex flex-wrap items-center gap-2">
             {TABS.map((t) => (
               <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
-                className={`h-control-md cursor-pointer rounded-md border-0 px-3 text-sm ${tab === t.id ? "bg-card-hover font-medium text-foreground" : "bg-transparent text-muted hover:text-foreground"}`}>{t.label}</button>
+                className={`h-9 cursor-pointer rounded-md border-0 px-3 text-sm ${tab === t.id ? "bg-card-hover font-medium text-foreground" : "bg-transparent text-muted hover:text-foreground"}`}>{t.label}</button>
             ))}
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-3">
