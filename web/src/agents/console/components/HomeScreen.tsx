@@ -56,7 +56,7 @@ export function HomeScreen({ name, agents, onOpenAgents, onOpenFiles }: {
         <header className="loamz-fade-up flex flex-col items-center gap-5 text-center">
           <LoamzMark className="icon-free size-20 shrink-0 text-foreground sm:size-24" />
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">{first ? `${greeting}, ${first}` : greeting}</h1>
+            <h1 className="break-words text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">{first ? `${greeting}, ${first}` : greeting}</h1>
             <p className="mt-1 text-sm text-muted sm:text-base">What would you like to get done?</p>
           </div>
         </header>
