@@ -1,6 +1,6 @@
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button } from "../../design";
-import type { Install, Listing } from "./api";
+import { isCustom, type Install, type Listing } from "./api";
 import { Logo, TrustMark, trustLabel } from "./Logo";
 
 const groupText = { read: "Read", write: "Change", delete: "Delete" } as const;
@@ -33,7 +33,8 @@ export function Detail({ item, install, busy, onBack, onAdd, onManage, onToggle,
       <div className="mt-8 grid gap-8 md:grid-cols-[minmax(0,1fr)_16rem]">
         <div className="min-w-0">
           <p className="text-sm leading-relaxed">{item.description}</p>
-          {item.trust === "community" && <p className="mt-3 text-sm text-warning">This is from the community. Review what it can do before adding it.</p>}
+          {isCustom(item) ? <p className="mt-3 text-sm text-warning">You added this yourself. Loamz has not checked it.</p>
+            : item.trust === "community" && <p className="mt-3 text-sm text-warning">This is from the community. Review what it can do before adding it.</p>}
           {unavailable && <p className="mt-4 text-sm text-muted">Connecting this account is not available yet.</p>}
           <h2 className="mt-8 text-sm font-semibold">What it can do</h2>
           {item.permissions.length ? (
@@ -57,11 +58,12 @@ export function Detail({ item, install, busy, onBack, onAdd, onManage, onToggle,
           )}
         </div>
         <aside aria-label="About this item" className="grid content-start gap-4 text-sm">
-          <Fact label="Made by">{item.publisherUrl ? <a className="inline-flex items-center gap-1 text-foreground underline" href={item.publisherUrl} target="_blank" rel="noreferrer noopener">{item.publisher}<ExternalLink size={12} aria-hidden /></a> : item.publisher}</Fact>
-          <Fact label="Trust">{trustLabel(item)}</Fact>
+          {!isCustom(item) && <Fact label="Made by">{item.publisherUrl ? <a className="inline-flex items-center gap-1 text-foreground underline" href={item.publisherUrl} target="_blank" rel="noreferrer noopener">{item.publisher}<ExternalLink size={12} aria-hidden /></a> : item.publisher}</Fact>}
+          {!isCustom(item) && <Fact label="Trust">{trustLabel(item)}</Fact>}
           <Fact label="Category">{item.category}</Fact>
           <Fact label="Who sees your text">{item.dataSeenBy.join(", ")}</Fact>
-          {connector && <Fact label="Sign-in">You sign in on {item.publisher}'s own page</Fact>}
+          {isCustom(item) ? <Fact label="Server"><span className="break-all">{item.mcpUrl}</span></Fact>
+            : connector && <Fact label="Sign-in">You sign in on {item.publisher}'s own page</Fact>}
           {item.checkedOn && <Fact label="Last checked">{item.checkedOn}</Fact>}
           <Fact label="Version">{item.version}</Fact>
         </aside>
