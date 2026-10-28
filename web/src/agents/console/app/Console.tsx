@@ -87,6 +87,7 @@ import { useFileDrop } from "../hooks/useFileDrop";
 import { pullPreferences, watchPreferenceChanges } from "../lib/preferences-sync";
 import { MenuIcon } from "../components/MenuIcon";
 import { Send, Plus, StopCircle, Loader2, X, Radio, ChevronDown, Settings2, AudioLines, ArrowUp, SquarePen, Info, Monitor, Eye, NotebookPen, type LucideIcon } from "lucide-react";
+import { enterSends } from "../../../flags";
 
 const LAST_ACTIVE_THREAD_STORAGE_KEY = "loamz:last-active-thread";
 
@@ -2163,7 +2164,7 @@ function ChatPageContent() {
                         },
                         onKeyDown: (e) => {
                           // A keyboard with a real Enter key sends; a phone's keyboard makes a new line and has a Send button. Not mid-reply.
-                          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && window.matchMedia("(pointer: fine)").matches) {
+                          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && enterSends()) {
                             e.preventDefault();
                             if (!loading) sendMessage(e);
                           }

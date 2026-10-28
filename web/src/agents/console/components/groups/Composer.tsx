@@ -12,6 +12,7 @@ import { Avatar } from "./Avatar";
 import { buildObjectUrl } from "../../lib/api/_client";
 import { VoiceRecorder } from "../../components/VoiceRecorder";
 import { fileSize, mentionChoices, mentionQuery, previewOf } from "./text";
+import { enterSends } from "../../../../flags";
 
 /** Files are uploaded the moment they are chosen, like a chat app, and attached when the message is sent. */
 type Pending = { id: string; name: string; size: number; mime: string; status: "uploading" | "ready" | "failed"; file?: GroupFile; /** A local copy of a picture, shown at once and while it uploads. */ preview?: string };
@@ -193,7 +194,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer({ gr
                 if (choices.length > 0 && query) {
                   e.preventDefault();
                   pick(choices[0]);
-                } else if (window.matchMedia("(pointer: fine)").matches) {
+                } else if (enterSends()) {
                   // A keyboard with a real Enter key sends; a phone's keyboard makes a new line and has a Send button.
                   e.preventDefault();
                   void send();
