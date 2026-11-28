@@ -9,6 +9,8 @@ from loamz.runtime.kernel.agents.orchestrator import OrchestratorAgent, SubAgent
 from loamz.runtime.kernel.agents.proxy import UserProxyAgent
 from loamz.runtime.kernel.agents.react import ReActAgent
 from loamz.runtime.kernel.agents.spawn import SpawnTracker
+from loamz.runtime.kernel.agents.workflow import WorkflowAgent
+from loamz.runtime.kernel.agents.workflow_def import Workflow
 
 __all__ = [
     "BaseAgent",
@@ -23,4 +25,6 @@ __all__ = [
     "SpawnTracker",
     "SubAgentConfig",
     "UserProxyAgent",
+    "Workflow",
+    "WorkflowAgent",
 ]
