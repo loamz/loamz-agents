@@ -40,14 +40,22 @@ def validate(expr: Any, *, _depth: int = 0, _count: list[int] | None = None) -> 
         raise ExpressionError("an expression is a value, a ref or an op")
     if set(expr) == {"ref"}:
         path = expr["ref"]
-        if not isinstance(path, str) or not _PATH.fullmatch(path) or path.split(".")[0] not in {"params", "steps"}:
+        if (
+            not isinstance(path, str)
+            or not _PATH.fullmatch(path)
+            or path.split(".")[0] not in {"params", "steps"}
+        ):
             raise ExpressionError("a ref is a dotted path starting with params or steps")
         return
     if set(expr) == {"op", "args"} and isinstance(expr["args"], list):
         op, args = expr["op"], expr["args"]
         if op not in OPS:
             raise ExpressionError(f"unknown operator {op!r}")
-        if (op in _BINARY and len(args) != 2) or (op in _UNARY and len(args) != 1) or (op in _NARY and not 2 <= len(args) <= 8):
+        if (
+            (op in _BINARY and len(args) != 2)
+            or (op in _UNARY and len(args) != 1)
+            or (op in _NARY and not 2 <= len(args) <= 8)
+        ):
             raise ExpressionError(f"{op} has the wrong number of arguments")
         for a in args:
             validate(a, _depth=_depth + 1, _count=count)

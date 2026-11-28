@@ -53,7 +53,9 @@ class Step(BaseModel):
     @model_validator(mode="after")
     def _fields_fit_the_kind(self) -> Step:
         if not _ID.fullmatch(self.id):
-            raise ValueError("a step id is lowercase letters, digits, - and _, starting with a letter (40 at most)")
+            raise ValueError(
+                "a step id is lowercase letters, digits, - and _, starting with a letter (40 at most)"
+            )
         if self.kind == "agent" and not self.agent:
             raise ValueError(f"step {self.id}: an agent step names its agent")
         if self.kind == "approval" and not self.approvers:
@@ -108,7 +110,9 @@ class Workflow(BaseModel):
         done: set[str] = set()
         out: list[list[Step]] = []
         while remaining:
-            ready = sorted((s for s in remaining.values() if set(s.needs) <= done), key=lambda s: s.id)
+            ready = sorted(
+                (s for s in remaining.values() if set(s.needs) <= done), key=lambda s: s.id
+            )
             if not ready:
                 raise ValueError("the steps depend on each other in a circle")
             out.append(ready)

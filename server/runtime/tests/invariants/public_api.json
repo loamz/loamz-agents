@@ -358,7 +358,9 @@
     "SequentialFlow",
     "SpawnTracker",
     "SubAgentConfig",
-    "UserProxyAgent"
+    "UserProxyAgent",
+    "Workflow",
+    "WorkflowAgent"
   ],
   "loamz.runtime.kernel.events": [
     "AUDITED",

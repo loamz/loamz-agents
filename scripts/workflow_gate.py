@@ -51,12 +51,22 @@ class Echo:
         for msg in inbox:
             if self.delay:
                 await asyncio.sleep(self.delay)
-            text = content_blocks_to_str(msg.payload.message.content) if isinstance(msg.payload, ChatPayload) else ""
+            text = (
+                content_blocks_to_str(msg.payload.message.content)
+                if isinstance(msg.payload, ChatPayload)
+                else ""
+            )
             await ctx.reply(msg, {"text": f"got: {text}"})
 
 
 def definition_wait() -> dict[str, Any]:
-    return {"name": "wait", "steps": [{"id": "ask", "kind": "approval", "approvers": ["user:ana"]}, {"id": "go", "kind": "set", "needs": ["ask"], "value": 1}]}
+    return {
+        "name": "wait",
+        "steps": [
+            {"id": "ask", "kind": "approval", "approvers": ["user:ana"]},
+            {"id": "go", "kind": "set", "needs": ["ask"], "value": 1},
+        ],
+    }
 
 
 def definition_fast() -> dict[str, Any]:
@@ -76,7 +86,13 @@ def definition_killed() -> dict[str, Any]:
         "steps": [
             {"id": "slow", "kind": "agent", "agent": "slow", "prompt": "one"},
             {"id": "ask", "kind": "approval", "approvers": ["user:ana"], "needs": ["slow"]},
-            {"id": "last", "kind": "agent", "agent": "echo", "prompt": "{{steps.slow.result.text}}", "needs": ["ask"]},
+            {
+                "id": "last",
+                "kind": "agent",
+                "agent": "echo",
+                "prompt": "{{steps.slow.result.text}}",
+                "needs": ["ask"],
+            },
         ],
     }
 
@@ -84,12 +100,19 @@ def definition_killed() -> dict[str, Any]:
 async def submit(rt: Runtime, definition: dict[str, Any]) -> tuple[RunId, RunId, str]:
     agent = WorkflowAgent()
     sentinel = new_run_id()
-    msg = Message(target=agent.id, sender=Actor.user(), payload=DataPayload(data={"definition": definition, "params": {}}), reply_to=sentinel)
+    msg = Message(
+        target=agent.id,
+        sender=Actor.user(),
+        payload=DataPayload(data={"definition": definition, "params": {}}),
+        reply_to=sentinel,
+    )
     run_id = await rt.submit(agent.id, msg)
     return run_id, sentinel, msg.correlation_id
 
 
-async def await_reply(store: Any, sentinel: RunId, cid: str, timeout: float) -> dict[str, Any] | None:
+async def await_reply(
+    store: Any, sentinel: RunId, cid: str, timeout: float
+) -> dict[str, Any] | None:
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         payload = await store.consume(sentinel, f"reply:{cid}", f"gate:{sentinel}:{cid}")
@@ -102,7 +125,9 @@ async def await_reply(store: Any, sentinel: RunId, cid: str, timeout: float) -> 
 async def await_entry(store: Any, run_id: RunId, kind: str, timeout: float) -> bool:
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        if any(e.kind == kind for e in await store.read_events(run_id, from_seq=0, durable_only=True)):
+        if any(
+            e.kind == kind for e in await store.read_events(run_id, from_seq=0, durable_only=True)
+        ):
             return True
         await asyncio.sleep(0.05)
     return False
@@ -129,15 +154,28 @@ async def measure_waiting(n: int) -> dict[str, Any]:
         try:
             before = rss_mb()
             started = [await submit(rt, definition_wait()) for _ in range(n)]
-            ready = await asyncio.gather(*(await_entry(rt.store, r, "workflow.approval.requested", 120) for r, _, _ in started))
+            ready = await asyncio.gather(
+                *(
+                    await_entry(rt.store, r, "workflow.approval.requested", 120)
+                    for r, _, _ in started
+                )
+            )
             await asyncio.sleep(0.5)
             held = len(rt._worker._tasks)  # noqa: SLF001 - the point is to count them
             memory = rss_mb() - before
             for r, _, _ in started:
                 await rt.store.signal(r, "approval:ask", {"approved": True, "by": "user:ana"})
-            replies = await asyncio.gather(*(await_reply(rt.store, s, c, 120) for _, s, c in started))
+            replies = await asyncio.gather(
+                *(await_reply(rt.store, s, c, 120) for _, s, c in started)
+            )
             done = sum(1 for x in replies if x and x["status"] == "succeeded")
-            return {"waiting": sum(ready), "slots_held": held, "memory_mb": round(memory, 1), "finished": done, "n": n}
+            return {
+                "waiting": sum(ready),
+                "slots_held": held,
+                "memory_mb": round(memory, 1),
+                "finished": done,
+                "n": n,
+            }
         finally:
             await rt.stop()
 
@@ -162,7 +200,13 @@ async def measure_speed(flows: int, concurrency: int) -> dict[str, Any]:
             total = time.monotonic() - t0
             latencies.sort()
             p95 = latencies[int(len(latencies) * 0.95) - 1] if latencies else float("inf")
-            return {"flows": flows, "ok": len(latencies), "p50": round(statistics.median(latencies), 3) if latencies else None, "p95": round(p95, 3), "steps_per_s": round(3 * len(latencies) / total, 1)}
+            return {
+                "flows": flows,
+                "ok": len(latencies),
+                "p50": round(statistics.median(latencies), 3) if latencies else None,
+                "p95": round(p95, 3),
+                "steps_per_s": round(3 * len(latencies) / total, 1),
+            }
         finally:
             await rt.stop()
 
@@ -173,7 +217,10 @@ def worker_main(folder: str, submit_first: bool) -> None:
         await rt.register(Echo(name="slow", delay=1.5))
         if submit_first:
             run_id, sentinel, cid = await submit(rt, definition_killed())
-            print(json.dumps({"run_id": str(run_id), "sentinel": str(sentinel), "cid": cid}), flush=True)
+            print(
+                json.dumps({"run_id": str(run_id), "sentinel": str(sentinel), "cid": cid}),
+                flush=True,
+            )
         await asyncio.sleep(3600)
 
     asyncio.run(go())
@@ -201,7 +248,11 @@ async def measure_kill() -> dict[str, Any]:
                 b.kill()
             ok = bool(out and out["status"] == "succeeded" and asked)
             text = out["steps"]["last"]["result"]["text"] if ok else ""
-            return {"resumed": ok, "answer": text, "seconds_after_kill": round(time.monotonic() - killed, 1)}
+            return {
+                "resumed": ok,
+                "answer": text,
+                "seconds_after_kill": round(time.monotonic() - killed, 1),
+            }
         finally:
             await reader.aclose()
 
@@ -224,11 +275,16 @@ def main() -> int:
     }
     w, s, k = results["waiting"], results["speed"], results["kill"]
     marks = {
-        f"no slot held by {w['n']} waiting workflows": w["slots_held"] == 0 and w["waiting"] == w["n"],
+        f"no slot held by {w['n']} waiting workflows": w["slots_held"] == 0
+        and w["waiting"] == w["n"],
         "all of them finish when approved": w["finished"] == w["n"],
-        f"p95 start to answer under 1.0 s at {args.concurrency} at once": s["ok"] == s["flows"] and s["p95"] < 1.0,
+        f"p95 start to answer under 1.0 s at {args.concurrency} at once": s["ok"] == s["flows"]
+        and s["p95"] < 1.0,
         "50 steps per second on one worker": s["steps_per_s"] >= 50,
-        "a worker killed with SIGKILL mid-step: the workflow resumes and answers once": bool(k["resumed"]) and k["answer"].count("got:") == 2,
+        "a worker killed with SIGKILL mid-step: the workflow resumes and answers once": bool(
+            k["resumed"]
+        )
+        and k["answer"].count("got:") == 2,
     }
     print(json.dumps(results, indent=2))
     for name, ok in marks.items():
