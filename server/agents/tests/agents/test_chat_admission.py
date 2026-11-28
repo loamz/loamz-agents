@@ -85,9 +85,10 @@ def service(runtime, threads=None, paused=False, allowance=100, plan=None, count
             ),
             counters=counters,
             settings=SimpleNamespace(
+                llm=SimpleNamespace(model="openai/gpt-4o-mini"),
                 rate_limit=SimpleNamespace(
                     enabled=True, user_daily_messages=allowance, fail_open=False
-                )
+                ),
             ),
         ),
         threads or Threads(),

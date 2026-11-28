@@ -106,3 +106,28 @@ async def test_gateway_refuses_background_and_missing_workspace():
         await model.generate([], ctx=context(workspace="invalid"))
     with pytest.raises(RuntimeError, match="signed-in person"):
         await model.generate([], ctx=context(auth=None))
+
+
+@pytest.mark.asyncio
+async def test_gateway_errors_do_not_echo_secrets_or_prompts(monkeypatch, caplog):
+    original = loamz_data._GatewayClient
+
+    class Client(original):
+        def __init__(self, **kwargs):
+            kwargs["http_client"] = httpx.AsyncClient(
+                transport=httpx.MockTransport(
+                    lambda request: httpx.Response(
+                        400, json={"error": "person-token private-prompt exchanged"}
+                    )
+                )
+            )
+            super().__init__(**kwargs)
+
+    monkeypatch.setattr(loamz_data, "_GatewayClient", Client)
+    model = loamz_data.DataChatModel("endpoint", "http://data", Broker(), "loamz-data")
+    messages = [ChatMessage(role=Role.USER, content=[TextBlock(text="private-prompt")])]
+    with pytest.raises(RuntimeError) as error:
+        await model.generate(messages, ctx=context())
+    for secret in ("person-token", "private-prompt", "exchanged"):
+        assert secret not in str(error.value)
+        assert secret not in caplog.text
