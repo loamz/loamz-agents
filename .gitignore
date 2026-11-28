@@ -29,6 +29,7 @@ data/workspace/public/monaco/
 *.db
 
 # local Rust experiments
+/target/
 loamz-rs/target/
 
 # Terraform

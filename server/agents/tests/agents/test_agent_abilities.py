@@ -136,3 +136,39 @@ def test_only_the_listed_icons_and_colours_are_accepted():
         AgentIn(name="Bad", look={"icon": "skull", "color": "teal"})
     with pytest.raises(ValidationError):
         AgentIn(name="Bad", look={"icon": "bot", "color": "#ff0000"})
+
+
+async def test_data_model_and_tools_must_be_visible_in_the_agents_workspace(container, monkeypatch):
+    from loamz.server.agents.bootstrap import data_discovery
+
+    workspace = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+    async def models(_container, caller, ws):
+        assert caller == ALICE and ws == workspace
+        return ["loamz-data/allowed"]
+
+    async def tools(_container, caller, ws):
+        assert caller == ALICE and ws == workspace
+        return [{"name": "data__list_catalog_1234567890abcdef"}]
+
+    monkeypatch.setattr(data_discovery, "models", models)
+    monkeypatch.setattr(data_discovery, "tools", tools)
+    service = container.get(agents)
+    made = await service.create(
+        ALICE,
+        AgentIn(
+            name="Data agent",
+            data_workspace=workspace,
+            model="loamz-data/allowed",
+            allowed_tools=["data__list_catalog_1234567890abcdef"],
+        ),
+    )
+    assert made.model == "loamz-data/allowed"
+    with pytest.raises(Exception, match="not available"):
+        await service.patch(ALICE, made.id, AgentPatch(model="loamz-data/hidden"))
+    with pytest.raises(Exception, match="Unknown tool"):
+        await service.patch(
+            ALICE, made.id, AgentPatch(allowed_tools=["data__hidden_1234567890abcdef"])
+        )
+    with pytest.raises(Exception, match="workspace"):
+        await service.create(ALICE, AgentIn(name="No workspace", model="loamz-data/allowed"))
