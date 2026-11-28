@@ -16,6 +16,9 @@ Service = Annotated[GdprService, Depends(use(gdpr))]
 
 router = APIRouter(prefix="/api/v1", tags=["gdpr"])
 
+ERASE_ROLES = ("platform_admin", "erase-tenant")
+"""Who may erase someone else's data: the platform's administrator or its control plane's service account."""
+
 
 @router.delete("/me/data", response_model=ErasureSummary)
 async def erase_my_data(caller: CallerDep, service: Service) -> ErasureSummary:
@@ -24,10 +27,16 @@ async def erase_my_data(caller: CallerDep, service: Service) -> ErasureSummary:
 
 
 @router.post("/internal/gdpr/erase-user", response_model=ErasureSummary)
-async def erase_user_data(body: EraseUserRequest, service: Service) -> ErasureSummary:
+async def erase_user_data(
+    body: EraseUserRequest, caller: CallerDep, service: Service
+) -> ErasureSummary:
+    caller.require_role(*ERASE_ROLES)
     return await service.erase_user(body.tenant_id, body.user_id)
 
 
 @router.post("/internal/gdpr/erase-tenant", response_model=ErasureSummary)
-async def erase_tenant_data(body: EraseTenantRequest, service: Service) -> ErasureSummary:
+async def erase_tenant_data(
+    body: EraseTenantRequest, caller: CallerDep, service: Service
+) -> ErasureSummary:
+    caller.require_role(*ERASE_ROLES)
     return await service.erase_tenant(body.tenant_id)

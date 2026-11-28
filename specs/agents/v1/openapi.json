@@ -14254,6 +14254,16 @@
               "title": "Path",
               "type": "string"
             }
+          },
+          {
+            "in": "header",
+            "name": "x-webhook-secret",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Webhook-Secret",
+              "type": "string"
+            }
           }
         ],
         "responses": {

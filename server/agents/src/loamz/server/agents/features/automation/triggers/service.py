@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import secrets
 from typing import Annotated
 
@@ -15,6 +17,10 @@ from loamz.server.agents.features.automation.triggers.model import (
     WebhookOut,
 )
 from loamz.server.agents.features.automation.triggers.store import TriggersStore
+
+
+def _digest(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
 
 
 class TriggersService:
@@ -52,7 +58,8 @@ class TriggersService:
     # ── Webhooks ──────────────────────────────────────────────────────────────
     async def list_webhooks(self, caller: Caller) -> list[WebhookOut]:
         raw = await self._store.list(caller.tenant_id, "webhook")
-        return [WebhookOut(**d) for d in raw]
+        # Only the definition: a webhook's secret is shown once, when it is made, and only its hash is kept.
+        return [WebhookOut(**{k: v for k, v in d.items() if k != "secret_sha256"}) for d in raw]
 
     async def create_webhook(self, caller: Caller, body: CreateWebhook) -> WebhookOut:
         clean_path = body.path.lstrip("/")
@@ -65,9 +72,8 @@ class TriggersService:
             target_params=body.target_params,
             secret=secret,
         )
-        await self._store.save(
-            caller.tenant_id, "webhook", body.name, item.model_dump(), path=clean_path
-        )
+        kept = item.model_dump(exclude={"secret"}) | {"secret_sha256": _digest(secret)}
+        await self._store.save(caller.tenant_id, "webhook", body.name, kept, path=clean_path)
         return item
 
     async def delete_webhook(self, caller: Caller, path: str) -> dict[str, str]:
@@ -82,10 +88,12 @@ class TriggersService:
         caller: Caller,
         path: str,
         payload: dict[str, object],
+        secret: str,
     ) -> dict[str, object]:
         clean_path = path.lstrip("/")
         wh = await self._store.get_by_path(caller.tenant_id, "webhook", clean_path)
-        if wh is None:
+        # A wrong or missing secret is answered like a webhook that does not exist.
+        if wh is None or not hmac.compare_digest(_digest(secret), str(wh.get("secret_sha256", ""))):
             raise NotFoundError(f"Webhook '{clean_path}' not found")
         return {
             "status": "handled",

@@ -91,9 +91,18 @@ async def test_triggers_cron_webhooks_conditions(app):
             assert w_resp.status_code == 201
             assert w_resp.json()["path"] == "gh/push"
 
+            secret = w_resp.json()["secret"]
+            listed = await client.get("/api/v1/triggers/webhooks")
+            assert secret not in listed.text and listed.json()[0]["secret"] is None
+            for wrong in ({}, {"X-Webhook-Secret": "wrong"}):
+                refused = await client.post(
+                    "/api/v1/triggers/webhooks/gh/push/incoming", json={}, headers=wrong
+                )
+                assert refused.status_code == 404
             inc_resp = await client.post(
                 "/api/v1/triggers/webhooks/gh/push/incoming",
                 json={"ref": "refs/heads/main"},
+                headers={"X-Webhook-Secret": secret},
             )
             assert inc_resp.status_code == 200
 

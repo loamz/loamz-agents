@@ -21,6 +21,7 @@ from loamz.server.agents.features.people.preferences.service import preferences
 from loamz.server.agents.http import create_app
 
 ALICE = Caller(tenant_id="acme", user_id="alice")
+PLATFORM = Caller(tenant_id="acme", user_id="cell-admin", roles=frozenset({"erase-tenant"}))
 
 
 @pytest.fixture
@@ -31,7 +32,27 @@ def app(tmp_path):
     return application
 
 
+async def test_only_the_platform_may_erase_someone_else(app):
+    """A person (and a request with no token) must not reach the erase routes."""
+    calls = [
+        ("erase-user", {"tenant_id": "acme", "user_id": "bob"}),
+        ("erase-tenant", {"tenant_id": "acme"}),
+    ]
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            for route, body in calls:
+                person = await client.post(f"/api/v1/internal/gdpr/{route}", json=body)
+                assert person.status_code == 403
+            app.dependency_overrides.clear()
+            for route, body in calls:
+                nobody = await client.post(f"/api/v1/internal/gdpr/{route}", json=body)
+                assert nobody.status_code == 401
+
+
 async def test_gdpr_erasure(app):
+    app.dependency_overrides[caller_dependency] = lambda: PLATFORM
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"

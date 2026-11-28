@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Header, Request, status
 
 from loamz.server.agents.bootstrap.http import CallerDep, use
 from loamz.server.agents.features.automation.triggers.model import (
@@ -56,13 +56,17 @@ async def delete_webhook(path: str, caller: CallerDep, service: Service) -> dict
 
 @router.post("/webhooks/{path:path}/incoming")
 async def handle_webhook(
-    path: str, request: Request, caller: CallerDep, service: Service
+    path: str,
+    request: Request,
+    caller: CallerDep,
+    service: Service,
+    x_webhook_secret: Annotated[str, Header()] = "",
 ) -> dict[str, object]:
     try:
         payload = await request.json()
     except Exception:
         payload = {}
-    return await service.handle_incoming(caller, path, payload)
+    return await service.handle_incoming(caller, path, payload, x_webhook_secret)
 
 
 # ── Conditions ────────────────────────────────────────────────────────────
