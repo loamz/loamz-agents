@@ -4,7 +4,6 @@ real MCP with the credential the broker exchanged for that product's audience (n
 from __future__ import annotations
 
 import json
-import socket
 import threading
 import time
 from pathlib import Path
@@ -67,14 +66,12 @@ class Echo:
     """A real MCP server (streamable HTTP) that records the Authorization header of every request."""
 
     def __init__(self) -> None:
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
+        self.port = 0
         self.seen: list[str] = []
         mcp = FastMCP(
             "echo",
             host="127.0.0.1",
-            port=self.port,
+            port=0,
             transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
         )
 
@@ -86,7 +83,7 @@ class Echo:
             uvicorn.Config(
                 Seen(mcp.streamable_http_app(), self.seen),
                 host="127.0.0.1",
-                port=self.port,
+                port=0,
                 log_level="warning",
             )
         )
@@ -96,7 +93,10 @@ class Echo:
         self.thread.start()
         deadline = time.time() + 10
         while not self.server.started and time.time() < deadline:
-            time.sleep(0.05)
+            time.sleep(0.02)
+        if not self.server.started:
+            raise TimeoutError("Echo MCP server did not start")
+        self.port = self.server.servers[0].sockets[0].getsockname()[1]
         return self
 
     def __exit__(self, *exc: object) -> None:
