@@ -767,6 +767,295 @@
         "title": "ArtifactPatch",
         "type": "object"
       },
+      "AutomationIn": {
+        "properties": {
+          "agent_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "max_runs_per_day": {
+            "default": 24,
+            "maximum": 500.0,
+            "minimum": 1.0,
+            "title": "Max Runs Per Day",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "principal_token": {
+            "maxLength": 400,
+            "minLength": 12,
+            "title": "Principal Token",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "when": {
+            "discriminator": {
+              "mapping": {
+                "data_event": "#/components/schemas/DataEventWhen",
+                "schedule": "#/components/schemas/ScheduleWhen",
+                "webhook": "#/components/schemas/WebhookWhen"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleWhen"
+              },
+              {
+                "$ref": "#/components/schemas/WebhookWhen"
+              },
+              {
+                "$ref": "#/components/schemas/DataEventWhen"
+              }
+            ],
+            "title": "When"
+          }
+        },
+        "required": [
+          "name",
+          "agent_id",
+          "prompt",
+          "when",
+          "principal_token"
+        ],
+        "title": "AutomationIn",
+        "type": "object"
+      },
+      "AutomationList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AutomationOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "AutomationList",
+        "type": "object"
+      },
+      "AutomationOut": {
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_error": {
+            "title": "Last Error",
+            "type": "string"
+          },
+          "last_fired_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Fired At"
+          },
+          "max_runs_per_day": {
+            "title": "Max Runs Per Day",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_run_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Run At"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thread Id"
+          },
+          "webhook_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Path"
+          },
+          "webhook_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Secret"
+          },
+          "when": {
+            "discriminator": {
+              "mapping": {
+                "data_event": "#/components/schemas/DataEventWhen",
+                "schedule": "#/components/schemas/ScheduleWhen",
+                "webhook": "#/components/schemas/WebhookWhen"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleWhen"
+              },
+              {
+                "$ref": "#/components/schemas/WebhookWhen"
+              },
+              {
+                "$ref": "#/components/schemas/DataEventWhen"
+              }
+            ],
+            "title": "When"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agent_id",
+          "prompt",
+          "when",
+          "status",
+          "max_runs_per_day",
+          "failures",
+          "last_error",
+          "thread_id",
+          "next_run_at",
+          "last_fired_at",
+          "created_at"
+        ],
+        "title": "AutomationOut",
+        "type": "object"
+      },
+      "AutomationPatch": {
+        "properties": {
+          "max_runs_per_day": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Runs Per Day"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "principal_token": {
+            "anyOf": [
+              {
+                "maxLength": 400,
+                "minLength": 12,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principal Token"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "paused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "title": "AutomationPatch",
+        "type": "object"
+      },
       "Boards": {
         "properties": {
           "boards": {
@@ -1096,44 +1385,6 @@
         "title": "CollectionList",
         "type": "object"
       },
-      "ConditionOut": {
-        "properties": {
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "filters": {
-            "additionalProperties": true,
-            "title": "Filters",
-            "type": "object"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "target_name": {
-            "title": "Target Name",
-            "type": "string"
-          },
-          "target_params": {
-            "additionalProperties": true,
-            "title": "Target Params",
-            "type": "object"
-          },
-          "target_type": {
-            "title": "Target Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "event_type",
-          "target_type",
-          "target_name"
-        ],
-        "title": "ConditionOut",
-        "type": "object"
-      },
       "ContactIn": {
         "properties": {
           "agent_id": {
@@ -1213,157 +1464,6 @@
         "title": "ContactsIn",
         "type": "object"
       },
-      "CreateCondition": {
-        "properties": {
-          "event_type": {
-            "title": "Event Type",
-            "type": "string"
-          },
-          "filters": {
-            "additionalProperties": true,
-            "title": "Filters",
-            "type": "object"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "target_name": {
-            "default": "",
-            "title": "Target Name",
-            "type": "string"
-          },
-          "target_params": {
-            "additionalProperties": true,
-            "title": "Target Params",
-            "type": "object"
-          },
-          "target_type": {
-            "default": "pipeline",
-            "title": "Target Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "event_type"
-        ],
-        "title": "CreateCondition",
-        "type": "object"
-      },
-      "CreateCronTrigger": {
-        "properties": {
-          "kind": {
-            "default": "cron",
-            "enum": [
-              "cron",
-              "interval"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "schedule": {
-            "title": "Schedule",
-            "type": "string"
-          },
-          "target_name": {
-            "default": "",
-            "title": "Target Name",
-            "type": "string"
-          },
-          "target_params": {
-            "additionalProperties": true,
-            "title": "Target Params",
-            "type": "object"
-          },
-          "target_type": {
-            "default": "pipeline",
-            "title": "Target Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "schedule"
-        ],
-        "title": "CreateCronTrigger",
-        "type": "object"
-      },
-      "CreateWebhook": {
-        "properties": {
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "target_name": {
-            "default": "",
-            "title": "Target Name",
-            "type": "string"
-          },
-          "target_params": {
-            "additionalProperties": true,
-            "title": "Target Params",
-            "type": "object"
-          },
-          "target_type": {
-            "default": "pipeline",
-            "title": "Target Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "path"
-        ],
-        "title": "CreateWebhook",
-        "type": "object"
-      },
-      "CronTriggerOut": {
-        "properties": {
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "schedule": {
-            "title": "Schedule",
-            "type": "string"
-          },
-          "target_name": {
-            "title": "Target Name",
-            "type": "string"
-          },
-          "target_params": {
-            "additionalProperties": true,
-            "title": "Target Params",
-            "type": "object"
-          },
-          "target_type": {
-            "title": "Target Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "schedule",
-          "kind",
-          "target_type",
-          "target_name"
-        ],
-        "title": "CronTriggerOut",
-        "type": "object"
-      },
       "CursorIn": {
         "properties": {
           "upto": {
@@ -1433,6 +1533,42 @@
           "workspace"
         ],
         "title": "DataContext",
+        "type": "object"
+      },
+      "DataEventWhen": {
+        "properties": {
+          "events": {
+            "items": {
+              "enum": [
+                "run.succeeded",
+                "run.failed",
+                "table.committed",
+                "file.arrived"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Events",
+            "type": "array"
+          },
+          "kind": {
+            "const": "data_event",
+            "title": "Kind",
+            "type": "string"
+          },
+          "subject": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "events"
+        ],
+        "title": "DataEventWhen",
         "type": "object"
       },
       "DayOut": {
@@ -1994,93 +2130,6 @@
           "url"
         ],
         "title": "FileUrlResponse",
-        "type": "object"
-      },
-      "FiringList": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/FiringOut"
-            },
-            "title": "Items",
-            "type": "array"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "title": "FiringList",
-        "type": "object"
-      },
-      "FiringOut": {
-        "properties": {
-          "attempt": {
-            "default": 0,
-            "title": "Attempt",
-            "type": "integer"
-          },
-          "due_at": {
-            "title": "Due At",
-            "type": "number"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "finished_at": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "summary": {
-            "default": "",
-            "title": "Summary",
-            "type": "string"
-          },
-          "zone": {
-            "default": "UTC",
-            "title": "Zone",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "due_at",
-          "status"
-        ],
-        "title": "FiringOut",
         "type": "object"
       },
       "GroupFile": {
@@ -3885,148 +3934,6 @@
         "title": "Permission",
         "type": "object"
       },
-      "PipelineDef": {
-        "properties": {
-          "created_at": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "created_by": {
-            "default": "",
-            "title": "Created By",
-            "type": "string"
-          },
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/PipelineStep"
-            },
-            "title": "Steps",
-            "type": "array"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "PipelineDef",
-        "type": "object"
-      },
-      "PipelineRunResult": {
-        "properties": {
-          "duration_ms": {
-            "title": "Duration Ms",
-            "type": "integer"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "pipeline": {
-            "title": "Pipeline",
-            "type": "string"
-          },
-          "step_count": {
-            "title": "Step Count",
-            "type": "integer"
-          },
-          "success": {
-            "title": "Success",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "pipeline",
-          "success",
-          "step_count",
-          "duration_ms"
-        ],
-        "title": "PipelineRunResult",
-        "type": "object"
-      },
-      "PipelineStep": {
-        "properties": {
-          "action": {
-            "default": "",
-            "title": "Action",
-            "type": "string"
-          },
-          "adapter": {
-            "default": "",
-            "title": "Adapter",
-            "type": "string"
-          },
-          "id": {
-            "default": "",
-            "title": "Id",
-            "type": "string"
-          },
-          "params": {
-            "additionalProperties": true,
-            "title": "Params",
-            "type": "object"
-          }
-        },
-        "title": "PipelineStep",
-        "type": "object"
-      },
-      "PipelineValidationResult": {
-        "properties": {
-          "errors": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Errors",
-            "type": "array"
-          },
-          "pipeline": {
-            "title": "Pipeline",
-            "type": "string"
-          },
-          "valid": {
-            "title": "Valid",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "pipeline",
-          "valid"
-        ],
-        "title": "PipelineValidationResult",
-        "type": "object"
-      },
       "Preferences": {
         "description": "What a user has chosen: standing instructions, timezone, what to call them, and the UI's model choices.",
         "properties": {
@@ -4582,7 +4489,7 @@
           },
           "recent": {
             "items": {
-              "$ref": "#/components/schemas/FiringOut"
+              "$ref": "#/components/schemas/loamz__server__agents__features__automation__schedules__model__FiringOut"
             },
             "title": "Recent",
             "type": "array"
@@ -4773,6 +4680,39 @@
           }
         },
         "title": "SchedulePatch",
+        "type": "object"
+      },
+      "ScheduleWhen": {
+        "properties": {
+          "cron": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Cron",
+            "type": "string"
+          },
+          "interval_seconds": {
+            "default": 0,
+            "maximum": 31536000.0,
+            "minimum": 0.0,
+            "title": "Interval Seconds",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "schedule",
+            "title": "Kind",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "UTC",
+            "maxLength": 64,
+            "title": "Timezone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ScheduleWhen",
         "type": "object"
       },
       "SearchOut": {
@@ -6265,48 +6205,18 @@
         "title": "ViewMessages",
         "type": "object"
       },
-      "WebhookOut": {
+      "WebhookWhen": {
         "properties": {
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "path": {
-            "title": "Path",
-            "type": "string"
-          },
-          "secret": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Secret"
-          },
-          "target_name": {
-            "title": "Target Name",
-            "type": "string"
-          },
-          "target_params": {
-            "additionalProperties": true,
-            "title": "Target Params",
-            "type": "object"
-          },
-          "target_type": {
-            "title": "Target Type",
+          "kind": {
+            "const": "webhook",
+            "title": "Kind",
             "type": "string"
           }
         },
         "required": [
-          "name",
-          "path",
-          "target_type",
-          "target_name"
+          "kind"
         ],
-        "title": "WebhookOut",
+        "title": "WebhookWhen",
         "type": "object"
       },
       "WorkspaceFileEntry": {
@@ -6409,6 +6319,171 @@
           "quota_bytes"
         ],
         "title": "WorkspaceUsageResponse",
+        "type": "object"
+      },
+      "loamz__server__agents__features__automation__automations__model__FiringList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/loamz__server__agents__features__automation__automations__model__FiringOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FiringList",
+        "type": "object"
+      },
+      "loamz__server__agents__features__automation__automations__model__FiringOut": {
+        "properties": {
+          "automation_id": {
+            "title": "Automation Id",
+            "type": "string"
+          },
+          "cause": {
+            "title": "Cause",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "automation_id",
+          "cause",
+          "status",
+          "started_at",
+          "finished_at",
+          "summary",
+          "error"
+        ],
+        "title": "FiringOut",
+        "type": "object"
+      },
+      "loamz__server__agents__features__automation__schedules__model__FiringList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/loamz__server__agents__features__automation__schedules__model__FiringOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "FiringList",
+        "type": "object"
+      },
+      "loamz__server__agents__features__automation__schedules__model__FiringOut": {
+        "properties": {
+          "attempt": {
+            "default": 0,
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "due_at": {
+            "title": "Due At",
+            "type": "number"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "default": "",
+            "title": "Summary",
+            "type": "string"
+          },
+          "zone": {
+            "default": "UTC",
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "due_at",
+          "status"
+        ],
+        "title": "FiringOut",
         "type": "object"
       },
       "loamz__server__agents__features__conversations__memory__model__SearchHit": {
@@ -8288,6 +8363,345 @@
         "summary": "Set Workspace Token",
         "tags": [
           "auth"
+        ]
+      }
+    },
+    "/api/v1/automations": {
+      "get": {
+        "description": "The person's automations: an agent that wakes by itself (a schedule, a webhook, or an event in Loamz Data).",
+        "operationId": "list_automations_api_v1_automations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Automations",
+        "tags": [
+          "automations"
+        ]
+      },
+      "post": {
+        "description": "Make one. A webhook's secret is in this answer and nowhere else; the principal token is never shown.",
+        "operationId": "create_automation_api_v1_automations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Automation",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{automation_id}": {
+      "delete": {
+        "operationId": "delete_automation_api_v1_automations__automation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Automation",
+        "tags": [
+          "automations"
+        ]
+      },
+      "get": {
+        "operationId": "get_automation_api_v1_automations__automation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Automation",
+        "tags": [
+          "automations"
+        ]
+      },
+      "patch": {
+        "operationId": "change_automation_api_v1_automations__automation_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Automation",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{automation_id}/incoming": {
+      "post": {
+        "description": "A webhook call from outside: no sign-in, only the secret in `X-Webhook-Secret`. A wrong secret and a missing automation both answer 404.",
+        "operationId": "incoming_api_v1_automations__automation_id__incoming_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-webhook-secret",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "X-Webhook-Secret",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Incoming Api V1 Automations  Automation Id  Incoming Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Incoming",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{automation_id}/run": {
+      "post": {
+        "description": "Run it now.",
+        "operationId": "run_automation_api_v1_automations__automation_id__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/loamz__server__agents__features__automation__automations__model__FiringOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Automation",
+        "tags": [
+          "automations"
+        ]
+      }
+    },
+    "/api/v1/automations/{automation_id}/runs": {
+      "get": {
+        "operationId": "automation_runs_api_v1_automations__automation_id__runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "automation_id",
+            "required": true,
+            "schema": {
+              "title": "Automation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/loamz__server__agents__features__automation__automations__model__FiringList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Automation Runs",
+        "tags": [
+          "automations"
         ]
       }
     },
@@ -11935,244 +12349,6 @@
         ]
       }
     },
-    "/api/v1/pipelines": {
-      "get": {
-        "operationId": "list_pipelines_api_v1_pipelines_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PipelineDef"
-                  },
-                  "title": "Response List Pipelines Api V1 Pipelines Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Pipelines",
-        "tags": [
-          "pipelines"
-        ]
-      },
-      "post": {
-        "operationId": "save_pipeline_api_v1_pipelines_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PipelineDef"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Save Pipeline Api V1 Pipelines Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Save Pipeline",
-        "tags": [
-          "pipelines"
-        ]
-      }
-    },
-    "/api/v1/pipelines/{name}": {
-      "delete": {
-        "operationId": "delete_pipeline_api_v1_pipelines__name__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Delete Pipeline Api V1 Pipelines  Name  Delete",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Delete Pipeline",
-        "tags": [
-          "pipelines"
-        ]
-      },
-      "get": {
-        "operationId": "get_pipeline_api_v1_pipelines__name__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PipelineDef"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Get Pipeline",
-        "tags": [
-          "pipelines"
-        ]
-      }
-    },
-    "/api/v1/pipelines/{name}/run": {
-      "post": {
-        "operationId": "run_pipeline_api_v1_pipelines__name__run_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PipelineRunResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Run Pipeline",
-        "tags": [
-          "pipelines"
-        ]
-      }
-    },
-    "/api/v1/pipelines/{name}/validate": {
-      "post": {
-        "operationId": "validate_pipeline_api_v1_pipelines__name__validate_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PipelineValidationResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Validate Pipeline",
-        "tags": [
-          "pipelines"
-        ]
-      }
-    },
     "/api/v1/push/key": {
       "get": {
         "operationId": "key_api_v1_push_key_get",
@@ -12677,7 +12853,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FiringOut"
+                  "$ref": "#/components/schemas/loamz__server__agents__features__automation__schedules__model__FiringOut"
                 }
               }
             },
@@ -12719,7 +12895,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FiringList"
+                  "$ref": "#/components/schemas/loamz__server__agents__features__automation__schedules__model__FiringList"
                 }
               }
             },
@@ -14045,398 +14221,6 @@
         "summary": "Summary",
         "tags": [
           "memory"
-        ]
-      }
-    },
-    "/api/v1/triggers/conditions": {
-      "get": {
-        "operationId": "list_conditions_api_v1_triggers_conditions_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ConditionOut"
-                  },
-                  "title": "Response List Conditions Api V1 Triggers Conditions Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Conditions",
-        "tags": [
-          "triggers"
-        ]
-      },
-      "post": {
-        "operationId": "create_condition_api_v1_triggers_conditions_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateCondition"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Create Condition Api V1 Triggers Conditions Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Condition",
-        "tags": [
-          "triggers"
-        ]
-      }
-    },
-    "/api/v1/triggers/conditions/{name}": {
-      "delete": {
-        "operationId": "delete_condition_api_v1_triggers_conditions__name__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Delete Condition Api V1 Triggers Conditions  Name  Delete",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Delete Condition",
-        "tags": [
-          "triggers"
-        ]
-      }
-    },
-    "/api/v1/triggers/cron": {
-      "get": {
-        "operationId": "list_cron_triggers_api_v1_triggers_cron_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/CronTriggerOut"
-                  },
-                  "title": "Response List Cron Triggers Api V1 Triggers Cron Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Cron Triggers",
-        "tags": [
-          "triggers"
-        ]
-      },
-      "post": {
-        "operationId": "create_cron_trigger_api_v1_triggers_cron_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateCronTrigger"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Create Cron Trigger Api V1 Triggers Cron Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Cron Trigger",
-        "tags": [
-          "triggers"
-        ]
-      }
-    },
-    "/api/v1/triggers/cron/{name}": {
-      "delete": {
-        "operationId": "delete_cron_trigger_api_v1_triggers_cron__name__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "name",
-            "required": true,
-            "schema": {
-              "title": "Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Delete Cron Trigger Api V1 Triggers Cron  Name  Delete",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Delete Cron Trigger",
-        "tags": [
-          "triggers"
-        ]
-      }
-    },
-    "/api/v1/triggers/webhooks": {
-      "get": {
-        "operationId": "list_webhooks_api_v1_triggers_webhooks_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/WebhookOut"
-                  },
-                  "title": "Response List Webhooks Api V1 Triggers Webhooks Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Webhooks",
-        "tags": [
-          "triggers"
-        ]
-      },
-      "post": {
-        "operationId": "create_webhook_api_v1_triggers_webhooks_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateWebhook"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebhookOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Webhook",
-        "tags": [
-          "triggers"
-        ]
-      }
-    },
-    "/api/v1/triggers/webhooks/{path}": {
-      "delete": {
-        "operationId": "delete_webhook_api_v1_triggers_webhooks__path__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "path",
-            "required": true,
-            "schema": {
-              "title": "Path",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Delete Webhook Api V1 Triggers Webhooks  Path  Delete",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Delete Webhook",
-        "tags": [
-          "triggers"
-        ]
-      }
-    },
-    "/api/v1/triggers/webhooks/{path}/incoming": {
-      "post": {
-        "operationId": "handle_webhook_api_v1_triggers_webhooks__path__incoming_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "path",
-            "required": true,
-            "schema": {
-              "title": "Path",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-webhook-secret",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "X-Webhook-Secret",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Handle Webhook Api V1 Triggers Webhooks  Path  Incoming Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Handle Webhook",
-        "tags": [
-          "triggers"
         ]
       }
     },

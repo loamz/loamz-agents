@@ -10,7 +10,7 @@ import httpx
 from loamz.runtime.auth.types import CredentialBroker
 from loamz.runtime.kernel.models import GenerationOptions
 from loamz.runtime.kernel.models.registry import resolve_capabilities
-from loamz.runtime.kernel.types.auth import AsUser
+from loamz.runtime.kernel.types.auth import AsPrincipalToken, AsUser
 from loamz.runtime.kernel.types.content import ChatMessage, TextBlock
 from loamz.runtime.kernel.types.run import RunMeta
 from loamz.runtime.providers.llm.openai_compatible import OpenAICompatibleClient
@@ -37,7 +37,11 @@ class DataChatModel:
         self._url, self._broker, self._audience = url.rstrip("/"), broker, audience
 
     async def _client(self, ctx: RunMeta | None) -> _GatewayClient:
-        if ctx is None or ctx.scope.user is None or not isinstance(ctx.auth, AsUser):
+        if (
+            ctx is None
+            or ctx.scope.user is None
+            or not isinstance(ctx.auth, (AsUser, AsPrincipalToken))
+        ):
             raise RuntimeError("Data models need a signed-in person and a Data workspace.")
         workspace = ctx.scope.user.attribute("loamz.data/workspace")
         if not workspace or not _WORKSPACE.fullmatch(workspace):

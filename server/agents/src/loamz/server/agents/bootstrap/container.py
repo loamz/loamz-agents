@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from collections.abc import Awaitable, Callable
 from functools import cached_property
 from typing import TYPE_CHECKING
@@ -29,6 +30,9 @@ if TYPE_CHECKING:
     from loamz.server.agents.bootstrap.products import ProductTools
 
 type Provider[T] = Callable[["Container"], T]
+
+
+logger = logging.getLogger(__name__)
 
 
 class Container:
@@ -351,7 +355,16 @@ class Container:
         """Seals chat content and stored tokens (see bootstrap/sealing.py); readable plain text when no keys are configured."""
         from loamz.server.agents.bootstrap.sealing import sealer_from
 
-        return sealer_from(self.settings.sealing.keys, self.settings.sealing.primary)
+        cfg = self.settings.sealing
+        if not any(cfg.keys.values()):
+            if cfg.require_keys:
+                raise ValueError(
+                    "No sealing key is configured (sealing.require_keys is on): chat content and connector tokens would be stored readable."
+                )
+            logger.warning(
+                "No sealing key is configured: chat content and connector tokens are stored readable (development only)."
+            )
+        return sealer_from(cfg.keys, cfg.primary)
 
     @cached_property
     def tool_servers(self) -> McpToolServers:

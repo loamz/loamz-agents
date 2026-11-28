@@ -11,9 +11,16 @@ sandbox never holds a credential.
 """
 
 from loamz.runtime.auth.brokers import OidcTokenExchange, StaticBroker
-from loamz.runtime.auth.types import AsServicePrincipal, AsUser, Auth, CredentialBroker
+from loamz.runtime.auth.types import (
+    AsPrincipalToken,
+    AsServicePrincipal,
+    AsUser,
+    Auth,
+    CredentialBroker,
+)
 
 __all__ = [
+    "AsPrincipalToken",
     "AsServicePrincipal",
     "AsUser",
     "Auth",

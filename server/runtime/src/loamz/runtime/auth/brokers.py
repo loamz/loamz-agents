@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 import httpx
 
 from loamz.engine.errors import ForbiddenError
-from loamz.runtime.auth.types import AsServicePrincipal, AsUser, Auth
+from loamz.runtime.auth.types import AsPrincipalToken, AsServicePrincipal, AsUser, Auth
 from loamz.runtime.kernel.types.user import UserCtx
 
 TOKEN_EXCHANGE = "urn:ietf:params:oauth:grant-type:token-exchange"
@@ -76,6 +76,11 @@ class OidcTokenExchange:
         scopes: frozenset[str],
         ttl_s: int,
     ) -> str:
+        if isinstance(auth, AsPrincipalToken):
+            # A product's own service principal is used as it is, for that product only: never exchanged, never sent to another audience.
+            if audience != auth.audience:
+                raise ForbiddenError("this identity is for another service")
+            return auth.token
         if isinstance(auth, AsUser) and user is None:
             raise ForbiddenError("acting as a user needs the user: none was given")
         key = self._key(user, auth, audience, scopes)

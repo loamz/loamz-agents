@@ -20,8 +20,8 @@ class ConnectorTokenService:
     """OAuth tokens of connectors. The platform owns OAuth initiation, callbacks and the durable credential; after a
     successful callback it pushes the token here so the agent's tools can use it without a round-trip back.
 
-    TODO(integration): encrypt at rest / keep in the platform's secret store; today the row is plain text with a TTL
-    (as the Redis cache it replaces was).
+    The token is sealed in the row (AES-GCM, `bootstrap/sealing.py`) with a TTL; with no sealing key it is readable there, which
+    `sealing.require_keys` refuses.
     """
 
     def __init__(self, store: ConnectorTokenStore) -> None:

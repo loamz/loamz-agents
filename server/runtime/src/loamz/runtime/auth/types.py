@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from loamz.runtime.kernel.types.auth import AsServicePrincipal, AsUser, Auth
+from loamz.runtime.kernel.types.auth import AsPrincipalToken, AsServicePrincipal, AsUser, Auth
 from loamz.runtime.kernel.types.user import UserCtx
 
 
@@ -27,4 +27,4 @@ class CredentialBroker(Protocol):
     ) -> str: ...
 
 
-__all__ = ["AsServicePrincipal", "AsUser", "Auth", "CredentialBroker"]
+__all__ = ["AsPrincipalToken", "AsServicePrincipal", "AsUser", "Auth", "CredentialBroker"]

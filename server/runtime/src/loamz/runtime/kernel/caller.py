@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from loamz.engine.errors import ForbiddenError
+from loamz.runtime.kernel.types.auth import Auth
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,8 @@ class Caller:
     name: str | None = None
     # The verified access token the request carried: the person's authority when an agent acts for them. Never printed or stored.
     token: str | None = field(default=None, repr=False)
+    # Set only by the server for work no person is present for (an automation): the identity it acts with instead of a person's token.
+    auth: Auth | None = field(default=None, repr=False)
 
     def has_role(self, *roles: str) -> bool:
         return bool(self.roles & set(roles))

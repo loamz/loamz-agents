@@ -17,6 +17,17 @@ class AsServicePrincipal:
     """Act as the deployment itself (its service account), for data no single person owns."""
 
 
-type Auth = AsUser | AsServicePrincipal
+@dataclass(frozen=True, slots=True)
+class AsPrincipalToken:
+    """Act as a service principal that one product issued (not a person, not the deployment): its own token, good for that product's `audience` only.
 
-__all__ = ["AsServicePrincipal", "AsUser", "Auth"]
+    A background run (an automation) acts with this and nothing else: it is never exchanged for another audience and never sent anywhere else.
+    """
+
+    token: str = field(repr=False)
+    audience: str
+
+
+type Auth = AsUser | AsServicePrincipal | AsPrincipalToken
+
+__all__ = ["AsPrincipalToken", "AsServicePrincipal", "AsUser", "Auth"]

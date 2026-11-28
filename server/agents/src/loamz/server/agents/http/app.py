@@ -50,6 +50,11 @@ def create_app(
             from loamz.server.agents.features.automation.schedules.runner import start_runner
 
             container.on_close(start_runner(container))
+            from loamz.server.agents.features.automation.automations.runner import (
+                start_runner as start_automations,
+            )
+
+            container.on_close(start_automations(container))
         if wanted & container.WORKER_ROLES and container.settings.context.idle_minutes > 0:
             from loamz.server.agents.features.conversations.memory.sweeper import start_sweeper
 
