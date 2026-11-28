@@ -3,12 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
 
-from loamz.runtime.kernel.agents import Workflow, WorkflowAgent
+from loamz.runtime.kernel.agents import (
+    STEP_TYPE,
+    Workflow,
+    WorkflowAgent,
+    step_factory,
+    workflow_factory,
+)
 from loamz.runtime.kernel.agents.workflow_expr import (
     ExpressionError,
     evaluate,
@@ -16,8 +21,7 @@ from loamz.runtime.kernel.agents.workflow_expr import (
     truthy,
     validate,
 )
-from loamz.runtime.kernel.runtime import ChatPayload, DataPayload, Message, RunContext
-from loamz.runtime.kernel.types.content import content_blocks_to_str
+from loamz.runtime.kernel.runtime import DataPayload, Message, RunContext
 from loamz.runtime.kernel.types.identity import Actor
 from loamz.runtime.kernel.types.run_status import new_run_id
 from loamz.runtime.testing.runtime import ephemeral_runtime
@@ -119,45 +123,27 @@ def test_a_definition_is_checked_when_it_is_saved():
 # ── the interpreter ─────────────────────────────────────────────────────────
 
 
-@dataclass
-class EchoBack:
-    """Replies with what it was asked, prefixed."""
-
-    name: str = "echo"
-    prefix: str = "got: "
-
-    @property
-    def id(self) -> Actor:
-        return Actor(type="agent", key=self.name)
-
-    async def run(self, ctx: RunContext, inbox: list[Message]) -> None:
-        for msg in inbox:
-            text = (
-                content_blocks_to_str(msg.payload.message.content)
-                if isinstance(msg.payload, ChatPayload)
-                else ""
-            )
-            await ctx.reply(msg, {"text": f"{self.prefix}{text}"})
+async def echo(ctx: RunContext, agent: str, prompt: str) -> dict[str, Any]:
+    """The host's executor: answers with what it was asked."""
+    return {"text": f"got: {prompt}"}
 
 
-@dataclass
-class Flaky:
-    """Fails its first `fails` messages, then answers."""
+def flaky(fails: int):
+    """An executor that fails its first `fails` calls, and the list of calls it has had."""
+    calls: list[int] = []
 
-    fails: int
-    name: str = "flaky"
-    seen: list[int] = field(default_factory=list)
+    async def run(ctx: RunContext, agent: str, prompt: str) -> dict[str, Any]:
+        calls.append(len(calls))
+        if len(calls) <= fails:
+            raise RuntimeError("not yet")
+        return {"text": "finally"}
 
-    @property
-    def id(self) -> Actor:
-        return Actor(type="agent", key=self.name)
+    return run, calls
 
-    async def run(self, ctx: RunContext, inbox: list[Message]) -> None:
-        for msg in inbox:
-            self.seen.append(len(self.seen))
-            if len(self.seen) <= self.fails:
-                raise RuntimeError("not yet")
-            await ctx.reply(msg, {"text": "finally"})
+
+def register(rt, executor) -> None:
+    rt.register_factory(STEP_TYPE, step_factory(executor))
+    rt.register_factory("workflow", workflow_factory)
 
 
 async def _start(rt, definition: dict[str, Any], params: dict[str, Any] | None = None):
@@ -169,7 +155,6 @@ async def _start(rt, definition: dict[str, Any], params: dict[str, Any] | None =
         payload=DataPayload(data={"definition": definition, "params": params or {}}),
         reply_to=sentinel,
     )
-    await rt.register(agent)
     run_id = await rt.submit(agent.id, msg)
     return run_id, sentinel, msg.correlation_id
 
@@ -207,7 +192,7 @@ async def test_steps_run_in_order_and_pass_results_by_template():
         params={"who": "ana"},
     )
     async with ephemeral_runtime() as rt:
-        await rt.register(EchoBack())
+        register(rt, echo)
         _, sentinel, cid = await _start(rt, definition, {"who": "bob"})
         out = await _reply(rt, sentinel, cid)
     assert out["status"] == "succeeded"
@@ -238,6 +223,7 @@ async def test_a_branch_runs_one_side_and_skips_the_other_and_what_needs_it():
         params={"n": 1},
     )
     async with ephemeral_runtime() as rt:
+        register(rt, echo)
         _, sentinel, cid = await _start(rt, definition, {"n": 9})
         out = await _reply(rt, sentinel, cid)
     steps = {k: v["status"] for k, v in out["steps"].items()}
@@ -265,7 +251,7 @@ async def test_a_failed_step_fails_the_workflow_but_a_handler_still_runs():
         },
     )
     async with ephemeral_runtime() as rt:
-        await rt.register(Flaky(fails=99))
+        register(rt, flaky(99)[0])
         _, sentinel, cid = await _start(rt, definition)
         out = await _reply(rt, sentinel, cid)
     assert out["status"] == "failed"
@@ -286,13 +272,13 @@ async def test_a_step_is_retried_with_its_own_backoff():
             "retry": {"max": 2, "backoff_s": 0},
         }
     )
-    agent = Flaky(fails=2)
+    executor, calls = flaky(2)
     async with ephemeral_runtime() as rt:
-        await rt.register(agent)
+        register(rt, executor)
         _, sentinel, cid = await _start(rt, definition)
         out = await _reply(rt, sentinel, cid)
     assert out["status"] == "succeeded" and out["steps"]["try"]["result"]["text"] == "finally"
-    assert len(agent.seen) == 3
+    assert len(calls) == 3
 
 
 async def test_an_approval_waits_and_a_rejection_stops_what_needs_it():
@@ -301,6 +287,7 @@ async def test_an_approval_waits_and_a_rejection_stops_what_needs_it():
         {"id": "go", "kind": "set", "needs": ["ask"], "value": "went"},
     )
     async with ephemeral_runtime() as rt:
+        register(rt, echo)
         run_id, sentinel, cid = await _start(rt, definition)
         await _entries(rt, run_id, "workflow.approval.requested")
         # While it waits for a person nothing is running and nothing has answered.

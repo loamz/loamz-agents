@@ -9,7 +9,14 @@ from loamz.runtime.kernel.agents.orchestrator import OrchestratorAgent, SubAgent
 from loamz.runtime.kernel.agents.proxy import UserProxyAgent
 from loamz.runtime.kernel.agents.react import ReActAgent
 from loamz.runtime.kernel.agents.spawn import SpawnTracker
-from loamz.runtime.kernel.agents.workflow import WorkflowAgent
+from loamz.runtime.kernel.agents.workflow import (
+    STEP_TYPE,
+    StepExecutor,
+    WorkflowAgent,
+    WorkflowStepAgent,
+    step_factory,
+    workflow_factory,
+)
 from loamz.runtime.kernel.agents.workflow_def import Workflow
 
 __all__ = [
@@ -24,7 +31,12 @@ __all__ = [
     "SequentialFlow",
     "SpawnTracker",
     "SubAgentConfig",
+    "STEP_TYPE",
+    "StepExecutor",
     "UserProxyAgent",
     "Workflow",
     "WorkflowAgent",
+    "WorkflowStepAgent",
+    "step_factory",
+    "workflow_factory",
 ]

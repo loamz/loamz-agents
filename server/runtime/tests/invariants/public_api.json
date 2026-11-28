@@ -355,12 +355,17 @@
     "PASS",
     "ParallelFlow",
     "ReActAgent",
+    "STEP_TYPE",
     "SequentialFlow",
     "SpawnTracker",
+    "StepExecutor",
     "SubAgentConfig",
     "UserProxyAgent",
     "Workflow",
-    "WorkflowAgent"
+    "WorkflowAgent",
+    "WorkflowStepAgent",
+    "step_factory",
+    "workflow_factory"
   ],
   "loamz.runtime.kernel.events": [
     "AUDITED",

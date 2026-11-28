@@ -24,39 +24,23 @@ import subprocess
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from loamz.runtime.kernel.agents import WorkflowAgent
-from loamz.runtime.kernel.runtime import ChatPayload, DataPayload, Message, RunContext
+from loamz.runtime.kernel.agents import STEP_TYPE, WorkflowAgent, step_factory, workflow_factory
+from loamz.runtime.kernel.runtime import DataPayload, Message, RunContext
 from loamz.runtime.kernel.runtime.runtime import Runtime
-from loamz.runtime.kernel.types.content import content_blocks_to_str
 from loamz.runtime.kernel.types.identity import Actor
-from loamz.runtime.kernel.types.run_status import RunId, new_run_id
+from loamz.runtime.kernel.types.run_status import RunId, RunStatus, new_run_id
 from loamz.runtime.stores.store import AgentStore
 from loamz.runtime.testing.runtime import runtime_store
 
 
-@dataclass
-class Echo:
-    name: str = "echo"
-    delay: float = 0.0
-
-    @property
-    def id(self) -> Actor:
-        return Actor(type="agent", key=self.name)
-
-    async def run(self, ctx: RunContext, inbox: list[Message]) -> None:
-        for msg in inbox:
-            if self.delay:
-                await asyncio.sleep(self.delay)
-            text = (
-                content_blocks_to_str(msg.payload.message.content)
-                if isinstance(msg.payload, ChatPayload)
-                else ""
-            )
-            await ctx.reply(msg, {"text": f"got: {text}"})
+async def executor(ctx: RunContext, agent: str, prompt: str) -> dict[str, Any]:
+    """The host's executor for agent steps: the agent named "slow" takes 1.5 s, any other answers at once."""
+    if agent == "slow":
+        await asyncio.sleep(1.5)
+    return {"text": f"got: {prompt}"}
 
 
 def definition_wait() -> dict[str, Any]:
@@ -98,7 +82,9 @@ def definition_killed() -> dict[str, Any]:
 
 
 async def submit(rt: Runtime, definition: dict[str, Any]) -> tuple[RunId, RunId, str]:
-    agent = WorkflowAgent()
+    agent = WorkflowAgent(
+        name=new_run_id()
+    )  # one actor address per workflow run: an address is a mailbox
     sentinel = new_run_id()
     msg = Message(
         target=agent.id,
@@ -133,6 +119,50 @@ async def await_entry(store: Any, run_id: RunId, kind: str, timeout: float) -> b
     return False
 
 
+class Watcher:
+    """One loop that asks the store, in one query, which of the workflow runs are over: hundreds of pollers would measure the database, not the engine."""
+
+    def __init__(self, store: Any, every: float = 0.1) -> None:
+        self._store, self._every = store, every
+        self._waiting: dict[str, asyncio.Future[None]] = {}
+        self._task: asyncio.Task[None] | None = None
+
+    async def __aenter__(self) -> Watcher:
+        self._task = asyncio.create_task(self._loop())
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        assert self._task
+        self._task.cancel()
+
+    def expect(self, run_id: RunId) -> asyncio.Future[None]:
+        future: asyncio.Future[None] = asyncio.get_event_loop().create_future()
+        self._waiting[str(run_id)] = future
+        return future
+
+    async def _loop(self) -> None:
+        while True:
+            if self._waiting:
+                for run in await self._store.find_runs(active_only=False):
+                    if run.agent.type != "workflow":
+                        continue
+                    future = self._waiting.get(str(run.run_id))
+                    if (
+                        future
+                        and not future.done()
+                        and run.status
+                        in (RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED)
+                    ):
+                        future.set_result(None)
+            await asyncio.sleep(self._every)
+
+    async def suspended(self) -> int:
+        runs = await self._store.find_runs(active_only=True)
+        return sum(
+            1 for r in runs if r.agent.type == "workflow" and r.status == RunStatus.SUSPENDED
+        )
+
+
 def rss_mb() -> float:
     for line in Path("/proc/self/status").read_text().splitlines():
         if line.startswith("VmRSS:"):
@@ -142,9 +172,9 @@ def rss_mb() -> float:
 
 async def runtime_at(folder: str, **options: Any) -> Runtime:
     rt = Runtime(AgentStore.at(Path(folder) / "agents.db"), owns_store=True, **options)
+    rt.register_factory(STEP_TYPE, step_factory(executor))
+    rt.register_factory("workflow", workflow_factory)
     await rt.start()
-    await rt.register(WorkflowAgent())
-    await rt.register(Echo())
     return rt
 
 
@@ -152,29 +182,30 @@ async def measure_waiting(n: int) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="loamz-gate-") as folder:
         rt = await runtime_at(folder, max_concurrency=10)
         try:
-            before = rss_mb()
-            started = [await submit(rt, definition_wait()) for _ in range(n)]
-            ready = await asyncio.gather(
-                *(
-                    await_entry(rt.store, r, "workflow.approval.requested", 120)
-                    for r, _, _ in started
-                )
-            )
-            await asyncio.sleep(0.5)
-            held = len(rt._worker._tasks)  # noqa: SLF001 - the point is to count them
-            memory = rss_mb() - before
-            for r, _, _ in started:
-                await rt.store.signal(r, "approval:ask", {"approved": True, "by": "user:ana"})
-            replies = await asyncio.gather(
-                *(await_reply(rt.store, s, c, 120) for _, s, c in started)
-            )
+            async with Watcher(rt.store) as watch:
+                before = rss_mb()
+                started = [await submit(rt, definition_wait()) for _ in range(n)]
+                futures = [watch.expect(r) for r, _, _ in started]
+                end = time.monotonic() + 120
+                while time.monotonic() < end and await watch.suspended() < n:
+                    await asyncio.sleep(0.25)
+                waiting = await watch.suspended()
+                held = len(rt._worker._tasks)  # noqa: SLF001 - the point is to count them
+                memory = rss_mb() - before
+                t0 = time.monotonic()
+                for r, _, _ in started:
+                    await rt.store.signal(r, "approval:ask", {"approved": True, "by": "user:ana"})
+                await asyncio.wait(futures, timeout=120)
+                resumed_in = time.monotonic() - t0
+            replies = [await await_reply(rt.store, s, c, 5) for _, s, c in started]
             done = sum(1 for x in replies if x and x["status"] == "succeeded")
             return {
-                "waiting": sum(ready),
+                "waiting": waiting,
                 "slots_held": held,
                 "memory_mb": round(memory, 1),
                 "finished": done,
                 "n": n,
+                "all_resumed_in_s": round(resumed_in, 1),
             }
         finally:
             await rt.stop()
@@ -186,20 +217,20 @@ async def measure_speed(flows: int, concurrency: int) -> dict[str, Any]:
         try:
             latencies: list[float] = []
             gate = asyncio.Semaphore(concurrency)
+            async with Watcher(rt.store, every=0.05) as watch:
 
-            async def one() -> None:
-                async with gate:
-                    t0 = time.monotonic()
-                    _, sentinel, cid = await submit(rt, definition_fast())
-                    out = await await_reply(rt.store, sentinel, cid, 60)
-                    if out and out["status"] == "succeeded":
+                async def one() -> None:
+                    async with gate:
+                        t0 = time.monotonic()
+                        run_id, sentinel, cid = await submit(rt, definition_fast())
+                        await asyncio.wait_for(watch.expect(run_id), 120)
                         latencies.append(time.monotonic() - t0)
 
-            t0 = time.monotonic()
-            await asyncio.gather(*(one() for _ in range(flows)))
-            total = time.monotonic() - t0
+                t0 = time.monotonic()
+                await asyncio.gather(*(one() for _ in range(flows)))
+                total = time.monotonic() - t0
             latencies.sort()
-            p95 = latencies[int(len(latencies) * 0.95) - 1] if latencies else float("inf")
+            p95 = latencies[max(int(len(latencies) * 0.95) - 1, 0)] if latencies else float("inf")
             return {
                 "flows": flows,
                 "ok": len(latencies),
@@ -214,7 +245,6 @@ async def measure_speed(flows: int, concurrency: int) -> dict[str, Any]:
 def worker_main(folder: str, submit_first: bool) -> None:
     async def go() -> None:
         rt = await runtime_at(folder, max_concurrency=10, lease_s=2.0)
-        await rt.register(Echo(name="slow", delay=1.5))
         if submit_first:
             run_id, sentinel, cid = await submit(rt, definition_killed())
             print(

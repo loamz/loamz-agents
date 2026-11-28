@@ -10,12 +10,12 @@ An approval step waits for the signal ``approval:<step id>`` with ``{"approved":
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import cached_property
 from typing import Any
 
-from loamz.runtime.kernel.agents.flows import _make_step_message, _text_from_outcome
 from loamz.runtime.kernel.agents.routed import RoutedAgent, handle
 from loamz.runtime.kernel.agents.workflow_def import Step, Workflow
 from loamz.runtime.kernel.agents.workflow_expr import render, truthy
@@ -24,12 +24,48 @@ from loamz.runtime.kernel.runtime.message import DataPayload, Message
 from loamz.runtime.kernel.runtime.scheduler import RunRetryPolicy
 from loamz.runtime.kernel.types.identity import Actor
 
+STEP_TYPE = "wfstep"
+"""The actor type of one execution of an agent step. A fresh actor per execution (`spawn_child` derives a unique address), so steps of
+different workflows never queue behind each other in one mailbox; the host registers how to build it (`step_factory`)."""
+StepExecutor = Callable[[RunContext, str, str], Awaitable[dict[str, Any]]]
+"""What the host does for an agent step: `(ctx, agent id, prompt) -> {"text": ...}` (any JSON object). It acts with the run's own authority (`ctx.auth`)."""
+
 SUCCEEDED, FAILED, SKIPPED, REJECTED = "succeeded", "failed", "skipped", "rejected"
 _BAD = frozenset({FAILED, REJECTED})
 
 
 def _result(status: str, result: Any = None, error: str = "") -> dict[str, Any]:
     return {"status": status, "result": result, "error": error}
+
+
+@dataclass
+class WorkflowStepAgent(RoutedAgent):
+    """One execution of an agent step: asks the host's executor and replies with what it answers."""
+
+    executor: StepExecutor
+    key: str = ""
+    name: str = "workflow-step"
+
+    @cached_property
+    def id(self) -> Actor:
+        return Actor(type=STEP_TYPE, key=self.key)
+
+    @handle(DataPayload)
+    async def _on_step(self, ctx: RunContext, msg: Message) -> None:
+        data = msg.payload.data if isinstance(msg.payload, DataPayload) else {}
+        await ctx.reply(
+            msg, await self.executor(ctx, str(data.get("agent", "")), str(data.get("prompt", "")))
+        )
+
+
+def step_factory(executor: StepExecutor) -> Callable[[Actor], WorkflowStepAgent]:
+    """For `runtime.register_factory(STEP_TYPE, step_factory(executor))`: any worker can then run, or resume, a step."""
+    return lambda actor: WorkflowStepAgent(executor=executor, key=actor.key)
+
+
+def workflow_factory(actor: Actor) -> WorkflowAgent:
+    """For `runtime.register_factory("workflow", workflow_factory)`: any worker can run or resume any workflow run."""
+    return WorkflowAgent(name=actor.key)
 
 
 @dataclass
@@ -121,21 +157,30 @@ class WorkflowAgent(RoutedAgent):
         self, ctx: RunContext, step: Step, scope: dict[str, Any]
     ) -> dict[str, Any]:
         text = render(step.prompt, scope)
-        target = Actor(type="agent", key=step.agent)
         error = ""
         for attempt in range(step.retry.max + 1):
             if attempt:
                 await ctx.sleep_until(
                     await ctx.now() + timedelta(seconds=step.retry.backoff_s * (2 ** (attempt - 1)))
                 )
-            message = _make_step_message(target, text, sender=self.id)
+            message = Message(
+                target=Actor(type=STEP_TYPE, key=""),
+                sender=self.id,
+                payload=DataPayload(
+                    data={"agent": step.agent, "prompt": text, "run_as": step.run_as}
+                ),
+            )
             # The step's own retry setting is the only retry: the child is not re-run by the engine on top of it.
-            child = await ctx.spawn(
-                target, boot=message, retry_policy=RunRetryPolicy(max_retries=0)
+            child = await ctx.spawn_child(
+                STEP_TYPE, boot=message, retry_policy=RunRetryPolicy(max_retries=0)
             )
             outcome = await ctx.ask(child, message, timeout=step.timeout_s)
-            if outcome.kind == "replied":
-                return _result(SUCCEEDED, {"text": _text_from_outcome(outcome)})
+            if (
+                outcome.kind == "replied"
+                and outcome.result is not None
+                and isinstance(outcome.result.output, DataPayload)
+            ):
+                return _result(SUCCEEDED, dict(outcome.result.output.data))
             error = outcome.kind
         return _result(FAILED, error=error)
 
@@ -146,4 +191,11 @@ def _value_of(expr: Any, scope: dict[str, Any]) -> Any:
     return evaluate(expr, scope)
 
 
-__all__ = ["WorkflowAgent"]
+__all__ = [
+    "STEP_TYPE",
+    "StepExecutor",
+    "WorkflowAgent",
+    "WorkflowStepAgent",
+    "step_factory",
+    "workflow_factory",
+]

@@ -939,7 +939,12 @@ class RunContext:
         )
 
     async def spawn_child(
-        self, actor_type: str, *, boot: Message, supervision: Supervision | None = None
+        self,
+        actor_type: str,
+        *,
+        boot: Message,
+        supervision: Supervision | None = None,
+        retry_policy: RunRetryPolicy | None = None,
     ) -> RunHandle:
         """Spawn a new actor of ``actor_type`` at an address derived from the tree, this
         run and this call's position, so two parents spawning the same type cannot land
@@ -952,6 +957,7 @@ class RunContext:
             Actor(type=actor_type, key=f"{root_key}/{self.run_id}.{path}"),
             boot=boot,
             supervision=supervision,
+            retry_policy=retry_policy,
         )
 
     @property
