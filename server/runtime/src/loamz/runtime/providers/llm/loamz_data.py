@@ -37,7 +37,11 @@ class DataChatModel:
         self._url, self._broker, self._audience = url.rstrip("/"), broker, audience
 
     async def _client(self, ctx: RunMeta | None) -> _GatewayClient:
-        if ctx is None or ctx.scope.user is None or not isinstance(ctx.auth, (AsUser, AsPrincipalToken)):
+        if (
+            ctx is None
+            or ctx.scope.user is None
+            or not isinstance(ctx.auth, (AsUser, AsPrincipalToken))
+        ):
             raise RuntimeError("Data models need a signed-in person and a Data workspace.")
         workspace = ctx.scope.user.attribute("loamz.data/workspace")
         if not workspace or not _WORKSPACE.fullmatch(workspace):

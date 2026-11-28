@@ -44,7 +44,9 @@ def _prompt(a: Automation, cause: str, context: str) -> str:
     return text
 
 
-async def fire(container: Container, a: Automation, *, key: str, cause: str, context: str) -> FiringOut | None:
+async def fire(
+    container: Container, a: Automation, *, key: str, cause: str, context: str
+) -> FiringOut | None:
     """Start one run of `a` for `key`. None when it was not started: the same key was seen, it is paused, or over a limit (recorded as skipped)."""
     service = container.get(automations)
     store = service.store
@@ -68,9 +70,16 @@ async def fire(container: Container, a: Automation, *, key: str, cause: str, con
         await skip("The owner paused all their agents.")
         return None
     if await store.started_since(a.tenant_id, a.id, now - 3600) > BURST_PER_HOUR:
-        await skip(f"More than {BURST_PER_HOUR} runs in an hour: paused (is something waking it in a loop?).", pause=True)
+        await skip(
+            f"More than {BURST_PER_HOUR} runs in an hour: paused (is something waking it in a loop?).",
+            pause=True,
+        )
         return None
-    midnight = datetime.fromtimestamp(now, UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    midnight = (
+        datetime.fromtimestamp(now, UTC)
+        .replace(hour=0, minute=0, second=0, microsecond=0)
+        .timestamp()
+    )
     if await store.started_since(a.tenant_id, a.id, midnight) > a.max_runs_per_day:
         await skip(f"Over today's {a.max_runs_per_day} runs.")
         return None
@@ -78,10 +87,21 @@ async def fire(container: Container, a: Automation, *, key: str, cause: str, con
     held = container.__dict__.setdefault("_automation_tasks", set())
     held.add(task)
     task.add_done_callback(held.discard)
-    return FiringOut(id=firing_id, automation_id=a.id, cause=cause, status="running", started_at=now, finished_at=None, summary="", error=None)
+    return FiringOut(
+        id=firing_id,
+        automation_id=a.id,
+        cause=cause,
+        status="running",
+        started_at=now,
+        finished_at=None,
+        summary="",
+        error=None,
+    )
 
 
-async def _guarded(container: Container, a: Automation, firing_id: str, cause: str, context: str) -> None:
+async def _guarded(
+    container: Container, a: Automation, firing_id: str, cause: str, context: str
+) -> None:
     store = container.get(automations).store
     try:
         answer = await _execute(container, a, cause, context)
@@ -112,10 +132,14 @@ async def _execute(container: Container, a: Automation, cause: str, context: str
     container.require_model()
     thread_id = a.thread_id
     if thread_id is None:
-        made = await container.get(threads).create_for(a.tenant_id, a.user_id, name=a.name, tags=(SCHEDULED_TAG,))
+        made = await container.get(threads).create_for(
+            a.tenant_id, a.user_id, name=a.name, tags=(SCHEDULED_TAG,)
+        )
         thread_id = made.id
         await service.store.change(a.tenant_id, a.id, thread_id=thread_id)
-    request = ChatRequest(thread_id=thread_id, prompt=_prompt(a, cause, context), agent_id=a.agent_id)
+    request = ChatRequest(
+        thread_id=thread_id, prompt=_prompt(a, cause, context), agent_id=a.agent_id
+    )
     chat_service = container.get(chat)
     await chat_service.admit(caller, request)
 
@@ -133,7 +157,9 @@ async def _execute(container: Container, a: Automation, cause: str, context: str
     except TimeoutError:
         with contextlib.suppress(LoamzError):
             await chat_service.cancel(caller, thread_id)
-        raise RuntimeError("It waited too long (an approval nobody gave, or a model that did not answer).") from None
+        raise RuntimeError(
+            "It waited too long (an approval nobody gave, or a model that did not answer)."
+        ) from None
     nodes = await container.agent_store.threads.session_nodes(thread_id)
     from loamz.runtime.kernel.types.content import Role
 
@@ -159,7 +185,9 @@ async def tick(container: Container, *, now: float | None = None) -> list[asynci
                     interval_seconds=int(w.get("interval_seconds", 0)), tz=str(w.get("timezone", "UTC")), after=now,  # type: ignore[call-overload]
                 )  # fmt: skip
                 due = a.next_run_at
-                await store.change(a.tenant_id, a.id, next_run_at=upcoming)  # moves on first: a crash never fires twice
+                await store.change(
+                    a.tenant_id, a.id, next_run_at=upcoming
+                )  # moves on first: a crash never fires twice
                 await fire(container, a, key=f"due:{int(due)}", cause="its schedule", context="")
             elif kind == "data_event":
                 await _poll(container, a)
@@ -182,8 +210,21 @@ async def _poll(container: Container, a: Automation) -> None:
     for event in events:
         if event.kind not in wanted or (subject and event.subject_name != subject):
             continue
-        context = json.dumps({"event": event.kind, "subject": event.subject_name, "type": event.subject_type, "detail": event.detail})
-        await fire(container, a, key=f"event:{event.id}", cause=f"{event.kind} on {event.subject_name or 'a workspace object'}", context=context)
+        context = json.dumps(
+            {
+                "event": event.kind,
+                "subject": event.subject_name,
+                "type": event.subject_type,
+                "detail": event.detail,
+            }
+        )
+        await fire(
+            container,
+            a,
+            key=f"event:{event.id}",
+            cause=f"{event.kind} on {event.subject_name or 'a workspace object'}",
+            context=context,
+        )
     if newest != a.cursor:
         await service.store.change(a.tenant_id, a.id, cursor=newest)
 

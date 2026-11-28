@@ -48,29 +48,71 @@ async def test_a_webhook_runs_once_and_never_shows_its_secret_or_principal(app):
     application, container = app
     async with application.router.lifespan_context(application):
         container.get(automations).events = FakeEvents()
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url="http://test") as client:
-            agent = (await client.post("/api/v1/agents", json={"name": "Watcher", "data_workspace": WORKSPACE})).json()
-            body = {"name": "On push", "agent_id": agent["id"], "prompt": "Look at what changed", "when": {"kind": "webhook"}, "principal_token": TOKEN}
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            agent = (
+                await client.post(
+                    "/api/v1/agents", json={"name": "Watcher", "data_workspace": WORKSPACE}
+                )
+            ).json()
+            body = {
+                "name": "On push",
+                "agent_id": agent["id"],
+                "prompt": "Look at what changed",
+                "when": {"kind": "webhook"},
+                "principal_token": TOKEN,
+            }
 
             # A principal that Data did not issue is refused; the one that is, is kept and never shown again.
-            assert (await client.post("/api/v1/automations", json={**body, "principal_token": "not-a-principal-token"})).status_code == 400
+            assert (
+                await client.post(
+                    "/api/v1/automations", json={**body, "principal_token": "not-a-principal-token"}
+                )
+            ).status_code == 400
             made = await client.post("/api/v1/automations", json=body)
-            assert made.status_code == 201
+            assert made.status_code == 201, made.text
             created = made.json()
             secret, path = created["webhook_secret"], created["webhook_path"]
-            assert secret and path == f"/api/v1/automations/{created['id']}/incoming" and TOKEN not in made.text
+            assert (
+                secret
+                and path == f"/api/v1/automations/{created['id']}/incoming"
+                and TOKEN not in made.text
+            )
             listed = await client.get("/api/v1/automations")
             assert [a["id"] for a in listed.json()["items"]] == [created["id"]]
-            assert TOKEN not in listed.text and secret not in listed.text and listed.json()["items"][0]["webhook_secret"] is None
+            assert (
+                TOKEN not in listed.text
+                and secret not in listed.text
+                and listed.json()["items"][0]["webhook_secret"] is None
+            )
 
             # No sign-in on the webhook, only the secret: a wrong one and a missing automation are the same answer.
-            assert (await client.post(path, json={}, headers={"X-Webhook-Secret": "wrong"})).status_code == 404
-            assert (await client.post("/api/v1/automations/nothing/incoming", json={}, headers={"X-Webhook-Secret": secret})).status_code == 404
-            first = await client.post(path, json={"ref": "main"}, headers={"X-Webhook-Secret": secret, "Idempotency-Key": "delivery-1"})
+            assert (
+                await client.post(path, json={}, headers={"X-Webhook-Secret": "wrong"})
+            ).status_code == 404
+            assert (
+                await client.post(
+                    "/api/v1/automations/nothing/incoming",
+                    json={},
+                    headers={"X-Webhook-Secret": secret},
+                )
+            ).status_code == 404
+            first = await client.post(
+                path,
+                json={"ref": "main"},
+                headers={"X-Webhook-Secret": secret, "Idempotency-Key": "delivery-1"},
+            )
             assert first.status_code == 202 and first.json()["status"] == "started"
-            again = await client.post(path, json={"ref": "main"}, headers={"X-Webhook-Secret": secret, "Idempotency-Key": "delivery-1"})
+            again = await client.post(
+                path,
+                json={"ref": "main"},
+                headers={"X-Webhook-Secret": secret, "Idempotency-Key": "delivery-1"},
+            )
             assert again.json()["status"] == "ignored"
-            await asyncio.gather(*container.__dict__.get("_automation_tasks", ()), return_exceptions=True)
+            await asyncio.gather(
+                *container.__dict__.get("_automation_tasks", ()), return_exceptions=True
+            )
             runs = (await client.get(f"/api/v1/automations/{created['id']}/runs")).json()["items"]
             assert len(runs) == 1 and runs[0]["cause"] == "a webhook call"
 
@@ -83,8 +125,14 @@ async def test_a_data_event_wakes_it_once_as_the_principal_and_only_the_principa
     async with application.router.lifespan_context(application):
         feed = FakeEvents()
         container.get(automations).events = feed
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url="http://test") as client:
-            agent = (await client.post("/api/v1/agents", json={"name": "Watcher", "data_workspace": WORKSPACE})).json()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=application), base_url="http://test"
+        ) as client:
+            agent = (
+                await client.post(
+                    "/api/v1/agents", json={"name": "Watcher", "data_workspace": WORKSPACE}
+                )
+            ).json()
             made = await client.post(
                 "/api/v1/automations",
                 json={
@@ -92,10 +140,12 @@ async def test_a_data_event_wakes_it_once_as_the_principal_and_only_the_principa
                     "when": {"kind": "data_event", "events": ["run.failed"], "subject": ""}, "principal_token": TOKEN,
                 },
             )  # fmt: skip
-            assert made.status_code == 201
+            assert made.status_code == 201, made.text
             automation_id = made.json()["id"]
 
-            feed.batches.append(([DataEvent("e1", "run.failed", "run", "nightly", "job run")], "2:e1"))
+            feed.batches.append(
+                ([DataEvent("e1", "run.failed", "run", "nightly", "job run")], "2:e1")
+            )
             started = await tick(container)
             await asyncio.gather(*started, return_exceptions=True)
             # The same feed asked again has nothing new: the cursor moved on, so the event is not run twice.

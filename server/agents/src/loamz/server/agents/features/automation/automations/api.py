@@ -13,7 +13,10 @@ from loamz.server.agents.features.automation.automations.model import (
     FiringList,
     FiringOut,
 )
-from loamz.server.agents.features.automation.automations.service import AutomationsService, automations
+from loamz.server.agents.features.automation.automations.service import (
+    AutomationsService,
+    automations,
+)
 
 Service = Annotated[AutomationsService, Depends(use(automations))]
 
@@ -27,7 +30,9 @@ async def list_automations(caller: CallerDep, service: Service) -> AutomationLis
 
 
 @router.post("", response_model=AutomationOut, status_code=status.HTTP_201_CREATED)
-async def create_automation(body: AutomationIn, caller: CallerDep, service: Service) -> AutomationOut:
+async def create_automation(
+    body: AutomationIn, caller: CallerDep, service: Service
+) -> AutomationOut:
     """Make one. A webhook's secret is in this answer and nowhere else; the principal token is never shown."""
     return await service.create(caller, body)
 
@@ -38,7 +43,9 @@ async def get_automation(automation_id: str, caller: CallerDep, service: Service
 
 
 @router.patch("/{automation_id}", response_model=AutomationOut)
-async def change_automation(automation_id: str, body: AutomationPatch, caller: CallerDep, service: Service) -> AutomationOut:
+async def change_automation(
+    automation_id: str, body: AutomationPatch, caller: CallerDep, service: Service
+) -> AutomationOut:
     return await service.patch(caller, automation_id, body)
 
 
@@ -59,7 +66,9 @@ async def automation_runs(automation_id: str, caller: CallerDep, service: Servic
     return await service.firings(caller, automation_id)
 
 
-@router.post("/{automation_id}/incoming", status_code=status.HTTP_202_ACCEPTED, include_in_schema=True)
+@router.post(
+    "/{automation_id}/incoming", status_code=status.HTTP_202_ACCEPTED, include_in_schema=True
+)
 async def incoming(
     automation_id: str,
     request: Request,

@@ -139,14 +139,19 @@ class AutomationsStore:
     async def get(self, tenant: str, user: str, automation_id: str) -> Automation | None:
         async with await self._tx() as tx:
             row = await tx.fetchone(
-                f"SELECT {_COLS} FROM automations WHERE tenant_id = ? AND user_id = ? AND id = ?", tenant, user, automation_id
+                f"SELECT {_COLS} FROM automations WHERE tenant_id = ? AND user_id = ? AND id = ?",
+                tenant,
+                user,
+                automation_id,
             )
         return _automation(row) if row else None
 
     async def by_id(self, tenant: str, automation_id: str) -> Automation | None:
         async with await self._tx() as tx:
             row = await tx.fetchone(
-                f"SELECT {_COLS} FROM automations WHERE tenant_id = ? AND id = ?", tenant, automation_id
+                f"SELECT {_COLS} FROM automations WHERE tenant_id = ? AND id = ?",
+                tenant,
+                automation_id,
             )
         return _automation(row) if row else None
 
@@ -158,7 +163,9 @@ class AutomationsStore:
     async def list(self, tenant: str, user: str) -> list[Automation]:
         async with await self._tx() as tx:
             rows = await tx.fetchall(
-                f"SELECT {_COLS} FROM automations WHERE tenant_id = ? AND user_id = ? ORDER BY created_at", tenant, user
+                f"SELECT {_COLS} FROM automations WHERE tenant_id = ? AND user_id = ? ORDER BY created_at",
+                tenant,
+                user,
             )
         return [_automation(r) for r in rows]
 
@@ -180,20 +187,36 @@ class AutomationsStore:
     async def delete(self, tenant: str, user: str, automation_id: str) -> bool:
         async with await self._tx() as tx:
             gone = await tx.execute(
-                "DELETE FROM automations WHERE tenant_id = ? AND user_id = ? AND id = ?", tenant, user, automation_id
+                "DELETE FROM automations WHERE tenant_id = ? AND user_id = ? AND id = ?",
+                tenant,
+                user,
+                automation_id,
             )
             if gone:
                 await tx.execute(
-                    "DELETE FROM automation_firings WHERE tenant_id = ? AND automation_id = ?", tenant, automation_id
+                    "DELETE FROM automation_firings WHERE tenant_id = ? AND automation_id = ?",
+                    tenant,
+                    automation_id,
                 )
         return bool(gone)
 
     async def erase(self, tenant: str, user: str | None) -> int:
         async with await self._tx() as tx:
-            where, args = ("tenant_id = ?", [tenant]) if user is None else ("tenant_id = ? AND user_id = ?", [tenant, user])
-            ids = [r["id"] for r in await tx.fetchall(f"SELECT id FROM automations WHERE {where}", *args)]
+            where, args = (
+                ("tenant_id = ?", [tenant])
+                if user is None
+                else ("tenant_id = ? AND user_id = ?", [tenant, user])
+            )
+            ids = [
+                r["id"]
+                for r in await tx.fetchall(f"SELECT id FROM automations WHERE {where}", *args)
+            ]
             for automation_id in ids:
-                await tx.execute("DELETE FROM automation_firings WHERE tenant_id = ? AND automation_id = ?", tenant, automation_id)
+                await tx.execute(
+                    "DELETE FROM automation_firings WHERE tenant_id = ? AND automation_id = ?",
+                    tenant,
+                    automation_id,
+                )
             await tx.execute(f"DELETE FROM automations WHERE {where}", *args)
         return len(ids)
 
@@ -202,7 +225,10 @@ class AutomationsStore:
         """Record that this firing started. False when the same key was already recorded: the same event or webhook call is never run twice."""
         async with await self._tx() as tx:
             seen = await tx.fetchone(
-                "SELECT id FROM automation_firings WHERE tenant_id = ? AND automation_id = ? AND key = ?", a.tenant_id, a.id, key
+                "SELECT id FROM automation_firings WHERE tenant_id = ? AND automation_id = ? AND key = ?",
+                a.tenant_id,
+                a.id,
+                key,
             )
             if seen:
                 return False
@@ -212,7 +238,9 @@ class AutomationsStore:
             )  # fmt: skip
         return True
 
-    async def finish_firing(self, tenant: str, firing_id: str, status: str, summary: str = "", error: str | None = None) -> None:
+    async def finish_firing(
+        self, tenant: str, firing_id: str, status: str, summary: str = "", error: str | None = None
+    ) -> None:
         async with await self._tx() as tx:
             await tx.execute(
                 "UPDATE automation_firings SET status = ?, finished_at = ?, summary = ?, error = ? WHERE tenant_id = ? AND id = ?",

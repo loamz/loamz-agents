@@ -73,17 +73,23 @@ class AutomationsService:
         return await self._c.get(agents).get_owned(caller, agent_id)
 
     async def list(self, caller: Caller) -> AutomationList:
-        return AutomationList(items=[self.view(a) for a in await self.store.list(caller.tenant_id, caller.user_id)])
+        return AutomationList(
+            items=[self.view(a) for a in await self.store.list(caller.tenant_id, caller.user_id)]
+        )
 
     async def get(self, caller: Caller, automation_id: str) -> AutomationOut:
         return self.view(await self._owned(caller, automation_id))
 
     async def create(self, caller: Caller, body: AutomationIn) -> AutomationOut:
         if not body.principal_token.startswith(PRINCIPAL_PREFIX):
-            raise InvalidRequestError("The principal is a Loamz Data service principal token (it starts with lsp_).")
+            raise InvalidRequestError(
+                "The principal is a Loamz Data service principal token (it starts with lsp_)."
+            )
         agent = await self._agent(caller, body.agent_id)
         if not agent.data_workspace:
-            raise InvalidRequestError("Pick an agent that belongs to a Data workspace: an automation acts in that workspace.")
+            raise InvalidRequestError(
+                "Pick an agent that belongs to a Data workspace: an automation acts in that workspace."
+            )
         if len(await self.store.list(caller.tenant_id, caller.user_id)) >= MAX_AUTOMATIONS_PER_USER:
             raise InvalidRequestError(f"At most {MAX_AUTOMATIONS_PER_USER} automations each.")
         now = time.time()
@@ -95,7 +101,13 @@ class AutomationsService:
         match when["kind"]:
             case "schedule":
                 kind = "recurring" if when["cron"].strip() else "interval"
-                next_at = next_run(kind, cron=when["cron"].strip(), interval_seconds=when["interval_seconds"], tz=when["timezone"], after=now)
+                next_at = next_run(
+                    kind,
+                    cron=when["cron"].strip(),
+                    interval_seconds=when["interval_seconds"],
+                    tz=when["timezone"],
+                    after=now,
+                )
             case "webhook":
                 secret = secrets.token_hex(24)
                 webhook_sha = _digest(secret)
@@ -112,7 +124,9 @@ class AutomationsService:
         await self.store.insert(a)
         return self.view(a, secret=secret)
 
-    async def patch(self, caller: Caller, automation_id: str, body: AutomationPatch) -> AutomationOut:
+    async def patch(
+        self, caller: Caller, automation_id: str, body: AutomationPatch
+    ) -> AutomationOut:
         a = await self._owned(caller, automation_id)
         changes: dict[str, object] = {}
         if body.name is not None:
@@ -123,7 +137,9 @@ class AutomationsService:
             changes["max_runs_per_day"] = body.max_runs_per_day
         if body.principal_token is not None:
             if not body.principal_token.startswith(PRINCIPAL_PREFIX):
-                raise InvalidRequestError("The principal is a Loamz Data service principal token (it starts with lsp_).")
+                raise InvalidRequestError(
+                    "The principal is a Loamz Data service principal token (it starts with lsp_)."
+                )
             changes["sealed_token"] = self._seal(a.tenant_id, a.id, body.principal_token)
         if body.status is not None:
             changes["status"] = body.status
@@ -147,7 +163,10 @@ class AutomationsService:
     async def firings(self, caller: Caller, automation_id: str) -> FiringList:
         await self._owned(caller, automation_id)
         return FiringList(
-            items=[FiringOut(**vars(f)) for f in await self.store.firings(caller.tenant_id, automation_id)]
+            items=[
+                FiringOut(**vars(f))
+                for f in await self.store.firings(caller.tenant_id, automation_id)
+            ]
         )
 
     async def run_now(self, caller: Caller, automation_id: str) -> FiringOut:
@@ -157,15 +176,23 @@ class AutomationsService:
         key = f"manual:{new_id()}"
         done = await fire(self._c, a, key=key, cause=f"{caller.user_id} ran it by hand", context="")
         if done is None:
-            raise InvalidRequestError("It did not start (paused, over its limit, or its agent is gone).")
+            raise InvalidRequestError(
+                "It did not start (paused, over its limit, or its agent is gone)."
+            )
         return done
 
-    async def incoming(self, automation_id: str, secret: str, payload: object, idempotency_key: str) -> dict[str, str]:
+    async def incoming(
+        self, automation_id: str, secret: str, payload: object, idempotency_key: str
+    ) -> dict[str, str]:
         """A webhook call. A wrong or missing secret, or no such automation, is the same answer: nothing there."""
         from loamz.server.agents.features.automation.automations.runner import fire
 
         a = await self.store.by_id_only(automation_id)
-        if a is None or a.when.get("kind") != "webhook" or not hmac.compare_digest(_digest(secret), a.webhook_sha):
+        if (
+            a is None
+            or a.when.get("kind") != "webhook"
+            or not hmac.compare_digest(_digest(secret), a.webhook_sha)
+        ):
             raise NotFoundError("Not found")
         body = json.dumps(payload, default=str)[:4000]
         key = idempotency_key.strip()[:200] or hashlib.sha256(body.encode()).hexdigest()

@@ -33,17 +33,27 @@ class DataEvents:
 
     def _url(self, workspace: str) -> str:
         if not self._base or not _WORKSPACE.fullmatch(workspace):
-            raise InvalidRequestError("This agent is not tied to a Data workspace, so it has no Data events.")
+            raise InvalidRequestError(
+                "This agent is not tied to a Data workspace, so it has no Data events."
+            )
         return f"{self._base}/api/v1/workspaces/{workspace}/events"
 
     async def _get(self, workspace: str, token: str, params: dict[str, str]) -> dict[str, object]:
-        async with httpx.AsyncClient(transport=self._transport, timeout=10.0, follow_redirects=False) as client:
+        async with httpx.AsyncClient(
+            transport=self._transport, timeout=10.0, follow_redirects=False
+        ) as client:
             try:
-                reply = await client.get(self._url(workspace), params=params, headers={"Authorization": f"Bearer {token}"})
+                reply = await client.get(
+                    self._url(workspace),
+                    params=params,
+                    headers={"Authorization": f"Bearer {token}"},
+                )
             except httpx.HTTPError:
                 raise ServiceUnavailableError("Loamz Data did not answer") from None
         if reply.status_code == 404:
-            raise InvalidRequestError("Loamz Data does not know this workspace or this service principal")
+            raise InvalidRequestError(
+                "Loamz Data does not know this workspace or this service principal"
+            )
         if reply.status_code >= 400:
             raise ServiceUnavailableError("Loamz Data refused the request for events")
         body = reply.json()
@@ -53,8 +63,12 @@ class DataEvents:
         """Where the feed is now: events from here on are new. Also proves the token and the workspace."""
         return str((await self._get(workspace, token, {"latest": "true"})).get("next", ""))
 
-    async def after(self, workspace: str, token: str, cursor: str, kinds: list[str]) -> tuple[list[DataEvent], str]:
-        body = await self._get(workspace, token, {"after": cursor, "kinds": ",".join(kinds), "limit": str(MAX_BATCH)})
+    async def after(
+        self, workspace: str, token: str, cursor: str, kinds: list[str]
+    ) -> tuple[list[DataEvent], str]:
+        body = await self._get(
+            workspace, token, {"after": cursor, "kinds": ",".join(kinds), "limit": str(MAX_BATCH)}
+        )
         events: list[DataEvent] = []
         for item in body.get("items", []) if isinstance(body.get("items"), list) else []:
             if not isinstance(item, dict) or not isinstance(item.get("id"), str):
