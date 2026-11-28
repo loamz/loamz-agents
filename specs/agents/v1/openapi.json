@@ -79,6 +79,18 @@
             ],
             "title": "Allowed Tools"
           },
+          "data_workspace": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f-]{8,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Workspace"
+          },
           "instructions": {
             "default": "",
             "maxLength": 8000,
@@ -194,6 +206,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "data_workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Workspace"
           },
           "id": {
             "title": "Id",
@@ -6857,6 +6880,24 @@
     "/api/v1/agents": {
       "get": {
         "operationId": "list_my_agents_api_v1_agents_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "data_workspace",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Workspace"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -6867,6 +6908,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List My Agents",

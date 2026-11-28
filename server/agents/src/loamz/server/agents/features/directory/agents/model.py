@@ -31,6 +31,9 @@ class AgentIn(BaseModel):
     """`provider/name`; `None`: the deployment's own."""
     look: Look | None = None
     """Its icon and colour, shown when it has no photo; `None`: its first letter."""
+    data_workspace: str | None = Field(default=None, pattern=r"^[0-9a-f-]{8,64}$")
+    """The Loamz Data workspace this agent belongs to, set when it is made and never changed: its chats read that workspace's data
+    and no other. `None`: an agent with no workspace of its own."""
 
 
 class AgentPatch(BaseModel):
@@ -70,6 +73,7 @@ class AgentProfile(BaseModel):
     model: str | None = None
     avatar_key: str | None = None
     look: Look | None = None
+    data_workspace: str | None = None
     created_at: float = 0.0
 
     @property
@@ -87,6 +91,7 @@ class AgentOut(BaseModel):
     abilities: list[str] = Field(default_factory=list)
     tool_access: dict[str, dict[str, str]] = Field(default_factory=dict)
     workspace_id: str
+    data_workspace: str | None = None
     created_at: datetime
     thread_id: str | None = None
     """The agent's one conversation (absent until it is first opened)."""

@@ -405,6 +405,7 @@ class AgentsService:
             working=working,
             avatar=profile.avatar_key,
             look=profile.look,
+            data_workspace=profile.data_workspace,
             pinned_at=pinned,
             model=profile.model,
             sees=None if not profile.model else model_supports_vision(profile.model),
@@ -415,8 +416,13 @@ class AgentsService:
         thread = await self._main_thread(caller, profile.id)
         return self._out(profile, pinned, thread.id if thread else None)
 
-    async def list(self, caller: Caller) -> AgentList:
-        profiles = await self._store.list(caller.tenant_id, caller.user_id)
+    async def list(self, caller: Caller, data_workspace: str | None = None) -> AgentList:
+        """The caller's agents; of one Data workspace when it is named."""
+        profiles = [
+            p
+            for p in await self._store.list(caller.tenant_id, caller.user_id)
+            if data_workspace is None or p.data_workspace == data_workspace
+        ]
         pinned = await self._pins.pinned_at(caller, PIN_KIND)
         threads = {p.id: await self._main_thread(caller, p.id) for p in profiles}
         activity = self.activity()
@@ -461,6 +467,7 @@ class AgentsService:
             tool_access=access,
             model=body.model or None,
             look=body.look,
+            data_workspace=body.data_workspace,
             created_at=time.time(),
         )
         await self._store.insert(profile)

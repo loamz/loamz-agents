@@ -28,6 +28,7 @@ from loamz.server.agents.features.conversations.chat.model import (
     ApprovalOut,
     CancelResponse,
     ChatRequest,
+    DataContext,
     HitlResponse,
     HitlStatus,
 )
@@ -36,6 +37,19 @@ from loamz.server.agents.features.conversations.threads.service import ThreadsSe
 logger = logging.getLogger(__name__)
 
 INTERRUPTED = "interrupted: the server restarted while it ran"
+
+
+def _data_context(profile, stated: DataContext | None) -> DataContext | None:
+    """Which Data workspace this run reads. An agent that belongs to one reads that one only: a request naming another is refused,
+    and one naming none reads the agent's."""
+    own = getattr(profile, "data_workspace", None)
+    if own is None:
+        return stated
+    if stated is None:
+        return DataContext(workspace=own)
+    if stated.workspace != own:
+        raise ConflictError("This agent belongs to another Data workspace.")
+    return stated
 
 
 class ChatService:
@@ -90,6 +104,8 @@ class ChatService:
                 "Your agents are paused. Turn them back on in Settings, Privacy."
             )
         self._c.require_model(req.model)
+        agent_id = req.agent_id or header.agent_id or "default"
+        _data_context(await self._profile(caller, agent_id), req.data)
         for run in await self._rt.find_runs(thread_id=req.thread_id, active_only=True):
             # A chat agent is built for each message and lives only in the process that built it, so a run whose agent is gone
             # (the server restarted while it ran) can never finish: close it rather than block the conversation for ever.
@@ -158,6 +174,7 @@ class ChatService:
         from loamz.server.agents.features.directory.agents.service import instructions_block
 
         profile = await self._profile(caller, agent_id)
+        data = _data_context(profile, req.data)
         tools = self._tool_server_tools(profile)
         # What this person switched on in the marketplace: skills become instructions; tools are offered only when on.
         from loamz.server.agents.features.people.marketplace.service import marketplace
@@ -274,7 +291,7 @@ class ChatService:
                 "groups": sorted(caller.groups),
                 "thread_id": req.thread_id,
                 # Where this person's data is for this conversation, as the application stated it (see `DataContext`).
-                **({"user_attributes": req.data.attributes()} if req.data else {}),
+                **({"user_attributes": data.attributes()} if data else {}),
             },
         )
         run_id = await self._rt.submit(

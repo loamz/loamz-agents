@@ -30,8 +30,10 @@ router = APIRouter(prefix="/api/v1/agents", tags=["agents"])
 
 
 @router.get("", response_model=AgentList)
-async def list_my_agents(caller: CallerDep, service: Service) -> AgentList:
-    return await service.list(caller)
+async def list_my_agents(
+    caller: CallerDep, service: Service, data_workspace: str | None = None
+) -> AgentList:
+    return await service.list(caller, data_workspace)
 
 
 @router.post("", response_model=AgentOut)
