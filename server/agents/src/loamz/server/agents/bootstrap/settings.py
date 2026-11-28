@@ -434,6 +434,8 @@ class SealingSettings(BaseModel):
 
     keys: dict[str, str] = Field(default_factory=dict)
     primary: str = ""
+    require_keys: bool = False
+    """Refuse to start without a key, instead of keeping content and tokens readable in the database. Set it wherever real data is held."""
 
 
 class DirectorySettings(BaseModel):

@@ -19,7 +19,8 @@ class WorkspaceOAuthService:
     calls (e.g. the `google_workspace` tool) a round-trip. An empty or expired cache is not an error for the frontend:
     it falls back to its own store and re-populates this one.
 
-    TODO(integration): encrypt at rest / secret store (the Redis cache it replaces held it in plain text too).
+    The token is sealed in the row (AES-GCM, `bootstrap/sealing.py`); with no sealing key it is readable there, which
+    `sealing.require_keys` refuses.
     """
 
     def __init__(self, store: WorkspaceTokenStore) -> None:

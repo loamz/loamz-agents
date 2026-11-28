@@ -78,6 +78,9 @@ class SummarizationCompaction:
             substantive_old = old[1:]
 
         summary = await self._get_summary(substantive_old, existing_summary=leading_summary)
+        if summary is None:
+            # The summary could not be written: keep the history as it is rather than drop messages for a placeholder.
+            return raw_history
         return [_make_summary_message(summary)] + recent
 
     def _split(self, history: list[ChatMessage]) -> tuple[list[ChatMessage], list[ChatMessage]]:
@@ -97,7 +100,7 @@ class SummarizationCompaction:
         messages: list[ChatMessage],
         *,
         existing_summary: str | None,
-    ) -> str:
+    ) -> str | None:
         if existing_summary:
             text = _messages_to_text(messages)
             prompt_text = (
@@ -117,8 +120,8 @@ class SummarizationCompaction:
             )
             summary = resp.text.strip()
         except Exception as exc:
-            logger.warning("SummarizationCompaction: LLM call failed (%s); using placeholder", exc)
-            summary = f"[Summary unavailable — {len(messages)} earlier messages omitted]"
+            logger.warning("SummarizationCompaction: LLM call failed (%s); history kept as is", exc)
+            return None
 
         return summary
 

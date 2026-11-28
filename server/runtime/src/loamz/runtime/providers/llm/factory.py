@@ -61,6 +61,7 @@ from __future__ import annotations
 import logging
 from typing import Any, ClassVar
 
+from loamz.engine.errors import InvalidRequestError
 from loamz.runtime.kernel.models import (
     ChatModel,
     EmbeddingModel,
@@ -448,15 +449,10 @@ def resolve_vision_model_for_available_credentials(
     return resolved
 
 
-def build_client(
-    model: str,
-    api_key: str | None = None,
-    temperature: float = 0.7,
-    **kwargs: Any,
-) -> ChatModel:
-    """Convenience: one-liner to build an ChatModel."""
-    factory = LLMFactory(model=model, api_key=api_key or "sk-placeholder")
-    return factory.build(temperature=temperature, **kwargs)
+# Servers a person runs themselves need no key, but the OpenAI-compatible client insists on a non-empty one: this value is that protocol
+# requirement, not a credential.
+_KEYLESS_PROVIDERS = frozenset({"ollama", "vllm", "compatible"})
+_KEYLESS_API_KEY = "not-needed"
 
 
 def create_model_client(
@@ -481,6 +477,12 @@ def create_model_client(
     keys = api_keys or {}
     provider = detect_provider(model)
     api_key = _pick_api_key(provider, keys) or ""
+    if not api_key:
+        if provider not in _KEYLESS_PROVIDERS:
+            raise InvalidRequestError(
+                f"No API key is configured for the {provider} provider: set it, or pick a model that has one."
+            )
+        api_key = _KEYLESS_API_KEY
 
     base_url: str | None = None
     if provider == "openai":
@@ -515,7 +517,7 @@ def create_model_client(
         client.provider = provider
         return client
 
-    client = LLMFactory(model, api_key or "sk-placeholder").build(
+    client = LLMFactory(model, api_key).build(
         temperature=temperature,
         max_tokens=max_tokens,
         base_url=base_url,
