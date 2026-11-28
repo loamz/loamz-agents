@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 def _erasers() -> tuple[tuple[str, object], ...]:
     """Every feature that keeps something about a person, by name and provider. Adding a feature that keeps personal data means adding it
     here: a test fails while any service with an `erase` function is missing from this list."""
+    from loamz.server.agents.features.automation.automations.service import automations
     from loamz.server.agents.features.automation.schedules.service import schedules
     from loamz.server.agents.features.conversations.audio.service import audio
     from loamz.server.agents.features.conversations.chat.service import chat
@@ -51,7 +52,7 @@ def _erasers() -> tuple[tuple[str, object], ...]:
     from loamz.server.agents.features.workspace.workspace.service import workspace
 
     return (
-        ("schedules", schedules), ("conversation_notes", notes), ("threads", threads), ("tasks", tasks), ("chat", chat),
+        ("automations", automations), ("schedules", schedules), ("conversation_notes", notes), ("threads", threads), ("tasks", tasks), ("chat", chat),
         ("audio", audio), ("feedback", feedback), ("shares", shares), ("agents", agents), ("pairs", pairs), ("pins", pins),
         ("admin", admin), ("connector_tokens", connector_tokens), ("entitlements", entitlements), ("health", health),
         ("rate_limit", rate_limit), ("workspace_oauth", workspace_oauth), ("documents", documents), ("enrichment", enrichment),

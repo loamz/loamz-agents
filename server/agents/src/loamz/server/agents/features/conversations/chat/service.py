@@ -320,7 +320,7 @@ class ChatService:
             max_retries=0,
             thread_id=req.thread_id,
             # The person's own authority, for as long as this run is live; the engine never stores it.
-            auth=AsUser(caller.token) if caller.token else None,
+            auth=caller.auth or (AsUser(caller.token) if caller.token else None),
         )
 
         async for line in self._relay(run_id):
