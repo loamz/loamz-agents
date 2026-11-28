@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
-from loamz.server.agents.bootstrap.http import CallerDep, RateLimit, use
+from loamz.server.agents.bootstrap.container import Container
+from loamz.server.agents.bootstrap.http import CallerDep, RateLimit, container, use
 from loamz.server.agents.features.conversations.chat.model import (
     ApprovalOut,
     CancelResponse,
@@ -61,3 +62,21 @@ async def hitl_status(thread_id: str, caller: CallerDep, service: Service) -> Hi
 @router.get("/api/v1/approvals", response_model=list[ApprovalOut])
 async def list_approvals(caller: CallerDep, service: Service) -> list[ApprovalOut]:
     return await service.list_approvals(caller)
+
+
+@router.get("/api/v1/data/workspaces/{workspace}/models")
+async def data_models(
+    workspace: str, caller: CallerDep, app: Annotated[Container, Depends(container)]
+) -> list[str]:
+    from loamz.server.agents.bootstrap.data_discovery import models
+
+    return await models(app, caller, workspace)
+
+
+@router.get("/api/v1/data/workspaces/{workspace}/tools")
+async def data_tools(
+    workspace: str, caller: CallerDep, app: Annotated[Container, Depends(container)]
+) -> list[dict[str, object]]:
+    from loamz.server.agents.bootstrap.data_discovery import tools
+
+    return await tools(app, caller, workspace)

@@ -177,7 +177,7 @@ class MCPClient:
 
             http = await self.exit_stack.enter_async_context(
                 httpx.AsyncClient(
-                    headers=headers, timeout=timeout or 30.0, auth=auth, follow_redirects=True
+                    headers=headers, timeout=timeout or 30.0, auth=auth, follow_redirects=False
                 )  # type: ignore[arg-type]
             )
             read_stream, write_stream, _ = await self.exit_stack.enter_async_context(

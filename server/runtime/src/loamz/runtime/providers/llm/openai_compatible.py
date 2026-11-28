@@ -622,7 +622,7 @@ class OpenAICompatibleClient:
                 ]
                 return LLMResponse(content=self._tool_use_blocks(calls), usage=Usage())
             detail = self._format_error(exc)
-            logger.exception("Chat completions request failed: %s", detail)
+            logger.error("Chat completions request failed: %s", detail)
             raise RuntimeError(detail) from exc
 
         msg = response.choices[0].message
@@ -677,7 +677,7 @@ class OpenAICompatibleClient:
             stream = await self.client.chat.completions.create(**params)
         except Exception as exc:
             detail = self._format_error(exc)
-            logger.exception("Stream chat completions request failed: %s", detail)
+            logger.error("Stream chat completions request failed: %s", detail)
             raise RuntimeError(detail) from exc
 
         try:
@@ -718,7 +718,7 @@ class OpenAICompatibleClient:
             recovered = self._try_recover_tool_calls(exc)
             if recovered is None:
                 detail = self._format_error(exc)
-                logger.exception("Stream iteration failed: %s", detail)
+                logger.error("Stream iteration failed: %s", detail)
                 raise RuntimeError(detail) from exc
             collected_tool_calls, _ = recovered
 

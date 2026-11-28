@@ -132,8 +132,8 @@ class ProductTool(MCPTool):
                 self.endpoint.mcp_url, headers={"Authorization": f"Bearer {token}"}
             )
             return self.to_result(call_id, await client.call_tool(self.remote_name, kwargs))
-        except Exception as error:  # noqa: BLE001 - the model is told, the run goes on
-            return self._failed(call_id, f"Tool execution failed: {error}")
+        except Exception:  # The remote error may contain a credential or input; do not expose it.
+            return self._failed(call_id, "Tool execution failed.")
         finally:
             await client.disconnect()
 

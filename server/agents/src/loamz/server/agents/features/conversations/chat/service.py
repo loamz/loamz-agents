@@ -103,9 +103,17 @@ class ChatService:
             raise InvalidRequestError(
                 "Your agents are paused. Turn them back on in Settings, Privacy."
             )
-        self._c.require_model(req.model)
         agent_id = req.agent_id or header.agent_id or "default"
-        _data_context(await self._profile(caller, agent_id), req.data)
+        profile = await self._profile(caller, agent_id)
+        selected_model = (
+            req.model or (profile.model if profile else None) or self._c.settings.llm.model
+        )
+        self._c.require_model(selected_model)
+        data = _data_context(profile, req.data)
+        if selected_model.startswith("loamz-data/") and (
+            caller.kind != "user" or not caller.token or data is None
+        ):
+            raise InvalidRequestError("Data models need a signed-in person and a Data workspace.")
         for run in await self._rt.find_runs(thread_id=req.thread_id, active_only=True):
             # A chat agent is built for each message and lives only in the process that built it, so a run whose agent is gone
             # (the server restarted while it ran) can never finish: close it rather than block the conversation for ever.
@@ -176,6 +184,17 @@ class ChatService:
         profile = await self._profile(caller, agent_id)
         data = _data_context(profile, req.data)
         tools = self._tool_server_tools(profile)
+        if profile and data and self._c.exchange_broker is not None and self._c.settings.data.url:
+            from loamz.server.agents.bootstrap.data_mcp import tools_for_data
+
+            tools += await tools_for_data(
+                self._c.settings.data.url,
+                self._c.settings.data.audience,
+                self._c.exchange_broker,
+                caller,
+                data.workspace,
+                list(profile.allowed_tools) if profile.allowed_tools is not None else None,
+            )
         # What this person switched on in the marketplace: skills become instructions; tools are offered only when on.
         from loamz.server.agents.features.people.marketplace.service import marketplace
 

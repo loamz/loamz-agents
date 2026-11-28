@@ -269,8 +269,16 @@ class AgentsService:
             RICH_UI: "Answer with rich visual pages: headers with pictures, stat tiles, charts, tables, carousels (OpenUI). Costs about 14,000 tokens of instructions.",
         }
 
-    def _check_model(self, model: str | None) -> None:
-        """A model the deployment cannot call (no key for its provider) is refused when chosen."""
+    async def _check_model(self, caller: Caller, model: str | None, workspace: str | None) -> None:
+        """Only models the caller can use may be chosen."""
+        if model and model.startswith("loamz-data/"):
+            if not workspace:
+                raise InvalidRequestError("Choose a Data workspace for this model.")
+            from loamz.server.agents.bootstrap.data_discovery import models
+
+            if model not in await models(self._c, caller, workspace):
+                raise InvalidRequestError("This Data model is not available.")
+            return
         if model and not has_provider_api_key(
             detect_provider(model), self._c.settings.llm.api_keys()
         ):
@@ -319,10 +327,17 @@ class AgentsService:
                     raise InvalidRequestError("A tool name is not valid.")
         return {k: dict(v) for k, v in access.items()}
 
-    def _check_tools(self, names: list[str] | None) -> None:
+    async def _check_tools(
+        self, caller: Caller, names: list[str] | None, workspace: str | None
+    ) -> None:
         if names is None:
             return
-        unknown = sorted(set(names) - set(self.known_tools()))
+        unknown = set(names) - set(self.known_tools())
+        if unknown and workspace and any(name.startswith("data__") for name in unknown):
+            from loamz.server.agents.bootstrap.data_discovery import tools
+
+            unknown -= {str(tool["name"]) for tool in await tools(self._c, caller, workspace)}
+        unknown = sorted(unknown)
         if unknown:
             raise InvalidRequestError(f"Unknown tool(s): {', '.join(unknown)}.")
 
@@ -451,10 +466,10 @@ class AgentsService:
             raise ConflictError(
                 f"You can have {MAX_AGENTS_PER_USER} agents. Delete one to add another."
             )
-        self._check_tools(body.allowed_tools)
+        await self._check_tools(caller, body.allowed_tools, body.data_workspace)
         await self._check_abilities(caller, body.abilities)
         access = self._check_tool_access(body.tool_access, body.abilities)
-        self._check_model(body.model)
+        await self._check_model(caller, body.model, body.data_workspace)
         profile = AgentProfile(
             id=new_id(),
             tenant_id=caller.tenant_id,
@@ -475,10 +490,10 @@ class AgentsService:
 
     async def patch(self, caller: Caller, agent_id: str, body: AgentPatch) -> AgentOut:
         profile = await self.get_owned(caller, agent_id)
-        self._check_tools(body.allowed_tools)
+        await self._check_tools(caller, body.allowed_tools, profile.data_workspace)
         if body.abilities is not None:
             await self._check_abilities(caller, body.abilities)
-        self._check_model(body.model)
+        await self._check_model(caller, body.model, profile.data_workspace)
         change: dict[str, object] = {}
         if body.name is not None:
             change["name"] = body.name.strip()

@@ -264,6 +264,18 @@ class Container:
         from loamz.runtime.providers.llm import create_model_client
 
         llm = self.settings.llm
+        selected = model or llm.model
+        if selected.startswith("loamz-data/"):
+            from loamz.runtime.providers.llm.loamz_data import DataChatModel
+
+            if not self.settings.data.url or self.exchange_broker is None:
+                raise ValueError("Data models require a Data URL and token exchange.")
+            return DataChatModel(
+                selected.removeprefix("loamz-data/"),
+                self.settings.data.url,
+                self.exchange_broker,
+                self.settings.data.audience,
+            )  # type: ignore[arg-type]
         return create_model_client(
             model or llm.model,
             api_keys=llm.api_keys(),
@@ -305,6 +317,14 @@ class Container:
 
         llm = self.settings.llm
         name = model or llm.model
+        if name.startswith("loamz-data/"):
+            if (
+                name.removeprefix("loamz-data/")
+                and self.settings.data.url
+                and self.exchange_broker is not None
+            ):
+                return
+            raise ServiceUnavailableError("Data models require a Data URL and token exchange.")
         try:
             provider = detect_provider(name)
         except ValueError as why:
