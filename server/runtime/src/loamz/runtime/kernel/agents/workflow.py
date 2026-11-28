@@ -1,0 +1,201 @@
+"""The durable interpreter of a workflow definition (`workflow_def`): one agent whose run is the workflow.
+
+Everything it does goes through the run's journal (`ctx.ask`, `ctx.sleep_until`, `ctx.sleep_until_signal`), so a run that waits for a person for days costs
+nothing while it waits, survives a restart or a lost worker, and is picked up by any worker where it left off. The definition and the parameters come in the
+start message, so a replay always reads the version the run started with. Branch conditions and templates are the safe expression language, never code.
+
+A run starts with a data message ``{"definition": {...}, "params": {...}}`` and replies ``{"status": "succeeded" | "failed", "steps": {id: {"status", "result", "error"}}}``.
+An approval step waits for the signal ``approval:<step id>`` with ``{"approved": bool, "by": str, "comment": str}``: deciding who may send it is the product's job.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from functools import cached_property
+from typing import Any
+
+from loamz.runtime.kernel.agents.routed import RoutedAgent, handle
+from loamz.runtime.kernel.agents.workflow_def import Step, Workflow
+from loamz.runtime.kernel.agents.workflow_expr import render, truthy
+from loamz.runtime.kernel.runtime.context import RunContext
+from loamz.runtime.kernel.runtime.message import DataPayload, Message
+from loamz.runtime.kernel.runtime.scheduler import RunRetryPolicy
+from loamz.runtime.kernel.types.identity import Actor
+
+STEP_TYPE = "wfstep"
+"""The actor type of one execution of an agent step. A fresh actor per execution (`spawn_child` derives a unique address), so steps of
+different workflows never queue behind each other in one mailbox; the host registers how to build it (`step_factory`)."""
+StepExecutor = Callable[[RunContext, str, str], Awaitable[dict[str, Any]]]
+"""What the host does for an agent step: `(ctx, agent id, prompt) -> {"text": ...}` (any JSON object). It acts with the run's own authority (`ctx.auth`)."""
+
+SUCCEEDED, FAILED, SKIPPED, REJECTED = "succeeded", "failed", "skipped", "rejected"
+_BAD = frozenset({FAILED, REJECTED})
+
+
+def _result(status: str, result: Any = None, error: str = "") -> dict[str, Any]:
+    return {"status": status, "result": result, "error": error}
+
+
+@dataclass
+class WorkflowStepAgent(RoutedAgent):
+    """One execution of an agent step: asks the host's executor and replies with what it answers."""
+
+    executor: StepExecutor
+    key: str = ""
+    name: str = "workflow-step"
+
+    @cached_property
+    def id(self) -> Actor:
+        return Actor(type=STEP_TYPE, key=self.key)
+
+    @handle(DataPayload)
+    async def _on_step(self, ctx: RunContext, msg: Message) -> None:
+        data = msg.payload.data if isinstance(msg.payload, DataPayload) else {}
+        await ctx.reply(
+            msg, await self.executor(ctx, str(data.get("agent", "")), str(data.get("prompt", "")))
+        )
+
+
+def step_factory(executor: StepExecutor) -> Callable[[Actor], WorkflowStepAgent]:
+    """For `runtime.register_factory(STEP_TYPE, step_factory(executor))`: any worker can then run, or resume, a step."""
+    return lambda actor: WorkflowStepAgent(executor=executor, key=actor.key)
+
+
+def workflow_factory(actor: Actor) -> WorkflowAgent:
+    """For `runtime.register_factory("workflow", workflow_factory)`: any worker can run or resume any workflow run."""
+    return WorkflowAgent(name=actor.key)
+
+
+@dataclass
+class WorkflowAgent(RoutedAgent):
+    """Runs the workflow a start message carries. Register one under a name; any worker can then run or resume it."""
+
+    name: str = "workflow"
+    description: str = "Runs a workflow definition durably"
+
+    @cached_property
+    def id(self) -> Actor:
+        return Actor(type="workflow", key=self.name)
+
+    @handle(DataPayload)
+    async def _on_start(self, ctx: RunContext, msg: Message) -> None:
+        data = msg.payload.data if isinstance(msg.payload, DataPayload) else {}
+        workflow = Workflow.model_validate(data.get("definition"))
+        params = workflow.with_params(
+            data.get("params") if isinstance(data.get("params"), dict) else None
+        )
+        results: dict[str, dict[str, Any]] = {}
+        skipped_by_branch: set[str] = set()
+        for level in workflow.levels():
+            for step in level:
+                scope = {"params": params, "steps": results}
+                status = self._should_run(step, results, skipped_by_branch)
+                if status is not None:
+                    results[step.id] = _result(status)
+                    continue
+                await ctx.log_once("workflow.step.started", {"step": step.id, "kind": step.kind})
+                results[step.id] = await self._run_step(ctx, step, scope, skipped_by_branch)
+                await ctx.log_once(
+                    "workflow.step.finished",
+                    {"step": step.id, "status": results[step.id]["status"]},
+                )
+        failed = any(r["status"] in _BAD for r in results.values())
+        await ctx.reply(msg, {"status": FAILED if failed else SUCCEEDED, "steps": results})
+
+    @staticmethod
+    def _should_run(
+        step: Step, results: dict[str, dict[str, Any]], skipped_by_branch: set[str]
+    ) -> str | None:
+        """None to run the step, or the status it gets instead (skipped)."""
+        if step.id in skipped_by_branch:
+            return SKIPPED
+        states = [results[d]["status"] for d in step.needs]
+        if step.run_if == "all_done":
+            return None
+        if step.run_if == "any_failed":
+            return None if any(s in _BAD for s in states) else SKIPPED
+        return None if all(s == SUCCEEDED for s in states) else SKIPPED
+
+    async def _run_step(
+        self, ctx: RunContext, step: Step, scope: dict[str, Any], skipped_by_branch: set[str]
+    ) -> dict[str, Any]:
+        if step.kind == "set":
+            return _result(SUCCEEDED, _value_of(step.value, scope))
+        if step.kind == "branch":
+            taken, other = (
+                (step.then, step.otherwise)
+                if truthy(step.when, scope)
+                else (step.otherwise, step.then)
+            )
+            skipped_by_branch.update(other)
+            return _result(
+                SUCCEEDED,
+                {"taken": "then" if taken is step.then else "otherwise", "steps": list(taken)},
+            )
+        if step.kind == "wait":
+            await ctx.sleep_until(await ctx.now() + timedelta(seconds=step.seconds))
+            return _result(SUCCEEDED)
+        if step.kind == "approval":
+            await ctx.log_once(
+                "workflow.approval.requested", {"step": step.id, "approvers": step.approvers}
+            )
+            decision = await ctx.sleep_until_signal(f"approval:{step.id}")
+            approved = bool(decision.get("approved"))
+            return _result(
+                SUCCEEDED if approved else REJECTED,
+                {
+                    "approved": approved,
+                    "by": decision.get("by", ""),
+                    "comment": decision.get("comment", ""),
+                },
+            )
+        return await self._run_agent(ctx, step, scope)
+
+    async def _run_agent(
+        self, ctx: RunContext, step: Step, scope: dict[str, Any]
+    ) -> dict[str, Any]:
+        text = render(step.prompt, scope)
+        error = ""
+        for attempt in range(step.retry.max + 1):
+            if attempt:
+                await ctx.sleep_until(
+                    await ctx.now() + timedelta(seconds=step.retry.backoff_s * (2 ** (attempt - 1)))
+                )
+            message = Message(
+                target=Actor(type=STEP_TYPE, key=""),
+                sender=self.id,
+                payload=DataPayload(
+                    data={"agent": step.agent, "prompt": text, "run_as": step.run_as}
+                ),
+            )
+            # The step's own retry setting is the only retry: the child is not re-run by the engine on top of it.
+            child = await ctx.spawn_child(
+                STEP_TYPE, boot=message, retry_policy=RunRetryPolicy(max_retries=0)
+            )
+            outcome = await ctx.ask(child, message, timeout=step.timeout_s)
+            if (
+                outcome.kind == "replied"
+                and outcome.result is not None
+                and isinstance(outcome.result.output, DataPayload)
+            ):
+                return _result(SUCCEEDED, dict(outcome.result.output.data))
+            error = outcome.kind
+        return _result(FAILED, error=error)
+
+
+def _value_of(expr: Any, scope: dict[str, Any]) -> Any:
+    from loamz.runtime.kernel.agents.workflow_expr import evaluate
+
+    return evaluate(expr, scope)
+
+
+__all__ = [
+    "STEP_TYPE",
+    "StepExecutor",
+    "WorkflowAgent",
+    "WorkflowStepAgent",
+    "step_factory",
+    "workflow_factory",
+]

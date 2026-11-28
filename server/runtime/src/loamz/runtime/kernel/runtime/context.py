@@ -40,6 +40,7 @@ from loamz.runtime.kernel.runtime.communication import AskOutcome, RunStatusSumm
 from loamz.runtime.kernel.runtime.journal import Journal, current_idempotency_key
 from loamz.runtime.kernel.runtime.message import DataPayload, Message
 from loamz.runtime.kernel.runtime.run_auth import RunAuths
+from loamz.runtime.kernel.runtime.scheduler import RunRetryPolicy
 from loamz.runtime.kernel.runtime.store import (
     Commit,
     CommitResult,
@@ -925,15 +926,25 @@ class RunContext:
         *,
         boot: Message,
         supervision: Supervision | None = None,
+        retry_policy: RunRetryPolicy | None = None,
     ) -> RunHandle:
         """Spawn a child run at an address you already know — a flow's fixed steps, an
         orchestrator's configured sub-agents. For a *new* actor by type, use
-        ``spawn_child``, which derives a collision-free address."""
+        ``spawn_child``, which derives a collision-free address. ``retry_policy`` is the
+        child's own (the default re-runs a crashed child a few times; pass
+        ``RunRetryPolicy(max_retries=0)`` when the parent keeps the retry decision)."""
         self.check()
-        return await self._spawn(child_agent, boot=boot, supervision=supervision)
+        return await self._spawn(
+            child_agent, boot=boot, supervision=supervision, retry_policy=retry_policy
+        )
 
     async def spawn_child(
-        self, actor_type: str, *, boot: Message, supervision: Supervision | None = None
+        self,
+        actor_type: str,
+        *,
+        boot: Message,
+        supervision: Supervision | None = None,
+        retry_policy: RunRetryPolicy | None = None,
     ) -> RunHandle:
         """Spawn a new actor of ``actor_type`` at an address derived from the tree, this
         run and this call's position, so two parents spawning the same type cannot land
@@ -946,6 +957,7 @@ class RunContext:
             Actor(type=actor_type, key=f"{root_key}/{self.run_id}.{path}"),
             boot=boot,
             supervision=supervision,
+            retry_policy=retry_policy,
         )
 
     @property
@@ -961,7 +973,12 @@ class RunContext:
         ).model_copy(update={"run_id": self.run_id})
 
     async def _spawn(
-        self, child_agent: Actor, *, boot: Message, supervision: Supervision | None
+        self,
+        child_agent: Actor,
+        *,
+        boot: Message,
+        supervision: Supervision | None,
+        retry_policy: RunRetryPolicy | None = None,
     ) -> RunHandle:
         # A child belongs to this run's tree: its spend and headcount count against the same budget. A run the
         # host created without a supervision is the root of a tree of its own.
@@ -985,6 +1002,7 @@ class RunContext:
                 supervision=sup,
                 priority=sup.priority,
                 trace=self._trace_child(),
+                **({"retry_policy": retry_policy} if retry_policy is not None else {}),
             )
             value = {
                 "run_id": str(child_run),
