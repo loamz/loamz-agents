@@ -6,7 +6,12 @@ use loamz_agents_stores::{
 };
 use tokio::sync::{Semaphore, broadcast};
 
-use crate::{auth::Verifier, data::Data, member::Membership};
+use crate::{
+    auth::Verifier,
+    data::Data,
+    files::{Files, LocalFiles},
+    member::Membership,
+};
 
 /// Nothing a person could lose is held here: runs, their events, stops and the audit are in the database. What is here is how to reach
 /// the database, Data and the model, and a nudge for streams that are waiting (the database is read again on a timer either way).
@@ -28,6 +33,10 @@ pub struct App {
     pub verifier: Verifier,
     /// Loamz Data, when the server runs with it: the tables agents read, volume files, workflow identities and events.
     pub data: Option<Arc<Data>>,
+    /// The files a knowledge import reads: Data's volumes, or this server's folders.
+    pub files: Option<Arc<dyn Files>>,
+    /// The folders of a server without Data, which members upload to.
+    pub local_files: Option<LocalFiles>,
     /// Who is in a workspace.
     pub membership: Arc<dyn Membership>,
     /// The server's own workspaces, when it runs without Data.

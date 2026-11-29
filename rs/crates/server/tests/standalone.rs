@@ -124,12 +124,7 @@ async fn a_server_without_data_has_its_own_workspaces_and_never_calls_data() {
             Some(json!({"volume": "v1", "path": ""})),
         )
         .await;
-    assert_eq!(
-        imported.status,
-        StatusCode::BAD_REQUEST,
-        "{}",
-        imported.body
-    );
+    assert_eq!(imported.status, StatusCode::NOT_FOUND, "{}", imported.body);
     let agent = s
         .call(
             "POST",

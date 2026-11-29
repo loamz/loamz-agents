@@ -397,6 +397,8 @@ pub struct Server {
     pub exchanges: Arc<Mutex<Vec<HashMap<String, String>>>>,
     /// What the model was given each time.
     pub requests: Arc<Mutex<Vec<ModelRequest>>>,
+    /// Where a standalone server keeps files.
+    pub folders: std::path::PathBuf,
 }
 
 pub async fn server(gate: Option<Arc<Notify>>) -> Server {
@@ -462,6 +464,15 @@ async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool) -> 
         Some(client) => client.clone(),
         None => Arc::new(loamz_agents_stores::Directory::new(db.clone())),
     };
+    let folders = dir.join(format!("files-{}", uuid_like()));
+    let local_files =
+        alone.then(|| loamz_agents_server::files::LocalFiles::new(&folders, 4096).expect("files"));
+    let files: Option<Arc<dyn loamz_agents_server::files::Files>> =
+        match (&data_client, &local_files) {
+            (Some(client), _) => Some(client.clone()),
+            (None, Some(local)) => Some(Arc::new(local.clone())),
+            (None, None) => None,
+        };
     let app = Arc::new(App {
         knowledge: KnowledgeApi {
             reader: Arc::new(loamz_agents_knowledge::Readers(vec![
@@ -501,6 +512,8 @@ async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool) -> 
         membership,
         local,
         data: data_client,
+        files,
+        local_files,
         limits: Limits {
             timeout: Duration::from_secs(20),
             ..Limits::default()
@@ -514,7 +527,18 @@ async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool) -> 
         seen,
         exchanges,
         requests,
+        folders,
     }
+}
+
+fn uuid_like() -> String {
+    format!(
+        "{:x}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("time")
+            .as_nanos()
+    )
 }
 
 pub struct Reply {

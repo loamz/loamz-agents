@@ -30,7 +30,11 @@ fn the_committed_document_is_what_the_annotations_say() {
 #[test]
 fn the_routes_and_the_document_agree() {
     let (_, seen) = routes().into_parts();
-    let in_router: BTreeSet<_> = seen.into_iter().map(|(m, p)| (m.to_owned(), p)).collect();
+    // A route that takes the rest of the path (`{*path}`) is written `{path}` in the document.
+    let in_router: BTreeSet<_> = seen
+        .into_iter()
+        .map(|(m, p)| (m.to_owned(), p.replace("{*", "{")))
+        .collect();
     let mut in_doc = BTreeSet::new();
     for (path, item) in document()["paths"].as_object().expect("paths") {
         for method in item.as_object().expect("item").keys() {

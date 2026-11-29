@@ -80,3 +80,15 @@ Agents reads general files itself; Loamz Data may offer a more accurate way of i
 Settings: `LOAMZ_AGENTS_READER_URL`, `LOAMZ_AGENTS_READER_TOKEN(_FILE)`. Without it, imports read only text and Markdown and say which files they left out.
 
 Limits now: an import is synchronous (32 files, 20 MiB each), and search loads a collection into memory. Large collections need an import job and search in the database.
+
+## Running without Loamz Data (built 2026-11-29)
+
+Each thing Data provides is a contract with a built-in answer, chosen at start: no `LOAMZ_AGENTS_DATA_URL` means standalone.
+
+| Contract | Standalone | With Data |
+|---|---|---|
+| `member::Membership` | own `workspaces`/`members` tables; `LOAMZ_AGENTS_ADMINS` create workspaces | ask Data |
+| `files::Files` | folders under `LOAMZ_AGENTS_FILES_DIR` (`cap-std`: no path or link leaves a volume), with an upload API | volume files |
+| Tables and SQL tools, workflow identity, Data events | not offered | Data |
+
+The code interpreter's sandbox is its own service (`tasks/cx-sandbox.md`), mounting folders under the same files root.

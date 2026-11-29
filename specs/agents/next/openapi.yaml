@@ -991,6 +991,191 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/files/{volume}:
+    get:
+      tags:
+      - files
+      summary: The files of a volume (a server without Loamz Data).
+      operationId: files_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: volume
+        in: path
+        description: The volume's name.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The files.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FileList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such volume, or this server keeps no files.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/files/{volume}/{path}:
+    get:
+      tags:
+      - files
+      summary: A file's bytes, as a download.
+      operationId: files_read
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: volume
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: path
+        description: From the volume's root; may have `/` between parts.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The bytes.
+          content:
+            application/octet-stream:
+              schema:
+                type: array
+                items:
+                  type: integer
+                  format: int32
+                  minimum: 0
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such file.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+      - files
+      summary: Write a file (at most 20 MiB), replacing one of the same name. Members.
+      operationId: files_write
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: volume
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: path
+        description: From the volume's root; may have `/` between parts.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              type: array
+              items:
+                type: integer
+                format: int32
+                minimum: 0
+        required: true
+      responses:
+        '204':
+          description: Written.
+        '400':
+          description: The path is not valid, or the caller may only read.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: This server keeps no files.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: The workspace's file storage is full.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - files
+      summary: Delete a file. Members.
+      operationId: files_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: volume
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: path
+        description: From the volume's root; may have `/` between parts.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          description: The caller may only read.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such file.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/members:
     get:
       tags:
@@ -2472,6 +2657,28 @@ components:
         subject:
           type: string
           description: The person (their Keycloak subject).
+    FileEntry:
+      type: object
+      required:
+      - path
+      - size
+      properties:
+        path:
+          type: string
+          description: From the volume's root, with `/` between parts.
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+    FileList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileEntry'
     IdentityView:
       type: object
       required:

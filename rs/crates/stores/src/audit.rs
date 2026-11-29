@@ -3,7 +3,7 @@
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
-use crate::{Db, DbError, db::Change};
+use crate::{Db, DbError, clock::now_ms, db::Change};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -93,6 +93,21 @@ impl Audit {
     #[must_use]
     pub fn new(db: Db) -> Self {
         Self { db }
+    }
+
+    /// Records a change that is not itself in the database (a file written or deleted).
+    pub async fn note(
+        &self,
+        workspace: &str,
+        actor: &str,
+        action: &str,
+        target: &str,
+        detail: &str,
+    ) -> Result<(), DbError> {
+        let mut tx = self.db.change(workspace).await?;
+        record(&mut tx, now_ms(), actor, action, target, detail).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     /// The entries of a workspace after `after`, oldest first.
