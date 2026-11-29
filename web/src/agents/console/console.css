@@ -360,3 +360,13 @@
 .chat-bubble table:has(th:nth-child(6)) td:last-child {
   min-width: 15rem;
 }
+
+/* Framed by another application: a box in a box, as MLflow draws itself. The sidebar sits on the host's own frame colour and the
+   conversation is a rounded box inside it. */
+html.framed { --frame: #ffffff; }
+html.framed.dark { --frame: #000000; }
+@media (min-width: 768px) {
+  html.framed .console-root, html.framed .console-side { background: var(--frame); }
+  html.framed .console-side { border-right: none; box-shadow: none; }
+  html.framed .console-body { margin: 8px 8px 8px 4px; overflow: hidden; border-radius: 0.5rem; background: var(--background); }
+}

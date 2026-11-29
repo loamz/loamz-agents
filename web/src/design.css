@@ -1,0 +1,10 @@
+/* The Loamz design system (the same files as in Loamz Chat and Loamz Data). */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+/* This page is the console alone, so it takes the usual element resets; inside Chat those came from the messenger's own styles. */
+@import "tailwindcss/preflight.css" layer(base);
+@import "tailwindcss/utilities.css" layer(utilities);
+@import "./design/tokens.css";
+
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--background); color: var(--foreground); font-family: "Geist Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }

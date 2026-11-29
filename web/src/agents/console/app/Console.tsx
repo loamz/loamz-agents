@@ -2330,7 +2330,7 @@ function ChatPageContent() {
 
   return (
     <ConsoleNavContext.Provider value={{ openMarketplace: handleOpenMarketplace, marketplaceOpen: marketplacePanelOpen }}>
-    <div className="flex h-full min-h-0 overflow-hidden bg-background text-foreground" suppressHydrationWarning>
+    <div className="console-root flex h-full min-h-0 overflow-hidden bg-background text-foreground" suppressHydrationWarning>
       {dropping && (
         <div
           className="pointer-events-none fixed inset-0 z-[9998] flex items-center justify-center bg-background/80 backdrop-blur-sm"
@@ -2404,7 +2404,7 @@ function ChatPageContent() {
       )}
 
       {/* Main Content */}
-      <div className="flex min-w-0 flex-1">
+      <div className="console-body flex min-w-0 flex-1">
         <div className="relative flex min-w-0 flex-1 flex-col">
           {!settingsPanelOpen && !marketplacePanelOpen && !agentsPanelOpen && !groupsPanelOpen && chatHeader}
           {!embedded && (
