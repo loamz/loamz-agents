@@ -6469,6 +6469,7 @@
         "properties": {
           "definition": {
             "additionalProperties": true,
+            "description": "Workflow graph. A pipeline step uses kind: pipeline, pipeline (the Data ID), and optional params. String values can refer to workflow parameters or step results.",
             "title": "Definition",
             "type": "object"
           }
@@ -6495,6 +6496,7 @@
           },
           "definition": {
             "additionalProperties": true,
+            "description": "Workflow graph. A pipeline step uses kind: pipeline, pipeline (the Data ID), and optional params. String values can refer to workflow parameters or step results.",
             "title": "Definition",
             "type": "object"
           },

@@ -23,7 +23,7 @@ import base64
 import logging
 import math
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
@@ -222,6 +222,18 @@ class RunContext:
             raise
         except Exception:  # noqa: BLE001
             logger.warning("live output dropped for run %s", self.run_id, exc_info=True)
+
+    async def external_effect(
+        self,
+        kind: str,
+        arguments: JsonObject,
+        action: Callable[[], Awaitable[JsonObject]],
+        *,
+        idempotent: bool = False,
+    ) -> JsonObject:
+        """Record an external result before proceeding. An uncertain write is never repeated."""
+        self.check()
+        return (await self._journal.effect(kind, arguments, action, idempotent=idempotent)).value
 
     # ------------------------------------------------------------------ deterministic inputs
 

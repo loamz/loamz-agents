@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import cached_property
-from typing import Any
+from typing import Any, Protocol
 
 from loamz.runtime.kernel.agents.routed import RoutedAgent, handle
 from loamz.runtime.kernel.agents.workflow_def import Step, Workflow
@@ -22,6 +22,7 @@ from loamz.runtime.kernel.agents.workflow_expr import render, truthy
 from loamz.runtime.kernel.runtime.context import RunContext
 from loamz.runtime.kernel.runtime.message import DataPayload, Message
 from loamz.runtime.kernel.runtime.scheduler import RunRetryPolicy
+from loamz.runtime.kernel.types.content import JsonObject
 from loamz.runtime.kernel.types.identity import Actor
 
 STEP_TYPE = "wfstep"
@@ -30,6 +31,67 @@ different workflows never queue behind each other in one mailbox; the host regis
 StepExecutor = Callable[[RunContext, str, str, dict[str, Any]], Awaitable[dict[str, Any]]]
 """What the host does for an agent step: `(ctx, agent id, prompt, context) -> {"text": ...}` (any JSON object). `context` is what the host put in the start
 message (who owns the workflow, which tenant). It acts with the run's own authority (`ctx.auth`)."""
+
+
+class PipelineExecutor(Protocol):
+    async def start(
+        self, ctx: RunContext, pipeline: str, params: JsonObject, context: JsonObject
+    ) -> JsonObject: ...
+
+    async def poll(
+        self, ctx: RunContext, pipeline: str, run_id: str, context: JsonObject
+    ) -> JsonObject: ...
+
+
+POLL_S = 3
+
+
+async def _pipeline(
+    ctx: RunContext,
+    executor: PipelineExecutor,
+    pipeline: str,
+    params: JsonObject,
+    context: JsonObject,
+    timeout_s: float,
+) -> JsonObject:
+    deadline = await ctx.now() + timedelta(seconds=timeout_s)
+
+    async def wait() -> bool:
+        now = await ctx.now()
+        if now >= deadline:
+            return False
+        await ctx.sleep_until(min(deadline, now + timedelta(seconds=POLL_S)))
+        return await ctx.now() < deadline
+
+    async def start() -> JsonObject:
+        return await executor.start(ctx, pipeline, params, context)
+
+    while True:
+        started = await ctx.external_effect(
+            "workflow.pipeline.start", {"pipeline": pipeline}, start
+        )
+        if started.get("state") != "starting":
+            break
+        if not await wait():
+            return {"error": "Pipeline did not become ready"}
+    if "error" in started:
+        return started
+    run_id = str(started["run_id"])
+
+    async def poll() -> JsonObject:
+        return await executor.poll(ctx, pipeline, run_id, context)
+
+    while True:
+        result = await ctx.external_effect(
+            "workflow.pipeline.poll", {"run_id": run_id}, poll, idempotent=True
+        )
+        if "error" in result or result.get("state") == "success":
+            return result
+        if result.get("state") == "failed":
+            return {**result, "error": "Pipeline failed", "retryable": True}
+        if not await wait():
+            return {"error": "Pipeline did not finish before the step timed out"}
+
 
 SUCCEEDED, FAILED, SKIPPED, REJECTED = "succeeded", "failed", "skipped", "rejected"
 _BAD = frozenset({FAILED, REJECTED})
@@ -44,6 +106,7 @@ class WorkflowStepAgent(RoutedAgent):
     """One execution of an agent step: asks the host's executor and replies with what it answers."""
 
     executor: StepExecutor
+    pipeline_executor: PipelineExecutor | None = None
     key: str = ""
     name: str = "workflow-step"
 
@@ -55,6 +118,23 @@ class WorkflowStepAgent(RoutedAgent):
     async def _on_step(self, ctx: RunContext, msg: Message) -> None:
         data = msg.payload.data if isinstance(msg.payload, DataPayload) else {}
         context = data.get("context") if isinstance(data.get("context"), dict) else {}
+        if data.get("kind") == "pipeline":
+            executor = self.pipeline_executor
+            params = data.get("params")
+            result = (
+                await _pipeline(
+                    ctx,
+                    executor,
+                    str(data["pipeline"]),
+                    dict(params) if isinstance(params, dict) else {},
+                    dict(context),
+                    float(data["timeout_s"]),
+                )
+                if executor is not None
+                else {"error": "Pipeline steps are unavailable"}
+            )
+            await ctx.reply(msg, result)
+            return
         await ctx.reply(
             msg,
             await self.executor(
@@ -63,9 +143,13 @@ class WorkflowStepAgent(RoutedAgent):
         )
 
 
-def step_factory(executor: StepExecutor) -> Callable[[Actor], WorkflowStepAgent]:
+def step_factory(
+    executor: StepExecutor, pipeline_executor: PipelineExecutor | None = None
+) -> Callable[[Actor], WorkflowStepAgent]:
     """For `runtime.register_factory(STEP_TYPE, step_factory(executor))`: any worker can then run, or resume, a step."""
-    return lambda actor: WorkflowStepAgent(executor=executor, key=actor.key)
+    return lambda actor: WorkflowStepAgent(
+        executor=executor, pipeline_executor=pipeline_executor, key=actor.key
+    )
 
 
 def workflow_factory(actor: Actor) -> WorkflowAgent:
@@ -180,9 +264,9 @@ class WorkflowAgent(RoutedAgent):
                     "comment": decision.get("comment", ""),
                 },
             )
-        return await self._run_agent(ctx, step, scope, context)
+        return await self._run_external(ctx, step, scope, context)
 
-    async def _run_agent(
+    async def _run_external(
         self, ctx: RunContext, step: Step, scope: dict[str, Any], context: dict[str, Any]
     ) -> dict[str, Any]:
         text = render(step.prompt, scope)
@@ -197,6 +281,10 @@ class WorkflowAgent(RoutedAgent):
                 sender=self.id,
                 payload=DataPayload(
                     data={
+                        "kind": step.kind,
+                        "pipeline": step.pipeline,
+                        "params": _render_params(step.params, scope),
+                        "timeout_s": step.timeout_s,
                         "agent": step.agent,
                         "prompt": text,
                         "run_as": step.run_as,
@@ -214,9 +302,27 @@ class WorkflowAgent(RoutedAgent):
                 and outcome.result is not None
                 and isinstance(outcome.result.output, DataPayload)
             ):
-                return _result(SUCCEEDED, dict(outcome.result.output.data))
+                result = dict(outcome.result.output.data)
+                if step.kind != "pipeline" or "error" not in result:
+                    return _result(SUCCEEDED, result)
+                error = str(result["error"])
+                if result.get("retryable") is True:
+                    continue
+                break
             error = outcome.kind
+            if step.kind == "pipeline":
+                # Lost replies or timeouts can hide an accepted POST. Never start another in doubt.
+                await ctx.cancel(child, reason="pipeline step stopped waiting")
+                error = "Pipeline step could not confirm its outcome"
+                break
         return _result(FAILED, error=error)
+
+
+def _render_params(params: JsonObject, scope: JsonObject) -> JsonObject:
+    return {
+        key: render(value, scope) if isinstance(value, str) else value
+        for key, value in params.items()
+    }
 
 
 def _brief(result: dict[str, Any]) -> dict[str, Any]:
@@ -240,6 +346,7 @@ def _value_of(expr: Any, scope: dict[str, Any]) -> Any:
 __all__ = [
     "STEP_TYPE",
     "StepExecutor",
+    "PipelineExecutor",
     "WorkflowAgent",
     "WorkflowStepAgent",
     "step_factory",

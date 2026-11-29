@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from loamz.engine.errors import InvalidRequestError
+from loamz.runtime.auth.types import CredentialBroker
 from loamz.runtime.kernel.caller import Caller
 from loamz.runtime.kernel.runtime.context import RunContext
-from loamz.runtime.kernel.types.content import Role
+from loamz.runtime.kernel.types.auth import AsPrincipalToken, AsUser
+from loamz.runtime.kernel.types.content import JsonObject, Role
+from loamz.runtime.kernel.types.user import UserCtx
 
 if TYPE_CHECKING:
     from loamz.server.agents.bootstrap.container import Container
@@ -62,11 +68,132 @@ def step_executor(container: Container):  # noqa: ANN201
     return run
 
 
+_WORKSPACE = re.compile(r"[0-9a-f-]{8,64}")
+_PIPELINE = re.compile(r"[a-zA-Z0-9_-]{1,120}")
+
+
+class DataPipelineExecutor:
+    def __init__(
+        self,
+        url: str,
+        audience: str,
+        broker: CredentialBroker | None,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._url = url.rstrip("/")
+        self._audience = audience
+        self._broker = broker
+        self._transport = transport
+
+    async def _request(
+        self,
+        ctx: RunContext,
+        pipeline: str,
+        context: JsonObject,
+        params: JsonObject | None = None,
+    ) -> httpx.Response | None:
+        workspace = str(context.get("workspace", ""))
+        if (
+            not self._url
+            or not _WORKSPACE.fullmatch(workspace)
+            or not _PIPELINE.fullmatch(pipeline)
+        ):
+            return None
+        auth = ctx.auth
+        if isinstance(auth, AsPrincipalToken) and auth.audience == self._audience:
+            token = auth.token
+        elif isinstance(auth, AsUser) and self._broker is not None:
+            tenant, user = context.get("tenant"), context.get("user")
+            if not isinstance(tenant, str) or not isinstance(user, str) or not tenant or not user:
+                return None
+            token = await self._broker.credential(
+                UserCtx.of(user, tenant),
+                auth,
+                audience=self._audience,
+                scopes=frozenset(),
+                ttl_s=120,
+            )
+        else:
+            return None
+        url = f"{self._url}/api/v1/workspaces/{workspace}/pipelines/{pipeline}/runs"
+        async with httpx.AsyncClient(
+            transport=self._transport,
+            follow_redirects=False,
+            timeout=10,
+            headers={"Authorization": f"Bearer {token}"},
+        ) as client:
+            return (
+                await client.get(url, params={"limit": 100})
+                if params is None
+                else await client.post(url, json={"params": params})
+            )
+
+    async def start(
+        self,
+        ctx: RunContext,
+        pipeline: str,
+        params: JsonObject,
+        context: JsonObject,
+    ) -> JsonObject:
+        try:
+            reply = await self._request(ctx, pipeline, context, params)
+        except httpx.HTTPError:
+            return {"error": "Pipeline start could not be confirmed"}
+        if reply is None or reply.status_code in (401, 403, 404):
+            return {"error": "Pipeline not found"}
+        try:
+            body = reply.json()
+        except ValueError:
+            body = None
+        if reply.status_code == 409 and isinstance(body, dict):
+            detail = str(body.get("detail", ""))
+            if detail.startswith("the pipeline is starting:") or detail == "starting":
+                return {"state": "starting"}
+        if reply.status_code == 202 and isinstance(body, dict) and isinstance(body.get("id"), str):
+            return {"run_id": body["id"]}
+        return {"error": "Pipeline start could not be confirmed"}
+
+    async def poll(
+        self,
+        ctx: RunContext,
+        pipeline: str,
+        run_id: str,
+        context: JsonObject,
+    ) -> JsonObject:
+        try:
+            reply = await self._request(ctx, pipeline, context)
+        except httpx.HTTPError:
+            return {"state": "pending"}
+        if reply is None or reply.status_code in (401, 403, 404):
+            return {"error": "Pipeline not found"}
+        if reply.status_code >= 500:
+            return {"state": "pending"}
+        if reply.status_code != 200:
+            return {"error": "Pipeline status is unavailable"}
+        try:
+            body = reply.json()
+        except ValueError:
+            return {"error": "Pipeline status is unavailable"}
+        rows = body.get("items") if isinstance(body, dict) else None
+        if not isinstance(rows, list):
+            return {"error": "Pipeline status is unavailable"}
+        for row in rows:
+            if isinstance(row, dict) and row.get("id") == run_id:
+                return {
+                    "run_id": run_id,
+                    "state": row.get("state"),
+                    "duration_ms": row.get("duration_ms"),
+                }
+        return {"state": "pending"}
+
+
 def register_workflows(container: Container) -> None:
     """Teach the runtime how to build a workflow run and a step on any worker, so a run can be resumed anywhere."""
     from loamz.runtime.kernel.agents import STEP_TYPE, step_factory, workflow_factory
 
+    data = container.settings.data
+    pipeline = DataPipelineExecutor(data.url, data.audience, container.exchange_broker)
     container.runtime.register_factory(
-        STEP_TYPE, step_factory(step_executor(container)), cache=False
+        STEP_TYPE, step_factory(step_executor(container), pipeline), cache=False
     )
     container.runtime.register_factory("workflow", workflow_factory, cache=False)
