@@ -282,6 +282,88 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/audit:
+    get:
+      tags:
+      - governance
+      summary: The workspace's audit trail, oldest first. Admins only.
+      operationId: audit_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: Entries after this number (0 for the first page).
+        required: false
+        schema:
+          type: integer
+          format: int64
+      - name: limit
+        in: query
+        description: How many to return, at most 500; 100 when not given.
+        required: false
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: A page of entries.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntryList'
+        '400':
+          description: The page is not valid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person administers.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/audit/verify:
+    get:
+      tags:
+      - governance
+      summary: 'Checks the whole chain: no entry altered, removed or inserted. Admins only.'
+      operationId: audit_verify
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Whether the chain is whole.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Verified'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person administers.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -1113,6 +1195,50 @@ components:
           items:
             type: string
           description: The names of the tools it may use (see the tools list).
+    EntryList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EntryView'
+        next:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: Pass this as `after` for the next page; absent when this was the last.
+    EntryView:
+      type: object
+      description: One change, as it was recorded.
+      required:
+      - seq
+      - at_ms
+      - actor
+      - action
+      - target
+      - detail
+      properties:
+        action:
+          type: string
+          description: What was done, such as `agent.create` or `workflow.approve`.
+        actor:
+          type: string
+          description: Who did it (the Keycloak subject).
+        at_ms:
+          type: integer
+          format: int64
+        detail:
+          type: string
+        seq:
+          type: integer
+          format: int64
+          description: Its place in the workspace's chain, from 1.
+        target:
+          type: string
+          description: What it was done to (an id).
     Kind:
       oneOf:
       - type: object
@@ -1542,6 +1668,20 @@ components:
           type: string
         name:
           type: string
+    Verified:
+      type: object
+      required:
+      - intact
+      properties:
+        broken_at:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: The first entry that does not, when not intact.
+        intact:
+          type: boolean
+          description: True when every entry follows the one before and says what its hash says.
     VersionView:
       type: object
       description: One saved definition of an agent.

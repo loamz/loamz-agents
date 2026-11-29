@@ -30,6 +30,12 @@ impl Standing {
     pub fn may_build(self) -> bool {
         matches!(self, Self::Admin | Self::Member)
     }
+
+    /// Reading the audit trail.
+    #[must_use]
+    pub fn may_audit(self) -> bool {
+        self == Self::Admin
+    }
 }
 
 /// What was last heard of a person's standing in a workspace, and when.

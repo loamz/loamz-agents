@@ -1,6 +1,7 @@
 //! The Loamz Agents REST API.
 
 pub mod agents;
+pub mod audit;
 pub mod auth;
 pub mod data;
 pub mod engine;
@@ -23,6 +24,7 @@ pub fn routes() -> Routes {
     threads::routes()
         .merge(agents::routes())
         .merge(workflows::routes())
+        .merge(audit::routes())
 }
 
 /// The router, with the state it serves.
