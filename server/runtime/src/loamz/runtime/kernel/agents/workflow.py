@@ -27,8 +27,9 @@ from loamz.runtime.kernel.types.identity import Actor
 STEP_TYPE = "wfstep"
 """The actor type of one execution of an agent step. A fresh actor per execution (`spawn_child` derives a unique address), so steps of
 different workflows never queue behind each other in one mailbox; the host registers how to build it (`step_factory`)."""
-StepExecutor = Callable[[RunContext, str, str], Awaitable[dict[str, Any]]]
-"""What the host does for an agent step: `(ctx, agent id, prompt) -> {"text": ...}` (any JSON object). It acts with the run's own authority (`ctx.auth`)."""
+StepExecutor = Callable[[RunContext, str, str, dict[str, Any]], Awaitable[dict[str, Any]]]
+"""What the host does for an agent step: `(ctx, agent id, prompt, context) -> {"text": ...}` (any JSON object). `context` is what the host put in the start
+message (who owns the workflow, which tenant). It acts with the run's own authority (`ctx.auth`)."""
 
 SUCCEEDED, FAILED, SKIPPED, REJECTED = "succeeded", "failed", "skipped", "rejected"
 _BAD = frozenset({FAILED, REJECTED})
@@ -86,6 +87,7 @@ class WorkflowAgent(RoutedAgent):
         params = workflow.with_params(
             data.get("params") if isinstance(data.get("params"), dict) else None
         )
+        context = data.get("context") if isinstance(data.get("context"), dict) else {}
         results: dict[str, dict[str, Any]] = {}
         skipped_by_branch: set[str] = set()
         for level in workflow.levels():
@@ -94,15 +96,15 @@ class WorkflowAgent(RoutedAgent):
                 status = self._should_run(step, results, skipped_by_branch)
                 if status is not None:
                     results[step.id] = _result(status)
+                    await ctx.log_once("workflow.step.finished", {"step": step.id, **_brief(results[step.id])})
                     continue
                 await ctx.log_once("workflow.step.started", {"step": step.id, "kind": step.kind})
-                results[step.id] = await self._run_step(ctx, step, scope, skipped_by_branch)
-                await ctx.log_once(
-                    "workflow.step.finished",
-                    {"step": step.id, "status": results[step.id]["status"]},
-                )
+                results[step.id] = await self._run_step(ctx, step, scope, skipped_by_branch, context)
+                await ctx.log_once("workflow.step.finished", {"step": step.id, **_brief(results[step.id])})
         failed = any(r["status"] in _BAD for r in results.values())
-        await ctx.reply(msg, {"status": FAILED if failed else SUCCEEDED, "steps": results})
+        final = {"status": FAILED if failed else SUCCEEDED, "steps": results}
+        await ctx.log_once("workflow.result", {"status": final["status"], "steps": {k: _brief(v) for k, v in results.items()}})
+        await ctx.reply(msg, final)
 
     @staticmethod
     def _should_run(
@@ -119,7 +121,12 @@ class WorkflowAgent(RoutedAgent):
         return None if all(s == SUCCEEDED for s in states) else SKIPPED
 
     async def _run_step(
-        self, ctx: RunContext, step: Step, scope: dict[str, Any], skipped_by_branch: set[str]
+        self,
+        ctx: RunContext,
+        step: Step,
+        scope: dict[str, Any],
+        skipped_by_branch: set[str],
+        context: dict[str, Any],
     ) -> dict[str, Any]:
         if step.kind == "set":
             return _result(SUCCEEDED, _value_of(step.value, scope))
@@ -143,6 +150,7 @@ class WorkflowAgent(RoutedAgent):
             )
             decision = await ctx.sleep_until_signal(f"approval:{step.id}")
             approved = bool(decision.get("approved"))
+            await ctx.log_once("workflow.approval.decided", {"step": step.id, "approved": approved, "by": str(decision.get("by", "")), "comment": str(decision.get("comment", ""))[:500]})
             return _result(
                 SUCCEEDED if approved else REJECTED,
                 {
@@ -151,10 +159,10 @@ class WorkflowAgent(RoutedAgent):
                     "comment": decision.get("comment", ""),
                 },
             )
-        return await self._run_agent(ctx, step, scope)
+        return await self._run_agent(ctx, step, scope, context)
 
     async def _run_agent(
-        self, ctx: RunContext, step: Step, scope: dict[str, Any]
+        self, ctx: RunContext, step: Step, scope: dict[str, Any], context: dict[str, Any]
     ) -> dict[str, Any]:
         text = render(step.prompt, scope)
         error = ""
@@ -167,7 +175,7 @@ class WorkflowAgent(RoutedAgent):
                 target=Actor(type=STEP_TYPE, key=""),
                 sender=self.id,
                 payload=DataPayload(
-                    data={"agent": step.agent, "prompt": text, "run_as": step.run_as}
+                    data={"agent": step.agent, "prompt": text, "run_as": step.run_as, "context": context}
                 ),
             )
             # The step's own retry setting is the only retry: the child is not re-run by the engine on top of it.
@@ -183,6 +191,18 @@ class WorkflowAgent(RoutedAgent):
                 return _result(SUCCEEDED, dict(outcome.result.output.data))
             error = outcome.kind
         return _result(FAILED, error=error)
+
+
+def _brief(result: dict[str, Any]) -> dict[str, Any]:
+    """A step's outcome as the run's record keeps it: the status, the error, and the result cut to a size a journal should hold."""
+    import json
+
+    text = json.dumps(result.get("result"), default=str)
+    return {
+        "status": result["status"],
+        "error": str(result.get("error", ""))[:500],
+        "result": result.get("result") if len(text) <= 4000 else {"truncated": text[:4000]},
+    }
 
 
 def _value_of(expr: Any, scope: dict[str, Any]) -> Any:

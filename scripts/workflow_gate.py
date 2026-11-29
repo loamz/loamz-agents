@@ -36,7 +36,7 @@ from loamz.runtime.stores.store import AgentStore
 from loamz.runtime.testing.runtime import runtime_store
 
 
-async def executor(ctx: RunContext, agent: str, prompt: str) -> dict[str, Any]:
+async def executor(ctx: RunContext, agent: str, prompt: str, context: dict[str, Any]) -> dict[str, Any]:
     """The host's executor for agent steps: the agent named "slow" takes 1.5 s, any other answers at once."""
     if agent == "slow":
         await asyncio.sleep(1.5)

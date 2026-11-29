@@ -123,7 +123,7 @@ def test_a_definition_is_checked_when_it_is_saved():
 # ── the interpreter ─────────────────────────────────────────────────────────
 
 
-async def echo(ctx: RunContext, agent: str, prompt: str) -> dict[str, Any]:
+async def echo(ctx: RunContext, agent: str, prompt: str, context: dict[str, Any]) -> dict[str, Any]:
     """The host's executor: answers with what it was asked."""
     return {"text": f"got: {prompt}"}
 
@@ -132,7 +132,7 @@ def flaky(fails: int):
     """An executor that fails its first `fails` calls, and the list of calls it has had."""
     calls: list[int] = []
 
-    async def run(ctx: RunContext, agent: str, prompt: str) -> dict[str, Any]:
+    async def run(ctx: RunContext, agent: str, prompt: str, context: dict[str, Any]) -> dict[str, Any]:
         calls.append(len(calls))
         if len(calls) <= fails:
             raise RuntimeError("not yet")
