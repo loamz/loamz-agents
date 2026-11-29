@@ -2,9 +2,11 @@
 
 use async_stream::try_stream;
 use futures_util::StreamExt;
-use loamz_agents_kernel::{Model, ModelError, ModelEvent, ModelRequest, Usage, model::ModelStream};
+use loamz_agents_kernel::{
+    Message, Model, ModelError, ModelEvent, ModelRequest, Role, ToolCall, Usage, model::ModelStream,
+};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 /// The key is never printed: this type has no `Debug`.
 pub struct OpenAi {
@@ -42,6 +44,46 @@ struct Choice {
 #[derive(Deserialize)]
 struct Delta {
     content: Option<String>,
+    #[serde(default)]
+    tool_calls: Vec<CallDelta>,
+}
+
+/// A piece of a tool call: the first has its id and name, the rest add to its arguments.
+#[derive(Deserialize)]
+struct CallDelta {
+    index: usize,
+    id: Option<String>,
+    function: Option<FunctionDelta>,
+}
+
+#[derive(Deserialize)]
+struct FunctionDelta {
+    name: Option<String>,
+    arguments: Option<String>,
+}
+
+#[derive(Default)]
+struct PendingCall {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+/// How the vendor wants a message.
+fn wire(m: &Message) -> Value {
+    match m.role {
+        Role::Tool => json!({"role": "tool", "tool_call_id": m.call_id, "content": m.text}),
+        Role::Assistant if !m.calls.is_empty() => json!({
+            "role": "assistant",
+            "content": if m.text.is_empty() { Value::Null } else { Value::String(m.text.clone()) },
+            "tool_calls": m.calls.iter().map(|c| json!({
+                "id": c.id,
+                "type": "function",
+                "function": {"name": c.name, "arguments": c.arguments.to_string()},
+            })).collect::<Vec<_>>(),
+        }),
+        role => json!({"role": role.as_str(), "content": m.text}),
+    }
 }
 
 #[derive(Deserialize)]
@@ -80,13 +122,20 @@ impl Model for OpenAi {
         let http = self.http.clone();
         let url = format!("{}/v1/chat/completions", self.base);
         let key = self.key.clone();
-        let body = json!({
+        let mut body = json!({
             "model": self.model,
             "stream": true,
             "stream_options": {"include_usage": true},
             "max_completion_tokens": request.max_output_tokens,
-            "messages": request.messages.iter().map(|m| json!({"role": m.role.as_str(), "content": m.text})).collect::<Vec<_>>(),
+            "messages": request.messages.iter().map(wire).collect::<Vec<_>>(),
         });
+        if !request.tools.is_empty() {
+            body["tools"] = request
+                .tools
+                .iter()
+                .map(|t| json!({"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}))
+                .collect();
+        }
         Box::pin(try_stream! {
             let response = http
                 .post(&url)
@@ -104,6 +153,7 @@ impl Model for OpenAi {
             let mut bytes = response.bytes_stream();
             let mut pending = String::new();
             let mut usage = Usage::default();
+            let mut calls: Vec<PendingCall> = Vec::new();
             while let Some(piece) = bytes.next().await {
                 let piece = piece.map_err(|_| ModelError::Transport("the model provider's answer broke off".into()))?;
                 pending.push_str(&String::from_utf8_lossy(&piece));
@@ -112,6 +162,11 @@ impl Model for OpenAi {
                     let Some(data) = line.trim().strip_prefix("data:") else { continue };
                     let data = data.trim();
                     if data == "[DONE]" {
+                        for c in calls.drain(..) {
+                            // Arguments that are not JSON go to the tool as nothing; the tool says what it needs and the model tries again.
+                            let arguments = serde_json::from_str(&c.arguments).unwrap_or(Value::Null);
+                            yield ModelEvent::Call(ToolCall { id: c.id, name: c.name, arguments });
+                        }
                         yield ModelEvent::Done(usage);
                         return;
                     }
@@ -123,6 +178,26 @@ impl Model for OpenAi {
                     for choice in chunk.choices {
                         if let Some(text) = choice.delta.content.filter(|t| !t.is_empty()) {
                             yield ModelEvent::Delta(text);
+                        }
+                        for piece in choice.delta.tool_calls {
+                            if piece.index > 32 {
+                                Err(ModelError::Provider("the model asked for too many tools at once".into()))?;
+                            }
+                            if calls.len() <= piece.index {
+                                calls.resize_with(piece.index + 1, PendingCall::default);
+                            }
+                            let pending = &mut calls[piece.index];
+                            if let Some(id) = piece.id {
+                                pending.id = id;
+                            }
+                            if let Some(f) = piece.function {
+                                if let Some(name) = f.name {
+                                    pending.name.push_str(&name);
+                                }
+                                if let Some(a) = f.arguments {
+                                    pending.arguments.push_str(&a);
+                                }
+                            }
                         }
                     }
                 }

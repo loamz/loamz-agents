@@ -4,6 +4,253 @@ info:
   description: Agents that act for a person on governed data. Every call carries a Keycloak bearer token for the audience `loamz-agents`. Errors are RFC 9457 problem documents. A caller who may not see a thing is told it does not exist (404).
   version: 1.0.0
 paths:
+  /api/v1/workspaces/{ws}/agents:
+    get:
+      tags:
+      - agents
+      summary: 'The agents of the workspace: the ones the caller made and the ones published to everyone.'
+      operationId: agents_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The agents, by name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - agents
+      summary: Make an agent. Its first version is saved but not published.
+      operationId: agents_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewAgent'
+        required: true
+      responses:
+        '201':
+          description: The agent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentView'
+        '400':
+          description: The body is not valid, or the caller may only read in this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The name is taken in this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/agents/{id}:
+    get:
+      tags:
+      - agents
+      summary: An agent and its versions.
+      operationId: agents_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The agent's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The agent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentDetail'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+      - agents
+      summary: Save a new version of an agent. Only the person who made it can; nothing changes for the workspace until it is published.
+      operationId: agents_save_version
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The agent's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Definition'
+        required: true
+      responses:
+        '200':
+          description: The number of the new version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedVersion'
+        '400':
+          description: The body is not valid, or the agent is not the caller's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - agents
+      summary: Delete an agent with its versions. The agent's owner or a workspace admin. Conversations that used it stay, with the plain assistant.
+      operationId: agents_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The agent's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          description: The caller may not delete it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/agents/{id}/publish:
+    post:
+      tags:
+      - agents
+      summary: Publish a version for the workspace to talk to, or with version 0 take the agent back. The agent's owner or a workspace admin.
+      operationId: agents_publish
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The agent's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Publish'
+        required: true
+      responses:
+        '204':
+          description: Done.
+        '400':
+          description: There is no such version, or the caller may not publish.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -29,10 +276,16 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
     post:
       tags:
       - threads
-      summary: Start a conversation.
+      summary: Start a conversation, with the plain assistant or with an agent of the workspace.
       operationId: threads_create
       parameters:
       - name: ws
@@ -66,11 +319,17 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to, or the agent is not visible to them.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads/{id}:
     get:
       tags:
       - threads
-      summary: A conversation and everything said in it.
+      summary: A conversation and everything said in it, including what the tools answered.
       operationId: threads_get
       parameters:
       - name: ws
@@ -107,8 +366,8 @@ paths:
     post:
       tags:
       - threads
-      summary: Say something in a conversation; the agent's answer streams back.
-      description: The answer is a server-sent event stream of `run.started`, `message.delta` and then `run.completed` or `run.failed` (see StreamEvent). The answer is kept in the thread even if the client disconnects. A thread answers one message at a time.
+      summary: Say something in a conversation; the answer streams back.
+      description: The answer is a server-sent event stream of `run.started`, `message.delta`, `tool.started` and `tool.finished`, and then `run.completed` or `run.failed` (see StreamEvent). The answer and what the tools returned are kept in the thread even if the client disconnects. A thread answers one message at a time. An agent reads data as the person and only in the catalogs it was given.
       operationId: threads_send_message
       parameters:
       - name: ws
@@ -154,7 +413,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: The thread is still answering the last message.
+          description: The thread is still answering the last message, or its agent is gone or not published.
           content:
             application/problem+json:
               schema:
@@ -198,17 +457,132 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/tools:
+    get:
+      tags:
+      - agents
+      summary: The tools an agent can be given.
+      operationId: tools_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The tools.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   schemas:
+    AgentDetail:
+      allOf:
+      - $ref: '#/components/schemas/AgentView'
+      - type: object
+        required:
+        - versions
+        properties:
+          versions:
+            type: array
+            items:
+              $ref: '#/components/schemas/VersionView'
+            description: The owner sees every version, newest first; anyone else only the published one.
+    AgentList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AgentView'
+    AgentView:
+      type: object
+      description: An agent, as the list shows it.
+      required:
+      - id
+      - name
+      - mine
+      - published_version
+      - latest_version
+      - created_ms
+      - updated_ms
+      properties:
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        latest_version:
+          type: integer
+          format: int64
+          description: The newest version saved (only the owner sees what is newer than the published one).
+        mine:
+          type: boolean
+          description: Whether the caller made it.
+        name:
+          type: string
+        published_version:
+          type: integer
+          format: int64
+          description: The version the workspace talks to; 0 when none is published.
+        updated_ms:
+          type: integer
+          format: int64
+    Definition:
+      type: object
+      description: The definition of a version.
+      required:
+      - instructions
+      properties:
+        catalogs:
+          type: array
+          items:
+            type: string
+          description: The catalogs of Loamz Data it may read, by id.
+        instructions:
+          type: string
+          description: What the agent is for and how it behaves.
+        tools:
+          type: array
+          items:
+            type: string
+          description: The names of the tools it may use (see the tools list).
     MessageView:
       type: object
-      description: One thing said in a thread.
+      description: One thing said in a thread, or done in it.
       required:
       - id
       - role
       - text
+      - calls
       - created_ms
       properties:
+        call_id:
+          type:
+          - string
+          - 'null'
+          description: 'For a `tool` message: the call it answers.'
+        calls:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolCallView'
+          description: The tools the assistant asked for in this turn.
         created_ms:
           type: integer
           format: int64
@@ -216,9 +590,19 @@ components:
           type: string
         role:
           type: string
-          description: '`user` or `assistant`.'
+          description: '`user`, `assistant`, or `tool` (a tool''s answer).'
         text:
           type: string
+    NewAgent:
+      allOf:
+      - $ref: '#/components/schemas/Definition'
+      - type: object
+        required:
+        - name
+        properties:
+          name:
+            type: string
+            description: Unique in the workspace.
     NewMessage:
       type: object
       description: What the person says.
@@ -231,6 +615,11 @@ components:
       type: object
       description: What to make a thread with. Both are optional.
       properties:
+        agent_id:
+          type:
+          - string
+          - 'null'
+          description: An agent of the workspace to talk to; left out, the plain assistant.
         title:
           type:
           - string
@@ -256,6 +645,23 @@ components:
         type:
           type: string
           description: A URI naming the kind of problem (`about:blank` when the status says it all).
+    Publish:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: The version to publish, or 0 to take the agent back from the workspace.
+    SavedVersion:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
     StreamEvent:
       oneOf:
       - type: object
@@ -283,6 +689,42 @@ components:
             type: string
             enum:
             - message.delta
+      - type: object
+        required:
+        - id
+        - name
+        - arguments
+        - type
+        properties:
+          arguments: {}
+          id:
+            type: string
+          name:
+            type: string
+          type:
+            type: string
+            enum:
+            - tool.started
+      - type: object
+        required:
+        - id
+        - name
+        - ok
+        - output
+        - type
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+          ok:
+            type: boolean
+          output:
+            type: string
+          type:
+            type: string
+            enum:
+            - tool.finished
       - type: object
         required:
         - text
@@ -315,17 +757,20 @@ components:
             type: string
             enum:
             - run.failed
-      description: 'One event of a stream, in the order sent: `run.started`, any number of `message.delta`, then one of `run.completed` and `run.failed`.'
+      description: 'One event of a stream, in the order sent: `run.started`, any number of `message.delta`, `tool.started` and `tool.finished`, then one of `run.completed` and `run.failed`.'
     ThreadDetail:
       type: object
       description: A thread and everything said in it.
       required:
       - id
       - title
+      - agent_id
       - created_ms
       - updated_ms
       - messages
       properties:
+        agent_id:
+          type: string
         created_ms:
           type: integer
           format: int64
@@ -356,9 +801,13 @@ components:
       required:
       - id
       - title
+      - agent_id
       - created_ms
       - updated_ms
       properties:
+        agent_id:
+          type: string
+          description: The agent it talks to; empty for the plain assistant.
         created_ms:
           type: integer
           format: int64
@@ -368,5 +817,69 @@ components:
           type: string
           description: What was first said in it, until it is renamed.
         updated_ms:
+          type: integer
+          format: int64
+    ToolCallView:
+      type: object
+      description: A tool the assistant asked for.
+      required:
+      - id
+      - name
+      - arguments
+      properties:
+        arguments: {}
+        id:
+          type: string
+        name:
+          type: string
+    ToolList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ToolView'
+    ToolView:
+      type: object
+      description: A tool an agent may be given.
+      required:
+      - name
+      - description
+      properties:
+        description:
+          type: string
+        name:
+          type: string
+    VersionView:
+      type: object
+      description: One saved definition of an agent.
+      required:
+      - version
+      - instructions
+      - tools
+      - catalogs
+      - created_by
+      - created_ms
+      properties:
+        catalogs:
+          type: array
+          items:
+            type: string
+          description: The catalogs of Loamz Data it may read (ids). With none, it reads nothing.
+        created_by:
+          type: string
+        created_ms:
+          type: integer
+          format: int64
+        instructions:
+          type: string
+        tools:
+          type: array
+          items:
+            type: string
+          description: The tools it may use.
+        version:
           type: integer
           format: int64

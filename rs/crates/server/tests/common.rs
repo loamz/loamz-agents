@@ -1,6 +1,15 @@
 //! A server in the test's own process: a real router, a real SQLite database, tokens signed with a key the server is given, and a model
 //! written for the test (the kernel's `Model` trait is the seam; the real vendor is tried by the provider crate's ignored test).
-#![allow(clippy::expect_used, clippy::must_use_candidate, clippy::doc_markdown)]
+#![allow(
+    clippy::expect_used,
+    clippy::type_complexity,
+    clippy::unnecessary_wraps,
+    clippy::must_use_candidate,
+    clippy::doc_markdown,
+    clippy::too_many_lines,
+    clippy::similar_names,
+    clippy::unnecessary_literal_bound
+)]
 
 use std::{
     collections::HashMap,
@@ -9,6 +18,12 @@ use std::{
 };
 
 use axum::{
+    Json,
+    extract::{Path as UrlPath, State as UrlState},
+    http::HeaderMap,
+    routing::{get, post},
+};
+use axum::{
     Router,
     body::Body,
     http::{Request, StatusCode},
@@ -16,9 +31,16 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-use loamz_agents_kernel::{Limits, Model, ModelEvent, ModelRequest, Usage, model::ModelStream};
-use loamz_agents_server::{auth::Verifier, router, state::App};
-use loamz_agents_stores::{Db, Threads};
+use loamz_agents_kernel::{
+    Limits, Model, ModelEvent, ModelRequest, Role, ToolCall, Usage, model::ModelStream,
+};
+use loamz_agents_server::{
+    auth::Verifier,
+    data::{Data, Exchange},
+    router,
+    state::App,
+};
+use loamz_agents_stores::{Agents, Db, Threads};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -90,25 +112,75 @@ pub fn expired_token(sub: &str) -> String {
     sign(&keys().good_pem, sub, AUDIENCE, -3600)
 }
 
-/// A model that says how many messages it was given, or waits to be let go.
+/// What a call to the fake Data server carried.
+#[derive(Clone, Debug)]
+pub struct Seen {
+    pub path: String,
+    pub authorization: String,
+    /// The narrowing header; `None` when it was not sent at all.
+    pub catalogs: Option<String>,
+}
+
+/// What a model call was given, and how the model behaves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Says how many messages it was given.
+    Count,
+    /// Asks for the `query` tool on its first turn, then says what the tool answered.
+    QueriesThenSays,
+}
+
 pub struct Scripted {
     pub gate: Option<Arc<Notify>>,
+    pub mode: Mode,
+    pub requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
 impl Model for Scripted {
-    #[allow(clippy::unnecessary_literal_bound)]
     fn name(&self) -> &str {
         "scripted"
     }
 
     fn stream(&self, request: ModelRequest) -> ModelStream {
+        self.requests.lock().expect("lock").push(request.clone());
         let gate = self.gate.clone();
+        let last_is_tool = request
+            .messages
+            .last()
+            .is_some_and(|m| m.role == Role::Tool);
+        if self.mode == Mode::QueriesThenSays && !request.tools.is_empty() {
+            if last_is_tool {
+                let said = format!(
+                    "the data said: {}",
+                    request.messages.last().expect("last").text
+                );
+                return Box::pin(futures_util::stream::iter(vec![
+                    Ok(ModelEvent::Delta(said)),
+                    Ok(ModelEvent::Done(Usage {
+                        input_tokens: 4,
+                        output_tokens: 2,
+                    })),
+                ]));
+            }
+            let call = ToolCall {
+                id: "call_1".into(),
+                name: "query".into(),
+                arguments: json!({"sql": "SELECT n FROM shop.main.sales"}),
+            };
+            return Box::pin(futures_util::stream::iter(vec![
+                Ok(ModelEvent::Call(call)),
+                Ok(ModelEvent::Done(Usage {
+                    input_tokens: 3,
+                    output_tokens: 1,
+                })),
+            ]));
+        }
         let said = format!("{} messages", request.messages.len());
-        Box::pin(async_stream_like(gate, said))
+        Box::pin(gated(gate, said))
     }
 }
 
-fn async_stream_like(
+fn gated(
     gate: Option<Arc<Notify>>,
     said: String,
 ) -> impl futures_util::Stream<Item = Result<ModelEvent, loamz_agents_kernel::ModelError>> + Send {
@@ -137,11 +209,135 @@ fn async_stream_like(
     })
 }
 
+fn subject_of(jwt: &str) -> String {
+    let payload = jwt.split('.').nth(1).unwrap_or_default();
+    let bytes = URL_SAFE_NO_PAD.decode(payload).unwrap_or_default();
+    serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|v| v["sub"].as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// Who belongs to which workspace, as the fake Data says.
+fn spaces_of(sub: &str) -> Value {
+    match sub {
+        "ana" => json!([{"id": "w1", "role": "admin"}]),
+        "bob" => json!([{"id": "w1", "role": "member"}, {"id": "w2", "role": "member"}]),
+        "carol" => json!([{"id": "w1", "role": "viewer"}]),
+        _ => json!([]),
+    }
+}
+
+#[derive(Clone)]
+struct FakeData {
+    seen: Arc<Mutex<Vec<Seen>>>,
+}
+
+fn note(app: &FakeData, path: &str, headers: &HeaderMap) {
+    app.seen.lock().expect("lock").push(Seen {
+        path: path.to_owned(),
+        authorization: headers
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned(),
+        catalogs: headers
+            .get("x-loamz-catalogs")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned),
+    });
+}
+
+async fn listen(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    format!("http://{addr}")
+}
+
+/// A stand-in for Keycloak's token endpoint (the exchange) and for Loamz Data (membership, tables, statements). The real ones are tried by
+/// the end-to-end run against the development stack.
+async fn fake_world(
+    seen: Arc<Mutex<Vec<Seen>>>,
+    forms: Arc<Mutex<Vec<HashMap<String, String>>>>,
+) -> (String, String) {
+    let keycloak = Router::new().route(
+        "/protocol/openid-connect/token",
+        post(
+            move |axum::Form(form): axum::Form<HashMap<String, String>>| {
+                let forms = forms.clone();
+                async move {
+                    let subject = form.get("subject_token").cloned().unwrap_or_default();
+                    forms.lock().expect("lock").push(form);
+                    Json(json!({"access_token": format!("dt:{subject}")}))
+                }
+            },
+        ),
+    );
+    let data = FakeData { seen };
+    let api = Router::new()
+        .route(
+            "/api/v1/workspaces/{ws}",
+            get(|UrlState(d): UrlState<FakeData>, UrlPath(ws): UrlPath<String>, headers: HeaderMap| async move {
+                note(&d, "/workspace", &headers);
+                let token = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer dt:")).unwrap_or_default().to_owned();
+                match spaces_of(&subject_of(&token)).as_array().and_then(|a| a.iter().find(|w| w["id"] == ws.as_str()).cloned()) {
+                    Some(w) => (axum::http::StatusCode::OK, Json(json!({"id": ws, "role": w["role"]}))),
+                    None => (axum::http::StatusCode::NOT_FOUND, Json(json!({"detail": "not found"}))),
+                }
+            }),
+        )
+        .route(
+            "/api/v1/workspaces/{ws}/securables",
+            get(|UrlState(d): UrlState<FakeData>, UrlPath(_): UrlPath<String>, axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>, headers: HeaderMap| async move {
+                note(&d, "/securables", &headers);
+                let items = match q.get("parent_id").map(String::as_str) {
+                    None => json!([{"id": "c1", "name": "shop", "kind": "catalog"}]),
+                    Some("c1") => json!([{"id": "s1", "name": "main", "kind": "schema"}]),
+                    Some("s1") => json!([{"id": "t1", "name": "sales", "kind": "table"}]),
+                    _ => json!([]),
+                };
+                Json(json!({"items": items}))
+            }),
+        )
+        .route(
+            "/api/v1/workspaces/{ws}/tables/{id}",
+            get(|UrlState(d): UrlState<FakeData>, UrlPath((_, _)): UrlPath<(String, String)>, headers: HeaderMap| async move {
+                note(&d, "/tables", &headers);
+                Json(json!({"columns": [{"name": "n", "type": "bigint"}]}))
+            }),
+        )
+        .route(
+            "/api/v1/workspaces/{ws}/sql/statements",
+            post(|UrlState(d): UrlState<FakeData>, UrlPath(_): UrlPath<String>, headers: HeaderMap, Json(body): Json<Value>| async move {
+                note(&d, "/sql/statements", &headers);
+                if body["sql"].as_str().is_some_and(|s| s.contains("secret")) {
+                    return (axum::http::StatusCode::NOT_FOUND, Json(json!({"detail": "secret.main.x was not found, or you may not read it"})));
+                }
+                (axum::http::StatusCode::OK, Json(json!({"id": "r1", "state": "succeeded", "result": {"columns": [{"name": "n", "type": "bigint"}], "rows": [[42]], "truncated": false}})))
+            }),
+        )
+        .with_state(data);
+    (listen(keycloak).await, listen(api).await)
+}
+
 pub struct Server {
     pub router: Router,
+    /// What Data was asked, in order.
+    pub seen: Arc<Mutex<Vec<Seen>>>,
+    /// The forms the token endpoint received.
+    pub exchanges: Arc<Mutex<Vec<HashMap<String, String>>>>,
+    /// What the model was given each time.
+    pub requests: Arc<Mutex<Vec<ModelRequest>>>,
 }
 
 pub async fn server(gate: Option<Arc<Notify>>) -> Server {
+    server_with(gate, Mode::Count).await
+}
+
+pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
     let dir = std::env::temp_dir().join(format!("loamz-agents-api-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let file = dir.join(format!(
@@ -156,10 +352,28 @@ pub async fn server(gate: Option<Arc<Notify>>) -> Server {
         .expect("db");
     let verifier = Verifier::new(ISSUER, AUDIENCE);
     verifier.set_keys(&keys().jwks).expect("keys");
+    let seen = Arc::new(Mutex::new(vec![]));
+    let exchanges = Arc::new(Mutex::new(vec![]));
+    let requests = Arc::new(Mutex::new(vec![]));
+    let (keycloak, data) = fake_world(seen.clone(), exchanges.clone()).await;
     let app = Arc::new(App {
-        threads: Threads::new(db),
-        model: Arc::new(Scripted { gate }),
+        threads: Threads::new(db.clone()),
+        agents: Agents::new(db),
+        model: Arc::new(Scripted {
+            gate,
+            mode,
+            requests: requests.clone(),
+        }),
         verifier,
+        data: Arc::new(Data::new(
+            &data,
+            "loamz-data",
+            Exchange {
+                endpoint: format!("{keycloak}/protocol/openid-connect/token"),
+                client_id: "loamz-agents".into(),
+                client_secret: "s3cret".into(),
+            },
+        )),
         limits: Limits {
             timeout: Duration::from_secs(20),
             ..Limits::default()
@@ -168,6 +382,9 @@ pub async fn server(gate: Option<Arc<Notify>>) -> Server {
     });
     Server {
         router: router(app),
+        seen,
+        exchanges,
+        requests,
     }
 }
 

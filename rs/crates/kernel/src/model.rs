@@ -4,6 +4,9 @@ use std::pin::Pin;
 
 use futures_util::Stream;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::tool::ToolSpec;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -11,6 +14,8 @@ pub enum Role {
     System,
     User,
     Assistant,
+    /// The answer of a tool the assistant called.
+    Tool,
 }
 
 impl Role {
@@ -20,6 +25,7 @@ impl Role {
             Self::System => "system",
             Self::User => "user",
             Self::Assistant => "assistant",
+            Self::Tool => "tool",
         }
     }
 
@@ -29,15 +35,30 @@ impl Role {
             "system" => Some(Self::System),
             "user" => Some(Self::User),
             "assistant" => Some(Self::Assistant),
+            "tool" => Some(Self::Tool),
             _ => None,
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A tool the model asked to run.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: Value,
+}
+
+/// One thing in a conversation. An assistant message may carry the tool calls it made; a tool message says which call it answers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub role: Role,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub calls: Vec<ToolCall>,
+    /// For a tool message: the id of the call it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
 }
 
 impl Message {
@@ -46,6 +67,28 @@ impl Message {
         Self {
             role,
             text: text.into(),
+            calls: Vec::new(),
+            call_id: None,
+        }
+    }
+
+    #[must_use]
+    pub fn assistant(text: impl Into<String>, calls: Vec<ToolCall>) -> Self {
+        Self {
+            role: Role::Assistant,
+            text: text.into(),
+            calls,
+            call_id: None,
+        }
+    }
+
+    #[must_use]
+    pub fn tool(call_id: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            role: Role::Tool,
+            text: text.into(),
+            calls: Vec::new(),
+            call_id: Some(call_id.into()),
         }
     }
 }
@@ -54,6 +97,7 @@ impl Message {
 #[derive(Clone, Debug)]
 pub struct ModelRequest {
     pub messages: Vec<Message>,
+    pub tools: Vec<ToolSpec>,
     /// The most the answer may be, in tokens. The loop always sets one: nothing runs unbounded.
     pub max_output_tokens: u32,
 }
@@ -65,11 +109,23 @@ pub struct Usage {
     pub output_tokens: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+impl Usage {
+    #[must_use]
+    pub fn plus(self, other: Self) -> Self {
+        Self {
+            input_tokens: self.input_tokens + other.input_tokens,
+            output_tokens: self.output_tokens + other.output_tokens,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum ModelEvent {
     /// The next piece of the answer's text.
     Delta(String),
-    /// The answer is complete.
+    /// The model asks for a tool; its arguments are complete.
+    Call(ToolCall),
+    /// The model has finished this turn.
     Done(Usage),
 }
 

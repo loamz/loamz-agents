@@ -1,5 +1,14 @@
 //! The API document is what the annotations say, and it covers exactly the routes the server has.
-#![allow(clippy::expect_used)]
+#![allow(
+    clippy::expect_used,
+    clippy::type_complexity,
+    clippy::unnecessary_wraps,
+    clippy::must_use_candidate,
+    clippy::doc_markdown,
+    clippy::too_many_lines,
+    clippy::similar_names,
+    clippy::unnecessary_literal_bound
+)]
 
 use std::collections::BTreeSet;
 

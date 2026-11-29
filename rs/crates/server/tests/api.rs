@@ -1,5 +1,14 @@
 //! The API end to end through the router: who may do what, and that an answer streams and is kept.
-#![allow(clippy::expect_used)]
+#![allow(
+    clippy::expect_used,
+    clippy::type_complexity,
+    clippy::unnecessary_wraps,
+    clippy::must_use_candidate,
+    clippy::doc_markdown,
+    clippy::too_many_lines,
+    clippy::similar_names,
+    clippy::unnecessary_literal_bound
+)]
 
 mod common;
 
@@ -7,7 +16,8 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use common::{
-    expired_token, server, token, token_for_another_audience, token_signed_by_another_key,
+    Mode, expired_token, server, server_with, token, token_for_another_audience,
+    token_signed_by_another_key,
 };
 use serde_json::json;
 use tokio::sync::Notify;
@@ -231,4 +241,359 @@ async fn a_thread_answers_one_message_at_a_time_and_a_run_can_be_stopped() {
             .status,
         StatusCode::CONFLICT
     );
+}
+
+#[tokio::test]
+async fn someone_who_does_not_belong_to_the_workspace_finds_nothing_and_the_token_is_exchanged_for_data()
+ {
+    let s = server(None).await;
+    let dave = token("dave");
+    for (method, path) in [
+        ("GET", W.to_owned()),
+        ("POST", W.to_owned()),
+        ("GET", "/api/v1/workspaces/w1/agents".to_owned()),
+    ] {
+        assert_eq!(
+            s.call(method, &path, Some(&dave), None).await.status,
+            StatusCode::NOT_FOUND,
+            "{method} {path}"
+        );
+    }
+    // bob belongs to w1 and w2 but not w3.
+    assert_eq!(
+        s.call(
+            "GET",
+            "/api/v1/workspaces/w3/threads",
+            Some(&token("bob")),
+            None
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        s.call(
+            "GET",
+            "/api/v1/workspaces/w2/threads",
+            Some(&token("bob")),
+            None
+        )
+        .await
+        .status,
+        StatusCode::OK
+    );
+    let forms = s.exchanges.lock().expect("lock").clone();
+    let form = forms.first().expect("an exchange");
+    assert_eq!(
+        form["grant_type"],
+        "urn:ietf:params:oauth:grant-type:token-exchange"
+    );
+    assert_eq!(form["audience"], "loamz-data");
+    assert_eq!(form["client_id"], "loamz-agents");
+    assert!(!form["subject_token"].is_empty());
+}
+
+const A: &str = "/api/v1/workspaces/w1/agents";
+
+fn definition() -> serde_json::Value {
+    json!({"name": "analyst", "instructions": "You answer questions about sales.", "tools": ["query"], "catalogs": ["c1"]})
+}
+
+#[tokio::test]
+async fn an_agent_is_made_versioned_published_and_seen_by_the_workspace_only_when_published() {
+    let s = server(None).await;
+    let (ana, bob, carol) = (token("ana"), token("bob"), token("carol"));
+    // A viewer cannot make agents; a bad definition is refused.
+    assert_eq!(
+        s.call("POST", A, Some(&carol), Some(definition()))
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    for bad in [
+        json!({"name": "", "instructions": "x"}),
+        json!({"name": "a", "instructions": ""}),
+        json!({"name": "a", "instructions": "x", "tools": ["rm"]}),
+        json!({"name": "a", "instructions": "x", "catalogs": ["a,b"]}),
+    ] {
+        assert_eq!(
+            s.call("POST", A, Some(&ana), Some(bad)).await.status,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let made = s.call("POST", A, Some(&ana), Some(definition())).await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    let id = made.json()["id"].as_str().expect("id").to_owned();
+    assert_eq!(
+        (
+            made.json()["mine"].clone(),
+            made.json()["published_version"].clone(),
+            made.json()["latest_version"].clone()
+        ),
+        (json!(true), json!(0), json!(1))
+    );
+    assert_eq!(
+        s.call("POST", A, Some(&bob), Some(definition()))
+            .await
+            .status,
+        StatusCode::CONFLICT,
+        "the name is taken"
+    );
+    // Unpublished: another member does not see it at all.
+    assert!(
+        s.call("GET", A, Some(&bob), None).await.json()["items"]
+            .as_array()
+            .expect("items")
+            .is_empty()
+    );
+    assert_eq!(
+        s.call("GET", &format!("{A}/{id}"), Some(&bob), None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    // A new version changes nothing for the workspace until it is published; only the maker saves versions.
+    let mut v2 = definition();
+    v2["instructions"] = json!("Be brief.");
+    assert_eq!(
+        s.call("PUT", &format!("{A}/{id}"), Some(&ana), Some(v2))
+            .await
+            .json()["version"],
+        2
+    );
+    assert_eq!(
+        s.call(
+            "POST",
+            &format!("{A}/{id}/publish"),
+            Some(&ana),
+            Some(json!({"version": 1}))
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        s.call(
+            "POST",
+            &format!("{A}/{id}/publish"),
+            Some(&ana),
+            Some(json!({"version": 9}))
+        )
+        .await
+        .status,
+        StatusCode::BAD_REQUEST
+    );
+    let seen_by_bob = s
+        .call("GET", &format!("{A}/{id}"), Some(&bob), None)
+        .await
+        .json();
+    assert_eq!(seen_by_bob["mine"], false);
+    assert_eq!(
+        seen_by_bob["latest_version"], 1,
+        "what is newer than the published one is the maker's"
+    );
+    assert_eq!(
+        seen_by_bob["versions"].as_array().expect("versions").len(),
+        1
+    );
+    assert_eq!(
+        s.call("GET", &format!("{A}/{id}"), Some(&ana), None)
+            .await
+            .json()["versions"]
+            .as_array()
+            .expect("versions")
+            .len(),
+        2
+    );
+    assert_eq!(
+        s.call("PUT", &format!("{A}/{id}"), Some(&bob), Some(definition()))
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        s.call("DELETE", &format!("{A}/{id}"), Some(&bob), None)
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    // Another workspace does not see it by id either.
+    assert_eq!(
+        s.call(
+            "GET",
+            &format!("/api/v1/workspaces/w2/agents/{id}"),
+            Some(&bob),
+            None
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        s.call("DELETE", &format!("{A}/{id}"), Some(&ana), None)
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        s.call("GET", &format!("{A}/{id}"), Some(&ana), None)
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+async fn agent_thread(s: &common::Server, who: &str, body: serde_json::Value) -> (String, String) {
+    let ana = token("ana");
+    let made = s.call("POST", A, Some(&ana), Some(body)).await.json();
+    let agent = made["id"].as_str().expect("id").to_owned();
+    s.call(
+        "POST",
+        &format!("{A}/{agent}/publish"),
+        Some(&ana),
+        Some(json!({"version": 1})),
+    )
+    .await;
+    let thread = s
+        .call(
+            "POST",
+            W,
+            Some(&token(who)),
+            Some(json!({"agent_id": agent})),
+        )
+        .await;
+    assert_eq!(thread.status, StatusCode::CREATED, "{}", thread.body);
+    (agent, thread.json()["id"].as_str().expect("id").to_owned())
+}
+
+#[tokio::test]
+async fn an_agent_with_the_data_tool_reads_as_the_person_inside_its_catalogs_and_the_thread_keeps_what_the_tool_said()
+ {
+    let s = server_with(None, Mode::QueriesThenSays).await;
+    let (_, thread) = agent_thread(&s, "bob", definition()).await;
+    let r = s
+        .call(
+            "POST",
+            &format!("{W}/{thread}/messages"),
+            Some(&token("bob")),
+            Some(json!({"text": "how many sales?"})),
+        )
+        .await;
+    let names: Vec<_> = r.events().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(
+        names,
+        [
+            "run.started",
+            "tool.started",
+            "tool.finished",
+            "message.delta",
+            "run.completed"
+        ],
+        "{}",
+        r.body
+    );
+    let finished = &r.events()[2].1;
+    assert_eq!(
+        (finished["name"].clone(), finished["ok"].clone()),
+        (json!("query"), json!(true))
+    );
+    assert!(finished["output"].as_str().expect("output").contains("42"));
+    // Data was asked with the exchanged token of the person and narrowed to the agent's catalog.
+    let seen = s.seen.lock().expect("lock").clone();
+    let asked = seen
+        .iter()
+        .find(|c| c.path == "/sql/statements")
+        .expect("a statement");
+    assert!(asked.authorization.starts_with("Bearer dt:"), "{asked:?}");
+    assert_eq!(asked.catalogs.as_deref(), Some("c1"));
+    // The agent's instructions reached the model as the system message, and the tools were offered.
+    let first = s.requests.lock().expect("lock")[0].clone();
+    assert_eq!(first.messages[0].text, "You answer questions about sales.");
+    assert_eq!(
+        first
+            .tools
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect::<Vec<_>>(),
+        ["query"]
+    );
+    // The thread keeps the call and its answer, in order, but not the instructions.
+    let kept = s
+        .call("GET", &format!("{W}/{thread}"), Some(&token("bob")), None)
+        .await
+        .json();
+    let roles: Vec<_> = kept["messages"]
+        .as_array()
+        .expect("messages")
+        .iter()
+        .map(|m| m["role"].as_str().expect("r").to_owned())
+        .collect();
+    assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
+    assert_eq!(kept["messages"][1]["calls"][0]["name"], "query");
+    assert_eq!(kept["messages"][2]["call_id"], "call_1");
+}
+
+#[tokio::test]
+async fn an_agent_with_no_catalogs_is_narrowed_to_nothing_and_a_refusal_from_data_goes_back_to_the_model()
+ {
+    let s = server_with(None, Mode::QueriesThenSays).await;
+    let mut none = definition();
+    none["catalogs"] = json!([]);
+    let (_, thread) = agent_thread(&s, "bob", none).await;
+    s.call(
+        "POST",
+        &format!("{W}/{thread}/messages"),
+        Some(&token("bob")),
+        Some(json!({"text": "go"})),
+    )
+    .await;
+    let asked = s
+        .seen
+        .lock()
+        .expect("lock")
+        .iter()
+        .find(|c| c.path == "/sql/statements")
+        .cloned()
+        .expect("a statement");
+    assert_eq!(
+        asked.catalogs.as_deref(),
+        Some(""),
+        "an empty narrowing means none; the header is always sent"
+    );
+}
+
+#[tokio::test]
+async fn an_unpublished_agent_can_be_tried_by_its_maker_only_and_a_deleted_one_ends_the_conversation()
+ {
+    let s = server(None).await;
+    let (ana, bob) = (token("ana"), token("bob"));
+    let id = s
+        .call("POST", A, Some(&ana), Some(definition()))
+        .await
+        .json()["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    assert_eq!(
+        s.call("POST", W, Some(&bob), Some(json!({"agent_id": id})))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    let mine = s
+        .call("POST", W, Some(&ana), Some(json!({"agent_id": id})))
+        .await;
+    assert_eq!(mine.status, StatusCode::CREATED);
+    let thread = mine.json()["id"].as_str().expect("id").to_owned();
+    s.call("DELETE", &format!("{A}/{id}"), Some(&ana), None)
+        .await;
+    let r = s
+        .call(
+            "POST",
+            &format!("{W}/{thread}/messages"),
+            Some(&ana),
+            Some(json!({"text": "hi"})),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
 }

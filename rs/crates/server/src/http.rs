@@ -3,7 +3,7 @@
 use axum::{
     Router,
     handler::Handler,
-    routing::{get, post},
+    routing::{delete, get, post, put},
 };
 use utoipa::ToSchema;
 
@@ -42,6 +42,20 @@ impl Routes {
     pub fn post<H: Handler<T, Shared>, T: 'static>(mut self, path: &str, h: H) -> Self {
         self.router = self.router.route(path, post(h));
         self.seen.push(("POST", path.to_owned()));
+        self
+    }
+
+    #[must_use]
+    pub fn put<H: Handler<T, Shared>, T: 'static>(mut self, path: &str, h: H) -> Self {
+        self.router = self.router.route(path, put(h));
+        self.seen.push(("PUT", path.to_owned()));
+        self
+    }
+
+    #[must_use]
+    pub fn delete<H: Handler<T, Shared>, T: 'static>(mut self, path: &str, h: H) -> Self {
+        self.router = self.router.route(path, delete(h));
+        self.seen.push(("DELETE", path.to_owned()));
         self
     }
 

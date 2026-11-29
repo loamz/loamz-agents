@@ -6,8 +6,13 @@ use std::{
 
 use loamz_agents_kernel::Limits;
 use loamz_agents_providers::OpenAi;
-use loamz_agents_server::{auth::Verifier, router, state::App};
-use loamz_agents_stores::{Db, Threads};
+use loamz_agents_server::{
+    auth::Verifier,
+    data::{Data, Exchange},
+    router,
+    state::App,
+};
+use loamz_agents_stores::{Agents, Db, Threads};
 use tracing_subscriber::EnvFilter;
 
 fn setting(name: &str) -> Option<String> {
@@ -57,6 +62,18 @@ async fn serve() -> Result<(), String> {
     let base =
         setting("LOAMZ_AGENTS_OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into());
 
+    let data_url = setting("LOAMZ_AGENTS_DATA_URL")
+        .ok_or("LOAMZ_AGENTS_DATA_URL is not set (the Loamz Data server)")?;
+    let data_audience =
+        setting("LOAMZ_AGENTS_DATA_AUDIENCE").unwrap_or_else(|| "loamz-data".into());
+    let client_id =
+        setting("LOAMZ_AGENTS_EXCHANGE_CLIENT_ID").unwrap_or_else(|| "loamz-agents".into());
+    let secret_file = setting("LOAMZ_AGENTS_EXCHANGE_CLIENT_SECRET_FILE").ok_or("LOAMZ_AGENTS_EXCHANGE_CLIENT_SECRET_FILE is not set (the file holding this server's Keycloak client secret)")?;
+    let client_secret = std::fs::read_to_string(&secret_file)
+        .map_err(|e| format!("{secret_file}: {e}"))?
+        .trim()
+        .to_owned();
+
     let db = Db::connect(&database).await.map_err(|e| e.to_string())?;
     let verifier = Verifier::new(&issuer, &audience);
     verifier
@@ -64,7 +81,20 @@ async fn serve() -> Result<(), String> {
         .await
         .map_err(|e| format!("the realm's keys: {e}"))?;
     let app = Arc::new(App {
-        threads: Threads::new(db),
+        threads: Threads::new(db.clone()),
+        agents: Agents::new(db),
+        data: Arc::new(Data::new(
+            &data_url,
+            &data_audience,
+            Exchange {
+                endpoint: format!(
+                    "{}/protocol/openid-connect/token",
+                    issuer.trim_end_matches('/')
+                ),
+                client_id,
+                client_secret,
+            },
+        )),
         model: Arc::new(OpenAi::new(&base, key, &model)),
         verifier,
         limits: Limits {

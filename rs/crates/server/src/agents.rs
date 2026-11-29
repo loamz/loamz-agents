@@ -1,0 +1,426 @@
+//! Agents: what a person in a workspace builds (instructions, tools, the catalogs it may read), saved as versions that never change,
+//! one of them published for the rest of the workspace to talk to.
+
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
+use loamz_agents_stores::{Agent, AgentVersion, NewVersion, Saved};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, OpenApi, ToSchema};
+
+use crate::{
+    error::{Error, Result},
+    http::{Problem, Routes},
+    member::Member,
+    state::Shared,
+    tools::NAMES,
+};
+
+const MAX_NAME: usize = 80;
+const MAX_INSTRUCTIONS: usize = 20_000;
+const MAX_CATALOGS: usize = 50;
+
+#[derive(IntoParams)]
+#[into_params(parameter_in = Path)]
+#[allow(dead_code)]
+struct WorkspacePath {
+    ws: String,
+}
+
+#[derive(IntoParams)]
+#[into_params(parameter_in = Path)]
+#[allow(dead_code)]
+struct AgentPath {
+    ws: String,
+    /// The agent's id.
+    id: String,
+}
+
+/// An agent, as the list shows it.
+#[derive(Serialize, ToSchema)]
+struct AgentView {
+    id: String,
+    name: String,
+    /// Whether the caller made it.
+    mine: bool,
+    /// The version the workspace talks to; 0 when none is published.
+    published_version: i64,
+    /// The newest version saved (only the owner sees what is newer than the published one).
+    latest_version: i64,
+    created_ms: i64,
+    updated_ms: i64,
+}
+
+fn view(a: &Agent, person: &str) -> AgentView {
+    AgentView {
+        id: a.id.clone(),
+        name: a.name.clone(),
+        mine: a.owner == person,
+        published_version: a.published_version,
+        latest_version: if a.owner == person {
+            a.latest_version
+        } else {
+            a.published_version
+        },
+        created_ms: a.created_ms,
+        updated_ms: a.updated_ms,
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+struct AgentList {
+    items: Vec<AgentView>,
+}
+
+/// One saved definition of an agent.
+#[derive(Serialize, ToSchema)]
+struct VersionView {
+    version: i64,
+    instructions: String,
+    /// The tools it may use.
+    tools: Vec<String>,
+    /// The catalogs of Loamz Data it may read (ids). With none, it reads nothing.
+    catalogs: Vec<String>,
+    created_by: String,
+    created_ms: i64,
+}
+
+fn version_view(v: AgentVersion) -> VersionView {
+    VersionView {
+        version: v.version,
+        instructions: v.instructions,
+        tools: v.tools,
+        catalogs: v.catalogs,
+        created_by: v.created_by,
+        created_ms: v.created_ms,
+    }
+}
+
+#[derive(Serialize, ToSchema)]
+struct AgentDetail {
+    #[serde(flatten)]
+    agent: AgentView,
+    /// The owner sees every version, newest first; anyone else only the published one.
+    versions: Vec<VersionView>,
+}
+
+/// The definition of a version.
+#[derive(Deserialize, ToSchema)]
+struct Definition {
+    /// What the agent is for and how it behaves.
+    instructions: String,
+    /// The names of the tools it may use (see the tools list).
+    #[serde(default)]
+    tools: Vec<String>,
+    /// The catalogs of Loamz Data it may read, by id.
+    #[serde(default)]
+    catalogs: Vec<String>,
+}
+
+#[derive(Deserialize, ToSchema)]
+struct NewAgent {
+    /// Unique in the workspace.
+    name: String,
+    #[serde(flatten)]
+    definition: Definition,
+}
+
+#[derive(Deserialize, ToSchema)]
+struct Publish {
+    /// The version to publish, or 0 to take the agent back from the workspace.
+    version: i64,
+}
+
+#[derive(Serialize, ToSchema)]
+struct SavedVersion {
+    version: i64,
+}
+
+/// A tool an agent may be given.
+#[derive(Serialize, ToSchema)]
+struct ToolView {
+    name: String,
+    description: String,
+}
+
+#[derive(Serialize, ToSchema)]
+struct ToolList {
+    items: Vec<ToolView>,
+}
+
+fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
+    serde_json::from_slice(body)
+        .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
+}
+
+fn check(definition: &Definition) -> Result<()> {
+    if definition.instructions.trim().is_empty()
+        || definition.instructions.chars().count() > MAX_INSTRUCTIONS
+    {
+        return Err(Error::Invalid(format!(
+            "instructions are 1 to {MAX_INSTRUCTIONS} characters"
+        )));
+    }
+    if let Some(unknown) = definition
+        .tools
+        .iter()
+        .find(|t| !NAMES.contains(&t.as_str()))
+    {
+        return Err(Error::Invalid(format!("there is no tool named {unknown}")));
+    }
+    if definition.catalogs.len() > MAX_CATALOGS
+        || definition
+            .catalogs
+            .iter()
+            .any(|c| c.is_empty() || c.len() > 128 || c.contains(','))
+    {
+        return Err(Error::Invalid(format!(
+            "catalogs are at most {MAX_CATALOGS} ids"
+        )));
+    }
+    Ok(())
+}
+
+/// The agent when the person may see it: theirs, or published in the workspace.
+async fn visible(app: &Shared, m: &Member, id: &str) -> Result<Agent> {
+    let agent = app.agents.get(&m.ws, id).await?.ok_or(Error::NotFound)?;
+    if agent.owner == m.caller.subject || agent.published_version > 0 {
+        Ok(agent)
+    } else {
+        Err(Error::NotFound)
+    }
+}
+
+fn may_change(agent: &Agent, m: &Member) -> Result<()> {
+    if agent.owner == m.caller.subject {
+        return Ok(());
+    }
+    // Seen but not theirs: the answer for someone who can see it is that they may not change it.
+    Err(Error::Invalid(
+        "only the person who made an agent changes it".into(),
+    ))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{ws}/tools", operation_id = "tools_list", tag = "agents", params(WorkspacePath),
+    summary = "The tools an agent can be given.",
+    responses((status = 200, description = "The tools.", body = ToolList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+)]
+async fn tools(_m: Member) -> Json<ToolList> {
+    let items = [
+        ("list_tables", "Lists the tables the agent may read."),
+        (
+            "describe_table",
+            "The columns of a table the agent may read.",
+        ),
+        (
+            "query",
+            "Runs one SQL SELECT over tables the agent may read.",
+        ),
+    ]
+    .into_iter()
+    .map(|(name, description)| ToolView {
+        name: name.into(),
+        description: description.into(),
+    })
+    .collect();
+    Json(ToolList { items })
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{ws}/agents", operation_id = "agents_list", tag = "agents", params(WorkspacePath),
+    summary = "The agents of the workspace: the ones the caller made and the ones published to everyone.",
+    responses((status = 200, description = "The agents, by name.", body = AgentList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+)]
+async fn list(State(app): State<Shared>, m: Member) -> Result<Json<AgentList>> {
+    let items = app
+        .agents
+        .list(&m.ws, &m.caller.subject)
+        .await?
+        .iter()
+        .map(|a| view(a, &m.caller.subject))
+        .collect();
+    Ok(Json(AgentList { items }))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{ws}/agents", operation_id = "agents_create", tag = "agents", params(WorkspacePath), request_body = NewAgent,
+    summary = "Make an agent. Its first version is saved but not published.",
+    responses(
+        (status = 201, description = "The agent.", body = AgentView),
+        (status = 400, description = "The body is not valid, or the caller may only read in this workspace.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The name is taken in this workspace.", body = Problem, content_type = "application/problem+json")
+    )
+)]
+async fn create(
+    State(app): State<Shared>,
+    m: Member,
+    body: axum::body::Bytes,
+) -> Result<(StatusCode, Json<AgentView>)> {
+    if !m.standing.may_build() {
+        return Err(Error::Invalid("a viewer cannot make agents".into()));
+    }
+    let req: NewAgent = parse(&body)?;
+    let name = req.name.trim();
+    if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
+        return Err(Error::Invalid(format!(
+            "a name is 1 to {MAX_NAME} characters"
+        )));
+    }
+    check(&req.definition)?;
+    let first = NewVersion {
+        instructions: &req.definition.instructions,
+        tools: &req.definition.tools,
+        catalogs: &req.definition.catalogs,
+    };
+    match app
+        .agents
+        .create(&m.ws, &m.caller.subject, name, &first)
+        .await?
+    {
+        Saved::Done(agent) => Ok((StatusCode::CREATED, Json(view(&agent, &m.caller.subject)))),
+        Saved::NameTaken => Err(Error::Conflict(format!(
+            "an agent named {name} exists in this workspace"
+        ))),
+    }
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{ws}/agents/{id}", operation_id = "agents_get", tag = "agents", params(AgentPath),
+    summary = "An agent and its versions.",
+    responses((status = 200, description = "The agent.", body = AgentDetail), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json"))
+)]
+async fn get(
+    State(app): State<Shared>,
+    m: Member,
+    Path((_, id)): Path<(String, String)>,
+) -> Result<Json<AgentDetail>> {
+    let agent = visible(&app, &m, &id).await?;
+    let mine = agent.owner == m.caller.subject;
+    let versions = app
+        .agents
+        .versions(&agent.id)
+        .await?
+        .into_iter()
+        .filter(|v| mine || v.version == agent.published_version)
+        .map(version_view)
+        .collect();
+    Ok(Json(AgentDetail {
+        agent: view(&agent, &m.caller.subject),
+        versions,
+    }))
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/workspaces/{ws}/agents/{id}", operation_id = "agents_save_version", tag = "agents", params(AgentPath), request_body = Definition,
+    summary = "Save a new version of an agent. Only the person who made it can; nothing changes for the workspace until it is published.",
+    responses(
+        (status = 200, description = "The number of the new version.", body = SavedVersion),
+        (status = 400, description = "The body is not valid, or the agent is not the caller's.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
+    )
+)]
+async fn save_version(
+    State(app): State<Shared>,
+    m: Member,
+    Path((_, id)): Path<(String, String)>,
+    body: axum::body::Bytes,
+) -> Result<Json<SavedVersion>> {
+    let agent = visible(&app, &m, &id).await?;
+    may_change(&agent, &m)?;
+    let definition: Definition = parse(&body)?;
+    check(&definition)?;
+    let v = NewVersion {
+        instructions: &definition.instructions,
+        tools: &definition.tools,
+        catalogs: &definition.catalogs,
+    };
+    let version = app
+        .agents
+        .add_version(&agent, &v, &m.caller.subject)
+        .await?;
+    Ok(Json(SavedVersion { version }))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/workspaces/{ws}/agents/{id}/publish", operation_id = "agents_publish", tag = "agents", params(AgentPath), request_body = Publish,
+    summary = "Publish a version for the workspace to talk to, or with version 0 take the agent back. The agent's owner or a workspace admin.",
+    responses(
+        (status = 204, description = "Done."),
+        (status = 400, description = "There is no such version, or the caller may not publish.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
+    )
+)]
+async fn publish(
+    State(app): State<Shared>,
+    m: Member,
+    Path((_, id)): Path<(String, String)>,
+    body: axum::body::Bytes,
+) -> Result<StatusCode> {
+    let agent = visible(&app, &m, &id).await?;
+    if agent.owner != m.caller.subject && m.standing != crate::data::Standing::Admin {
+        return Err(Error::Invalid(
+            "only the person who made an agent, or a workspace admin, publishes it".into(),
+        ));
+    }
+    let req: Publish = parse(&body)?;
+    if req.version != 0 && app.agents.version(&agent.id, req.version).await?.is_none() {
+        return Err(Error::Invalid(format!(
+            "the agent has no version {}",
+            req.version
+        )));
+    }
+    app.agents.publish(&agent.id, req.version).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/workspaces/{ws}/agents/{id}", operation_id = "agents_delete", tag = "agents", params(AgentPath),
+    summary = "Delete an agent with its versions. The agent's owner or a workspace admin. Conversations that used it stay, with the plain assistant.",
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = 400, description = "The caller may not delete it.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
+    )
+)]
+async fn delete(
+    State(app): State<Shared>,
+    m: Member,
+    Path((_, id)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    let agent = visible(&app, &m, &id).await?;
+    if agent.owner != m.caller.subject && m.standing != crate::data::Standing::Admin {
+        return Err(Error::Invalid(
+            "only the person who made an agent, or a workspace admin, deletes it".into(),
+        ));
+    }
+    app.agents.delete(&agent.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[must_use]
+pub fn routes() -> Routes {
+    Routes::new()
+        .get("/api/v1/workspaces/{ws}/tools", tools)
+        .get("/api/v1/workspaces/{ws}/agents", list)
+        .post("/api/v1/workspaces/{ws}/agents", create)
+        .get("/api/v1/workspaces/{ws}/agents/{id}", get)
+        .put("/api/v1/workspaces/{ws}/agents/{id}", save_version)
+        .post("/api/v1/workspaces/{ws}/agents/{id}/publish", publish)
+        .delete("/api/v1/workspaces/{ws}/agents/{id}", delete)
+}
+
+/// This area's part of the `OpenAPI` document.
+#[derive(OpenApi)]
+#[openapi(
+    paths(tools, list, create, get, save_version, publish, delete),
+    components(schemas(Problem))
+)]
+pub struct Doc;
