@@ -1008,6 +1008,7 @@ dependencies = [
  "http-body-util",
  "jsonwebtoken",
  "loamz-agents-kernel",
+ "loamz-agents-knowledge",
  "loamz-agents-providers",
  "loamz-agents-stores",
  "loamz-agents-workflows",
@@ -1032,6 +1033,7 @@ name = "loamz-agents-stores"
 version = "0.1.0"
 dependencies = [
  "loamz-agents-kernel",
+ "loamz-agents-knowledge",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",

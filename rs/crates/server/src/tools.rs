@@ -10,14 +10,14 @@ use serde_json::{Value, json};
 use crate::data::Data;
 
 /// The names an agent can be given.
-pub const NAMES: [&str; 3] = ["list_tables", "describe_table", "query"];
+pub const NAMES: [&str; 4] = ["list_tables", "describe_table", "query", "search_knowledge"];
 
 /// Up to this many characters of a tool's answer go back to the model.
 const MAX_ANSWER: usize = 20_000;
 /// A statement that has not finished after this long is given up on.
 const WAIT: Duration = Duration::from_secs(45);
 
-fn clip(text: String) -> String {
+pub(crate) fn clip(text: String) -> String {
     if text.chars().count() <= MAX_ANSWER {
         return text;
     }

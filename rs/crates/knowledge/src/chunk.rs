@@ -11,7 +11,7 @@ pub struct Chunk {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Chunker {
-    /// The most characters in a chunk (a single sentence longer than this is kept whole).
+    /// The most characters in a chunk.
     pub max_chars: usize,
     /// How many whole sentences or paragraphs a chunk repeats from the one before.
     pub overlap_units: usize,
@@ -48,38 +48,65 @@ fn sentences(paragraph: &str) -> Vec<&str> {
     out
 }
 
+fn bounded_segments(unit: &str, cap: usize) -> impl Iterator<Item = &str> {
+    let mut rest = unit;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
+        }
+        let end = rest.char_indices().nth(cap).map_or(rest.len(), |(i, _)| i);
+        let (head, tail) = rest.split_at(end);
+        rest = tail;
+        Some(head)
+    })
+}
+
+fn joined_length(units: &[&str]) -> usize {
+    units.iter().map(|s| s.chars().count()).sum::<usize>() + units.len().saturating_sub(1) * 2
+}
+
 impl Chunker {
     /// The chunks of `text` (plain text or Markdown), in order. Empty text gives none.
     #[must_use]
     pub fn chunks(&self, text: &str) -> Vec<Chunk> {
-        let units: Vec<&str> = text
+        let max = self.max_chars.max(1);
+        let units = text
             .split("\n\n")
             .map(str::trim)
             .filter(|p| !p.is_empty())
             .flat_map(|p| {
-                if p.chars().count() <= self.max_chars {
+                if p.chars().count() <= max {
                     vec![p]
                 } else {
                     sentences(p)
                 }
             })
-            .collect();
+            .flat_map(|unit| bounded_segments(unit, max));
+
         let mut out: Vec<Chunk> = Vec::new();
         let mut current: Vec<&str> = Vec::new();
         let mut length = 0;
         for unit in units {
             let n = unit.chars().count();
-            if !current.is_empty() && length + n + 1 > self.max_chars {
+            if !current.is_empty() && length + 2 + n > max {
                 out.push(Chunk {
                     position: out.len(),
                     text: current.join("\n\n"),
                 });
+
                 let keep = current.len().saturating_sub(self.overlap_units);
                 current.drain(..keep);
-                length = current.iter().map(|s| s.chars().count() + 1).sum();
+                length = joined_length(&current);
+                while !current.is_empty() && length + 2 + n > max {
+                    length = joined_length(&current[1..]);
+                    current.remove(0);
+                }
+            }
+            if !current.is_empty() {
+                length += 2;
             }
             current.push(unit);
-            length += n + 1;
+            length += n;
         }
         if !current.is_empty() {
             out.push(Chunk {

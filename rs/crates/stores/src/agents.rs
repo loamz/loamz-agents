@@ -30,6 +30,7 @@ pub struct AgentVersion {
     pub tools: Vec<String>,
     /// The catalogs of Loamz Data the agent may read (ids), sent with every call it makes there.
     pub catalogs: Vec<String>,
+    pub knowledge: Vec<String>,
     pub created_by: String,
     pub created_ms: i64,
 }
@@ -69,6 +70,7 @@ fn version_of(r: &sqlx::any::AnyRow) -> Result<AgentVersion, DbError> {
         instructions: r.try_get("instructions")?,
         tools: list(r.try_get("tools")?),
         catalogs: list(r.try_get("catalogs")?),
+        knowledge: list(r.try_get("knowledge")?),
         created_by: r.try_get("created_by")?,
         created_ms: r.try_get("created_ms")?,
     })
@@ -145,7 +147,7 @@ impl Agents {
         agent_id: &str,
         version: i64,
     ) -> Result<Option<AgentVersion>, DbError> {
-        let row = sqlx::query("SELECT agent_id, version, instructions, tools, catalogs, created_by, created_ms FROM agent_versions WHERE agent_id = $1 AND version = $2")
+        let row = sqlx::query("SELECT agent_id, version, instructions, tools, catalogs, knowledge, created_by, created_ms FROM agent_versions WHERE agent_id = $1 AND version = $2")
             .bind(agent_id)
             .bind(version)
             .fetch_optional(self.db.pool())
@@ -154,7 +156,7 @@ impl Agents {
     }
 
     pub async fn versions(&self, agent_id: &str) -> Result<Vec<AgentVersion>, DbError> {
-        let rows = sqlx::query("SELECT agent_id, version, instructions, tools, catalogs, created_by, created_ms FROM agent_versions WHERE agent_id = $1 ORDER BY version DESC")
+        let rows = sqlx::query("SELECT agent_id, version, instructions, tools, catalogs, knowledge, created_by, created_ms FROM agent_versions WHERE agent_id = $1 ORDER BY version DESC")
             .bind(agent_id)
             .fetch_all(self.db.pool())
             .await?;
@@ -246,6 +248,7 @@ pub struct NewVersion<'a> {
     pub instructions: &'a str,
     pub tools: &'a [String],
     pub catalogs: &'a [String],
+    pub knowledge: &'a [String],
 }
 
 async fn insert_version(
@@ -256,12 +259,13 @@ async fn insert_version(
     by: &str,
     now: i64,
 ) -> Result<(), DbError> {
-    sqlx::query("INSERT INTO agent_versions (agent_id, version, instructions, tools, catalogs, created_by, created_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)")
+    sqlx::query("INSERT INTO agent_versions (agent_id, version, instructions, tools, catalogs, knowledge, created_by, created_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)")
         .bind(agent_id)
         .bind(version)
         .bind(v.instructions)
         .bind(serde_json::to_string(v.tools).unwrap_or_else(|_| "[]".into()))
         .bind(serde_json::to_string(v.catalogs).unwrap_or_else(|_| "[]".into()))
+        .bind(serde_json::to_string(v.knowledge).unwrap_or_else(|_| "[]".into()))
         .bind(by)
         .bind(now)
         .execute(&mut **tx)

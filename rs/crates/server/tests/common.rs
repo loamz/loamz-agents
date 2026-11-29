@@ -35,13 +35,15 @@ use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use loamz_agents_kernel::{
     Limits, Model, ModelEvent, ModelRequest, Role, ToolCall, Usage, model::ModelStream,
 };
+use loamz_agents_knowledge::{EmbedError, Embedder};
 use loamz_agents_server::{
     auth::Verifier,
     data::{Data, Exchange},
+    knowledge::KnowledgeApi,
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Db, Threads, Workflows};
+use loamz_agents_stores::{Agents, Audit, Db, Knowledge, Threads, Workflows};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -129,6 +131,7 @@ pub enum Mode {
     Count,
     /// Asks for the `query` tool on its first turn, then says what the tool answered.
     QueriesThenSays,
+    SearchesThenSays,
 }
 
 pub struct Scripted {
@@ -149,7 +152,7 @@ impl Model for Scripted {
             .messages
             .last()
             .is_some_and(|m| m.role == Role::Tool);
-        if self.mode == Mode::QueriesThenSays && !request.tools.is_empty() {
+        if self.mode != Mode::Count && !request.tools.is_empty() {
             if last_is_tool {
                 let said = format!(
                     "the data said: {}",
@@ -163,10 +166,15 @@ impl Model for Scripted {
                     })),
                 ]));
             }
+            let (name, arguments) = if self.mode == Mode::SearchesThenSays {
+                ("search_knowledge", json!({"question": "tulips"}))
+            } else {
+                ("query", json!({"sql": "SELECT n FROM shop.main.sales"}))
+            };
             let call = ToolCall {
                 id: "call_1".into(),
-                name: "query".into(),
-                arguments: json!({"sql": "SELECT n FROM shop.main.sales"}),
+                name: name.into(),
+                arguments,
             };
             return Box::pin(futures_util::stream::iter(vec![
                 Ok(ModelEvent::Call(call)),
@@ -320,6 +328,23 @@ async fn fake_world(
                 (axum::http::StatusCode::OK, Json(json!({"id": "r1", "state": "succeeded", "result": {"columns": [{"name": "n", "type": "bigint"}], "rows": [[42]], "truncated": false}})))
             }),
         )
+        .route("/api/v1/workspaces/{ws}/volumes/{volume}/files",
+            get(|headers: HeaderMap| async move {
+                if !volume_read(&headers) {
+                    return (StatusCode::NOT_FOUND, Json(Value::Null));
+                }
+                (StatusCode::OK, Json(json!({"items": [{"path": "flowers/tulips.md", "size": 25}, {"path": "notes/private.md", "size": 25}]})))
+            }),
+        )
+        .route("/api/v1/workspaces/{ws}/volumes/{volume}/files/{*path}",
+            get(|headers: HeaderMap| async move {
+                if volume_read(&headers) {
+                    (StatusCode::OK, "Red tulips bloom in spring.")
+                } else {
+                    (StatusCode::NOT_FOUND, "")
+                }
+            }),
+        )
         .with_state(data);
     (listen(keycloak).await, listen(api).await)
 }
@@ -358,6 +383,10 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
     let requests = Arc::new(Mutex::new(vec![]));
     let (keycloak, data) = fake_world(seen.clone(), exchanges.clone()).await;
     let app = Arc::new(App {
+        knowledge: KnowledgeApi {
+            store: Knowledge::new(db.clone()),
+            embedder: Arc::new(TestEmbedder),
+        },
         threads: Threads::new(db.clone()),
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),
@@ -460,4 +489,38 @@ impl Server {
             body: String::from_utf8_lossy(&bytes).into_owned(),
         }
     }
+}
+
+struct TestEmbedder;
+
+#[async_trait::async_trait]
+impl Embedder for TestEmbedder {
+    fn model(&self) -> &str {
+        "word-bag"
+    }
+
+    async fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, EmbedError> {
+        Ok(texts
+            .iter()
+            .map(|text| {
+                let mut v = vec![0.; 64];
+                for term in text.split(|c: char| !c.is_alphanumeric()) {
+                    let index = term.bytes().fold(0usize, |acc, b| {
+                        (acc * 31 + usize::from(b.to_ascii_lowercase())) % v.len()
+                    });
+                    v[index] += 1.;
+                }
+                v
+            })
+            .collect())
+    }
+}
+
+fn volume_read(headers: &HeaderMap) -> bool {
+    let token = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer dt:"))
+        .unwrap_or_default();
+    subject_of(token) == "ana" && headers.get("x-loamz-catalogs").is_none_or(|v| v == "c1")
 }

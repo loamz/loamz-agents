@@ -1,14 +1,15 @@
 use std::{process::ExitCode, sync::Arc, time::Duration};
 
 use loamz_agents_kernel::Limits;
-use loamz_agents_providers::OpenAi;
+use loamz_agents_providers::{OpenAi, OpenAiEmbedder};
 use loamz_agents_server::{
     auth::Verifier,
     data::{Data, Exchange},
+    knowledge::KnowledgeApi,
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Db, Threads, Workflows};
+use loamz_agents_stores::{Agents, Audit, Db, Knowledge, Threads, Workflows};
 use tracing_subscriber::EnvFilter;
 
 fn setting(name: &str) -> Option<String> {
@@ -76,7 +77,13 @@ async fn serve() -> Result<(), String> {
         .refresh()
         .await
         .map_err(|e| format!("the realm's keys: {e}"))?;
+    let embedding_model =
+        setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
     let app = Arc::new(App {
+        knowledge: KnowledgeApi {
+            store: Knowledge::new(db.clone()),
+            embedder: Arc::new(OpenAiEmbedder::new(&base, key.clone(), &embedding_model)),
+        },
         threads: Threads::new(db.clone()),
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),

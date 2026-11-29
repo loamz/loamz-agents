@@ -15,7 +15,7 @@ fn text_is_packed_by_paragraph_cut_at_sentences_when_too_long_and_neighbours_sha
     let chunks = chunker.chunks(text);
     assert!(chunks.len() >= 3, "{chunks:?}");
     assert!(
-        chunks.iter().all(|c| c.text.chars().count() <= 70),
+        chunks.iter().all(|c| c.text.chars().count() <= 60),
         "{chunks:?}"
     );
     assert_eq!(
@@ -145,4 +145,22 @@ mod engines {
         );
         assert!(hits.len() <= 2);
     }
+}
+
+#[test]
+fn long_sentences_are_bounded_without_cutting_utf8_bytes() {
+    let text = "é".repeat(501);
+    let chunks = Chunker {
+        max_chars: 120,
+        overlap_units: 1,
+    }
+    .chunks(&text);
+    assert!(chunks.iter().all(|chunk| chunk.text.chars().count() <= 120));
+    assert_eq!(
+        chunks
+            .into_iter()
+            .map(|chunk| chunk.text)
+            .collect::<String>(),
+        text
+    );
 }
