@@ -54,11 +54,19 @@ class AutomationsService:
     @staticmethod
     def view(a: Automation, *, secret: str | None = None) -> AutomationOut:
         return AutomationOut(
-            id=a.id, name=a.name, agent_id=a.agent_id, prompt=a.prompt, when=a.when, status=a.status,  # type: ignore[arg-type]
+            id=a.id, name=a.name, agent_id=a.agent_id, prompt=a.prompt, workflow_id=a.workflow_id, when=a.when, status=a.status,  # type: ignore[arg-type]
             max_runs_per_day=a.max_runs_per_day, failures=a.failures, last_error=a.last_error, thread_id=a.thread_id,
             next_run_at=a.next_run_at, last_fired_at=a.last_fired_at, created_at=a.created_at, webhook_secret=secret,
             webhook_path=f"/api/v1/automations/{a.id}/incoming" if a.when.get("kind") == "webhook" else None,
         )  # fmt: skip
+
+    async def workspace_of(self, caller: Caller, agent_id: str, workflow_id: str) -> str:
+        """The Data workspace the target acts in; 404 when the person does not own it."""
+        if workflow_id:
+            from loamz.server.agents.features.automation.workflows.service import workflows
+
+            return (await self._c.get(workflows).get(caller, workflow_id)).data_workspace or ""
+        return (await self.agent(caller, agent_id)).data_workspace or ""
 
     # ── use cases ───────────────────────────────────────────────────────────
     async def _owned(self, caller: Caller, automation_id: str) -> Automation:
@@ -85,10 +93,10 @@ class AutomationsService:
             raise InvalidRequestError(
                 "The principal is a Loamz Data service principal token (it starts with lsp_)."
             )
-        agent = await self.agent(caller, body.agent_id)
-        if not agent.data_workspace:
+        workspace = await self.workspace_of(caller, body.agent_id, body.workflow_id)
+        if not workspace:
             raise InvalidRequestError(
-                "Pick an agent that belongs to a Data workspace: an automation acts in that workspace."
+                "Pick an agent or workflow that belongs to a Data workspace: an automation acts in that workspace."
             )
         if len(await self.store.list(caller.tenant_id, caller.user_id)) >= MAX_AUTOMATIONS_PER_USER:
             raise InvalidRequestError(f"At most {MAX_AUTOMATIONS_PER_USER} automations each.")
@@ -113,13 +121,13 @@ class AutomationsService:
                 webhook_sha = _digest(secret)
             case "data_event":
                 # Proves the principal and its workspace, and starts the feed from now (no backlog).
-                cursor = await self.events.latest(agent.data_workspace, body.principal_token)
+                cursor = await self.events.latest(workspace, body.principal_token)
         automation_id = secrets.token_hex(16)
         a = Automation(
             tenant_id=caller.tenant_id, id=automation_id, user_id=caller.user_id, name=body.name.strip(), agent_id=body.agent_id,
             prompt=body.prompt.strip(), when=when, status="active", max_runs_per_day=body.max_runs_per_day, failures=0, last_error="",
             sealed_token=self._seal(caller.tenant_id, automation_id, body.principal_token), webhook_sha=webhook_sha, cursor=cursor,
-            thread_id=None, next_run_at=next_at, last_fired_at=None, created_at=now, updated_at=now,
+            thread_id=None, next_run_at=next_at, last_fired_at=None, created_at=now, updated_at=now, workflow_id=body.workflow_id,
         )  # fmt: skip
         await self.store.insert(a)
         return self.view(a, secret=secret)
@@ -131,7 +139,7 @@ class AutomationsService:
         changes: dict[str, object] = {}
         if body.name is not None:
             changes["name"] = body.name.strip()
-        if body.prompt is not None:
+        if body.prompt is not None and not a.workflow_id:
             changes["prompt"] = body.prompt.strip()
         if body.max_runs_per_day is not None:
             changes["max_runs_per_day"] = body.max_runs_per_day
@@ -177,7 +185,7 @@ class AutomationsService:
         done = await fire(self._c, a, key=key, cause=f"{caller.user_id} ran it by hand", context="")
         if done is None:
             raise InvalidRequestError(
-                "It did not start (paused, over its limit, or its agent is gone)."
+                "It did not start (paused, over its limit, or what it starts is gone)."
             )
         return done
 

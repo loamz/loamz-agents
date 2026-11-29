@@ -56,6 +56,9 @@ SCRIPTS = [
     CREATE INDEX automation_firings_workspace
         ON automation_firings (tenant_id, workspace_id, status, lease_until);
     """,
+    """
+    ALTER TABLE automations ADD COLUMN workflow_id TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 RUN_TIMEOUT_S = 15 * 60
@@ -67,7 +70,7 @@ EVENT_WINDOW_S = 15 * 60
 
 _COLS = (
     "tenant_id, id, user_id, name, agent_id, prompt, when_json, status, max_runs_per_day, failures, last_error, sealed_token, webhook_sha, "
-    "cursor, thread_id, next_run_at, last_fired_at, created_at, updated_at"
+    "cursor, thread_id, next_run_at, last_fired_at, created_at, updated_at, workflow_id"
 )
 _FIELDS = frozenset(
     {
@@ -98,6 +101,12 @@ class Automation:
     last_fired_at: float | None
     created_at: float
     updated_at: float
+    workflow_id: str = ""
+
+    @property
+    def target(self) -> str:
+        """What it starts, as the audit trail names it."""
+        return f"workflow:{self.workflow_id}" if self.workflow_id else self.agent_id
 
 
 @dataclass(frozen=True)
@@ -118,7 +127,7 @@ def _automation(r: Row) -> Automation:
         when=json.loads(r["when_json"]), status=r["status"], max_runs_per_day=r["max_runs_per_day"], failures=r["failures"],
         last_error=r["last_error"], sealed_token=r["sealed_token"], webhook_sha=r["webhook_sha"], cursor=r["cursor"],
         thread_id=r["thread_id"], next_run_at=r["next_run_at"], last_fired_at=r["last_fired_at"], created_at=r["created_at"],
-        updated_at=r["updated_at"],
+        updated_at=r["updated_at"], workflow_id=r["workflow_id"],
     )  # fmt: skip
 
 
@@ -146,9 +155,10 @@ class AutomationsStore:
     async def insert(self, a: Automation) -> None:
         async with await self._tx() as tx:
             await tx.execute(
-                f"INSERT INTO automations ({_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO automations ({_COLS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 a.tenant_id, a.id, a.user_id, a.name, a.agent_id, a.prompt, json.dumps(a.when), a.status, a.max_runs_per_day, a.failures,
                 a.last_error, a.sealed_token, a.webhook_sha, a.cursor, a.thread_id, a.next_run_at, a.last_fired_at, a.created_at, a.updated_at,
+                a.workflow_id,
             )  # fmt: skip
 
     async def get(self, tenant: str, user: str, automation_id: str) -> Automation | None:
@@ -183,6 +193,25 @@ class AutomationsStore:
                 user,
             )
         return [_automation(r) for r in rows]
+
+    async def delete_for_workflow(self, tenant: str, workflow_id: str) -> None:
+        """A deleted workflow takes its triggers (and their history) with it."""
+        async with await self._tx() as tx:
+            for row in await tx.fetchall(
+                "SELECT id FROM automations WHERE tenant_id = ? AND workflow_id = ?",
+                tenant,
+                workflow_id,
+            ):
+                await tx.execute(
+                    "DELETE FROM automation_firings WHERE tenant_id = ? AND automation_id = ?",
+                    tenant,
+                    row["id"],
+                )
+            await tx.execute(
+                "DELETE FROM automations WHERE tenant_id = ? AND workflow_id = ?",
+                tenant,
+                workflow_id,
+            )
 
     async def active(self) -> list[Automation]:
         async with await self._tx() as tx:
@@ -309,7 +338,7 @@ class AutomationsStore:
             )
             if inserted:
                 await AgentsStore.audit(
-                    tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.agent_id
+                    tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.target
                 )
             return bool(inserted and not blocked)
 
@@ -335,7 +364,7 @@ class AutomationsStore:
             )
             if updated:
                 await AgentsStore.audit(
-                    tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.agent_id
+                    tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.target
                 )
 
     async def firings(self, tenant: str, automation_id: str, limit: int = 50) -> list[Firing]:

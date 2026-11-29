@@ -893,8 +893,8 @@
       "AutomationIn": {
         "properties": {
           "agent_id": {
+            "default": "",
             "maxLength": 64,
-            "minLength": 1,
             "title": "Agent Id",
             "type": "string"
           },
@@ -918,8 +918,8 @@
             "type": "string"
           },
           "prompt": {
+            "default": "",
             "maxLength": 4000,
-            "minLength": 1,
             "title": "Prompt",
             "type": "string"
           },
@@ -944,12 +944,16 @@
               }
             ],
             "title": "When"
+          },
+          "workflow_id": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Workflow Id",
+            "type": "string"
           }
         },
         "required": [
           "name",
-          "agent_id",
-          "prompt",
           "when",
           "principal_token"
         ],
@@ -1086,6 +1090,10 @@
               }
             ],
             "title": "When"
+          },
+          "workflow_id": {
+            "title": "Workflow Id",
+            "type": "string"
           }
         },
         "required": [
@@ -1093,6 +1101,7 @@
           "name",
           "agent_id",
           "prompt",
+          "workflow_id",
           "when",
           "status",
           "max_runs_per_day",

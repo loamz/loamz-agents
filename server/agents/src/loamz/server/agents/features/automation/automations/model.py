@@ -1,4 +1,4 @@
-"""Automations: an agent that wakes by itself (a schedule, a webhook, or something that happened in Loamz Data) and acts as its own service principal.
+"""Automations: an agent, or a workflow, that starts by itself (a schedule, a webhook, or something that happened in Loamz Data) and acts as its own service principal.
 
 The principal's token is Data's (`lsp_…`, made by a workspace admin, with only the grants that admin gave). It is sealed in the row, never returned, and
 used for Data only: a person's token is never kept for background work.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 MAX_NAME_CHARS = 80
 MAX_PROMPT_CHARS = 4000
@@ -41,12 +41,22 @@ When = Annotated[ScheduleWhen | WebhookWhen | DataEventWhen, Field(discriminator
 
 class AutomationIn(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_NAME_CHARS)
-    agent_id: str = Field(min_length=1, max_length=64)
-    prompt: str = Field(min_length=1, max_length=MAX_PROMPT_CHARS)
+    agent_id: str = Field(default="", max_length=64)
+    prompt: str = Field(default="", max_length=MAX_PROMPT_CHARS)
+    workflow_id: str = Field(default="", max_length=64)
+    """Start this published workflow instead of asking an agent. It gets what happened as its `event` parameter, if it declares one."""
     when: When
     principal_token: str = Field(min_length=12, max_length=400, repr=False)
     """The Data service principal this runs as. Written once; never shown again."""
     max_runs_per_day: int = Field(default=24, ge=1, le=500)
+
+    @model_validator(mode="after")
+    def _one_target(self) -> AutomationIn:
+        if bool(self.agent_id) == bool(self.workflow_id):
+            raise ValueError("name an agent (agent_id) or a workflow (workflow_id), one of the two")
+        if self.agent_id and not self.prompt.strip():
+            raise ValueError("an agent needs a prompt: what it is asked to do")
+        return self
 
 
 class AutomationPatch(BaseModel):
@@ -62,6 +72,7 @@ class AutomationOut(BaseModel):
     name: str
     agent_id: str
     prompt: str
+    workflow_id: str
     when: When
     status: str
     max_runs_per_day: int

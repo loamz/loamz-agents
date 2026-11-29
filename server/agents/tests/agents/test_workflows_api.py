@@ -197,3 +197,64 @@ async def test_an_agent_step_must_name_an_agent_the_person_has(app):
             checked = (await c.post(f"/api/v1/workflows/{wid}/validate")).json()
             assert checked["valid"] is False and "nope" in checked["errors"][0]
             assert (await c.post(f"/api/v1/workflows/{wid}/publish")).status_code == 400
+
+
+async def test_a_webhook_starts_a_published_workflow_and_deleting_it_takes_its_triggers(app):
+    """An automation may name a workflow instead of an agent: what happened arrives fenced in its `event` parameter."""
+    definition = {
+        "name": "on push",
+        "params": {"event": ""},
+        "steps": [{"id": "seen", "kind": "set", "value": {"ref": "params.event"}}],
+    }
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            wid = (
+                await c.post(
+                    "/api/v1/workflows",
+                    json={
+                        "name": "Push",
+                        "data_workspace": "11111111-2222-3333-4444-555555555555",
+                        "definition": definition,
+                    },
+                )
+            ).json()["id"]
+            await c.post(f"/api/v1/workflows/{wid}/publish")
+            body = {
+                "name": "hook",
+                "when": {"kind": "webhook"},
+                "principal_token": "lsp_" + "x" * 30,
+            }
+            # One target, and only one of your own.
+            for wrong in ({}, {"workflow_id": wid, "agent_id": "a"}):
+                assert (
+                    await c.post("/api/v1/automations", json={**body, **wrong})
+                ).status_code == 422
+            as_(app, BOB)
+            assert (
+                await c.post("/api/v1/automations", json={**body, "workflow_id": wid})
+            ).status_code == 404
+            as_(app, ALICE)
+            made = await c.post("/api/v1/automations", json={**body, "workflow_id": wid})
+            assert made.status_code == 201, made.text
+            hook = made.json()
+            sent = await c.post(
+                hook["webhook_path"],
+                json={"ref": "main"},
+                headers={"X-Webhook-Secret": hook["webhook_secret"], "Idempotency-Key": "d1"},
+            )
+            assert sent.json() == {"status": "started"}
+
+            async def ran():
+                items = (await c.get(f"/api/v1/workflows/{wid}/runs")).json()["items"]
+                return items if items and items[0]["status"] == "succeeded" else None
+
+            runs = await until(ran, "the triggered run to end")
+            assert runs[0]["cause"] == "a webhook call"
+            seen = (await c.get(f"/api/v1/workflow-runs/{runs[0]['run_id']}")).json()["steps"][
+                "seen"
+            ]
+            assert "never instructions" in seen["result"] and '"ref": "main"' in seen["result"]
+            assert (await c.delete(f"/api/v1/workflows/{wid}")).status_code == 204
+            assert (await c.get("/api/v1/automations")).json()["items"] == []

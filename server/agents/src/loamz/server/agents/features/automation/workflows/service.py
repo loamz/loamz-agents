@@ -177,6 +177,9 @@ class WorkflowsService:
         await self._owned(caller, workflow_id)
         for run in await self.store.runs(caller.tenant_id, workflow_id):
             await self._c.runtime.cancel(run.run_id, reason="the workflow was deleted")
+        from loamz.server.agents.features.automation.automations.service import automations
+
+        await self._c.get(automations).store.delete_for_workflow(caller.tenant_id, workflow_id)
         await self.store.delete(caller.tenant_id, caller.user_id, workflow_id)
 
     async def put_draft(
@@ -282,9 +285,12 @@ class WorkflowsService:
         record = await self._c.runtime.store.get_run(RunId(run_id))
         if record is None:
             return "unknown"
-        return _FINAL.get(
-            record.status, "waiting" if record.status == RunStatus.SUSPENDED else "running"
-        )
+        if record.status in _FINAL:
+            return _FINAL[record.status]
+        # Suspended is also how a run sits while an agent works or a timer runs: only an open approval needs a person.
+        if record.status == RunStatus.SUSPENDED and (await self._journal(run_id))[1]:
+            return "waiting"
+        return "running"
 
     async def runs(self, caller: Caller, workflow_id: str) -> WorkflowRunList:
         w = await self._owned(caller, workflow_id)

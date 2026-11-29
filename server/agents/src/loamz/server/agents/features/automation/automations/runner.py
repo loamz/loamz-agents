@@ -54,8 +54,7 @@ async def fire(
 
     if await container.get(preferences).agents_paused(caller):
         return None
-    agent = await service.agent(caller, a.agent_id)
-    workspace = agent.data_workspace or ""
+    workspace = await service.workspace_of(caller, a.agent_id, a.workflow_id)
     if not await store.begin_firing(a, firing_id, key, cause, workspace):
         return None
     task = asyncio.create_task(_guarded(container, a, workspace, firing_id, cause, context))
@@ -96,11 +95,30 @@ async def _guarded(
         )  # fmt: skip
 
 
+async def _start_workflow(container: Container, a: Automation, cause: str, context: str) -> str:
+    """Start the workflow and leave it to the durable runtime: it may wait days for an approval, so the firing does not wait for it."""
+    from loamz.server.agents.features.automation.workflows.model import WorkflowRunIn
+    from loamz.server.agents.features.automation.workflows.service import workflows
+
+    service = container.get(automations)
+    current = await service.store.by_id(a.tenant_id, a.id)
+    if current is None or current.status != "active":
+        raise NotFoundError("Automation not found")
+    # Outside data reaches a step only through the `event` parameter, fenced, and only if the definition declares it.
+    params = {"event": CONTEXT_FENCE.format(context=context[:4000])} if context else {}
+    run = await container.get(workflows).start(
+        service.acting_caller(a), a.workflow_id, WorkflowRunIn(params=params), cause=cause
+    )
+    return f"Started workflow run {run.run_id}"
+
+
 async def _execute(container: Container, a: Automation, cause: str, context: str) -> str:
     from loamz.server.agents.features.conversations.chat.model import ChatRequest
     from loamz.server.agents.features.conversations.chat.service import chat
     from loamz.server.agents.features.conversations.threads.service import SCHEDULED_TAG, threads
 
+    if a.workflow_id:
+        return await _start_workflow(container, a, cause, context)
     service = container.get(automations)
     caller = service.acting_caller(a)
     await service.agent(caller, a.agent_id)
@@ -180,8 +198,7 @@ async def tick(container: Container, *, now: float | None = None) -> list[asynci
 
 async def _poll(container: Container, a: Automation) -> None:
     service = container.get(automations)
-    agent = await service.agent(service.acting_caller(a), a.agent_id)
-    workspace = agent.data_workspace or ""
+    workspace = await service.workspace_of(service.acting_caller(a), a.agent_id, a.workflow_id)
     token = service.principal(a).token
     wanted = [str(e) for e in a.when.get("events", [])]  # type: ignore[attr-defined]
     subject = str(a.when.get("subject", ""))
