@@ -1,6 +1,7 @@
 //! A server in the test's own process: a real router, a real SQLite database, tokens signed with a key the server is given, and a model
 //! written for the test (the kernel's `Model` trait is the seam; the real vendor is tried by the provider crate's ignored test).
 #![allow(
+    dead_code,
     clippy::expect_used,
     clippy::type_complexity,
     clippy::unnecessary_wraps,
