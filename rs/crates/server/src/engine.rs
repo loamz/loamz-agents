@@ -117,16 +117,15 @@ async fn start_for(app: &Shared, message: &loamz_agents_stores::Delivery) -> Res
     }
     let input: serde_json::Value =
         serde_json::from_str(&message.body).unwrap_or(serde_json::Value::Null);
-    crate::workflows::begin(
-        app,
-        &workflow,
-        workflow.published_version,
-        message.from.strip_prefix("user/").unwrap_or(&message.from),
-        &input,
-    )
-    .await
-    .map(|_| ())
-    .map_err(|e| e.to_string())
+    // A message a person sent starts a run of theirs; one from Data's events is the workflow owner's run.
+    let by = message
+        .from
+        .strip_prefix("user/")
+        .unwrap_or(&workflow.owner);
+    crate::workflows::begin(app, &workflow, workflow.published_version, by, &input)
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 async fn execute(

@@ -51,7 +51,8 @@ The Python runtime had `Actor{type,key}` and `Topic` as pure addresses, with an 
 - `kernel::address`: `Actor{kind,key}` and `Topic`, values only, validated, no state.
 - `stores::bus`: `subscriptions` (who listens to which topic) and `mailbox` (a message is a row). Publishing writes one message per listener in one transaction with its audit entry; handling is by claim with a lease (a message is handled once, a lost one comes back, one given up on after three tries is `dead` and stays on record).
 - First consumer: the `workflow` actor kind. A workflow lists the topics it listens to (`PUT .../workflows/{id}/triggers`); a message on one starts a run of the published version with the message as `input`. The workflow engine claims these each tick, so any server can do it.
-- Next consumers (not built): Data events published into topics by a bridge, approval notifications to the person, agent-to-agent messages (`agent` kind).
+- Data events (built): where a workspace has a workflow identity and something listens to a `data.` topic, `server::events` reads Data's feed as that identity and publishes to `data.<kind>`; the cursor and the messages are written together, so each event is published once. Only the server publishes to `data.` topics. A run an event starts is the workflow owner's.
+- Next consumers (not built): approval notifications to the person, agent-to-agent messages (`agent` kind).
 
 ## Workflows reading data (added 2026-11-29)
 

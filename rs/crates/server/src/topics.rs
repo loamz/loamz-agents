@@ -89,6 +89,11 @@ async fn publish(
         return Err(Error::Invalid("a viewer cannot publish".into()));
     }
     let topic = topic(&name)?;
+    if topic.name().starts_with(crate::events::PREFIX) {
+        return Err(Error::Invalid(
+            "topics starting with data. carry what Loamz Data says happened; nobody else publishes there".into(),
+        ));
+    }
     let req: NewMessage = serde_json::from_slice(&bytes)
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))?;
     if req.kind.chars().count() > MAX_KIND || req.kind.chars().any(char::is_control) {

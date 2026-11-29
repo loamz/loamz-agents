@@ -44,7 +44,8 @@ use loamz_agents_server::{
     state::App,
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Identities, Knowledge, Threads, Workflows,
+    Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Feed, Identities, Knowledge, Threads,
+    Workflows,
 };
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
@@ -308,6 +309,22 @@ async fn fake_world(
             }),
         )
         .route(
+            "/api/v1/workspaces/{ws}/events",
+            get(|UrlState(d): UrlState<FakeData>, UrlPath(ws): UrlPath<String>, axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>, headers: HeaderMap| async move {
+                note(&d, "/events", &headers);
+                if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer lsp_w1") || ws != "w1" {
+                    return (StatusCode::NOT_FOUND, Json(json!({"detail": "not found"})));
+                }
+                // Nothing happened before the first look; then a table was committed, once.
+                let page = match q.get("after").map(String::as_str) {
+                    None => json!({"items": [], "next": "1:a"}),
+                    Some("1:a") => json!({"items": [{"id": "e1", "ts_ms": 2, "kind": "table.committed", "subject": {"type": "table", "id": "t1", "name": "sales"}, "detail": ""}], "next": "2:b"}),
+                    Some(other) => json!({"items": [], "next": other}),
+                };
+                (StatusCode::OK, Json(page))
+            }),
+        )
+        .route(
             "/api/v1/workspaces/{ws}/securables",
             get(|UrlState(d): UrlState<FakeData>, UrlPath(_): UrlPath<String>, axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>, headers: HeaderMap| async move {
                 note(&d, "/securables", &headers);
@@ -414,6 +431,7 @@ pub async fn server_with_mcp(
         budgets: Budgets::new(db.clone()),
         bus: Bus::new(db.clone()),
         eraser: Eraser::new(db.clone()),
+        feed: Feed::new(db.clone()),
         identities: Identities::new(db.clone()),
         mcp: Arc::new(match mcp {
             Some((endpoints, secrets)) => loamz_agents_server::mcp::Mcp::with_endpoints(
@@ -448,6 +466,7 @@ pub async fn server_with_mcp(
         },
         wake: tokio::sync::broadcast::channel(256).0,
     });
+    loamz_agents_server::events::spawn(app.clone(), std::time::Duration::from_millis(50));
     loamz_agents_server::engine::spawn(app.clone(), Duration::from_millis(30));
     Server {
         router: router(app),

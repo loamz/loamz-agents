@@ -9,6 +9,7 @@ mod clock;
 mod connections;
 mod db;
 mod erase;
+mod feed;
 mod identities;
 mod knowledge;
 mod threads;
@@ -21,6 +22,7 @@ pub use bus::{Bus, Delivery, MAX_BODY, MAX_TRIES};
 pub use connections::{Connection, Connections, NewConnection};
 pub use db::{Db, DbError};
 pub use erase::{ERASED, Erased, Eraser, Erasure};
+pub use feed::{Feed, Item};
 pub use identities::Identities;
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use threads::{

@@ -227,6 +227,21 @@ impl Data {
         Self::answer(r).await
     }
 
+    /// A call to Data as a service principal for itself, with no narrowing to catalogs: what it may see is what it was granted.
+    pub async fn as_principal(
+        &self,
+        token: &str,
+        path: &str,
+    ) -> std::result::Result<Value, String> {
+        let r = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(token)
+            .send()
+            .await;
+        Self::answer(r).await
+    }
+
     pub async fn post(
         &self,
         token: &str,

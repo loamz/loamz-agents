@@ -1,7 +1,9 @@
 use std::sync::Arc;
 
 use loamz_agents_kernel::{Limits, Model};
-use loamz_agents_stores::{Agents, Audit, Budgets, Bus, Eraser, Identities, Threads, Workflows};
+use loamz_agents_stores::{
+    Agents, Audit, Budgets, Bus, Eraser, Feed, Identities, Threads, Workflows,
+};
 use tokio::sync::{Semaphore, broadcast};
 
 use crate::{auth::Verifier, data::Data};
@@ -17,6 +19,7 @@ pub struct App {
     pub budgets: Budgets,
     pub bus: Bus,
     pub eraser: Eraser,
+    pub feed: Feed,
     pub identities: Identities,
     pub workflows: Workflows,
     /// How many workflow steps run at once on this server.

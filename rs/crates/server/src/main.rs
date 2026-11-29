@@ -10,7 +10,8 @@ use loamz_agents_server::{
     state::App,
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Identities, Knowledge, Threads, Workflows,
+    Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Feed, Identities, Knowledge, Threads,
+    Workflows,
 };
 use tracing_subscriber::{
     EnvFilter, Layer as _, filter::filter_fn, layer::SubscriberExt as _,
@@ -125,6 +126,7 @@ async fn serve() -> Result<(), String> {
         budgets: Budgets::new(db.clone()),
         bus: Bus::new(db.clone()),
         eraser: Eraser::new(db.clone()),
+        feed: Feed::new(db.clone()),
         identities: Identities::new(db.clone()),
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),
@@ -148,6 +150,7 @@ async fn serve() -> Result<(), String> {
         wake: tokio::sync::broadcast::channel(256).0,
     });
     loamz_agents_server::engine::spawn(app.clone(), Duration::from_millis(500));
+    loamz_agents_server::events::spawn(app.clone(), Duration::from_secs(10));
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .map_err(|e| e.to_string())?;

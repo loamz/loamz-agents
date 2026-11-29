@@ -8,6 +8,7 @@ pub mod data;
 pub mod engine;
 pub mod erase;
 pub mod error;
+pub mod events;
 pub mod http;
 pub mod identity;
 pub mod knowledge;

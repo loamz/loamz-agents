@@ -122,38 +122,18 @@ impl Bus {
     ) -> Result<usize, DbError> {
         let now = now_ms();
         let mut tx = self.db.change(workspace).await?;
-        let listeners = sqlx::query("SELECT actor_kind, actor_key FROM subscriptions WHERE workspace = $1 AND topic = $2 ORDER BY actor_kind, actor_key")
-            .bind(workspace)
-            .bind(topic.name())
-            .fetch_all(&mut *tx)
-            .await?;
-        for l in &listeners {
-            insert(
-                &mut tx,
-                workspace,
-                (
-                    &l.try_get::<String, _>("actor_kind")?,
-                    &l.try_get::<String, _>("actor_key")?,
-                ),
-                from,
-                topic.name(),
-                kind,
-                body,
-                now,
-            )
-            .await?;
-        }
+        let listeners = fan_out(&mut tx, workspace, topic, from, kind, body, now).await?;
         audit::record(
             &mut tx,
             now,
             from,
             "topic.publish",
             topic.name(),
-            &format!("{} listeners", listeners.len()),
+            &format!("{listeners} listeners"),
         )
         .await?;
         tx.commit().await?;
-        Ok(listeners.len())
+        Ok(listeners)
     }
 
     /// Writes one message for one actor.
@@ -263,6 +243,40 @@ impl Bus {
             .map(|r| Ok((r.try_get("state")?, r.try_get("n")?)))
             .collect()
     }
+}
+
+/// Writes one message for every actor of the workspace that listens to `topic`, inside the caller's transaction. How many.
+pub(crate) async fn fan_out(
+    tx: &mut sqlx::AnyConnection,
+    workspace: &str,
+    topic: &Topic,
+    from: &str,
+    kind: &str,
+    body: &str,
+    now: i64,
+) -> Result<usize, DbError> {
+    let listeners = sqlx::query("SELECT actor_kind, actor_key FROM subscriptions WHERE workspace = $1 AND topic = $2 ORDER BY actor_kind, actor_key")
+        .bind(workspace)
+        .bind(topic.name())
+        .fetch_all(&mut *tx)
+        .await?;
+    for l in &listeners {
+        insert(
+            tx,
+            workspace,
+            (
+                &l.try_get::<String, _>("actor_kind")?,
+                &l.try_get::<String, _>("actor_key")?,
+            ),
+            from,
+            topic.name(),
+            kind,
+            body,
+            now,
+        )
+        .await?;
+    }
+    Ok(listeners.len())
 }
 
 #[allow(clippy::too_many_arguments)]
