@@ -79,3 +79,7 @@ why = "ids"
 [yaml_serde]
 backed_by = "the YAML organisation (github.com/yaml/yaml-serde), the maintained successor of serde_yaml"
 why = "writing the API document as YAML"
+
+[rmcp]
+backed_by = "Model Context Protocol organization, official Rust SDK"
+why = "MCP client over streamable HTTP"

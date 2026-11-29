@@ -8,8 +8,11 @@ use loamz_agents_server::{
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Db, Threads, Workflows};
-use tracing_subscriber::EnvFilter;
+use loamz_agents_stores::{Agents, Audit, Connections, Db, Threads, Workflows};
+use tracing_subscriber::{
+    EnvFilter, Layer as _, filter::filter_fn, layer::SubscriberExt as _,
+    util::SubscriberInitExt as _,
+};
 
 fn setting(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
@@ -17,8 +20,13 @@ fn setting(name: &str) -> Option<String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+    // The SDK's own diagnostics can contain remote-provided text. Keep the filter
+    // independent of RUST_LOG so that an operator can safely debug other modules.
+    let output = tracing_subscriber::fmt::layer()
+        .with_filter(filter_fn(|meta| !meta.target().starts_with("rmcp")));
+    tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(output)
         .init();
     match std::env::args().nth(1).as_deref() {
         Some("openapi") => match loamz_agents_server::openapi::yaml() {
@@ -77,6 +85,9 @@ async fn serve() -> Result<(), String> {
         .await
         .map_err(|e| format!("the realm's keys: {e}"))?;
     let app = Arc::new(App {
+        mcp: Arc::new(loamz_agents_server::mcp::Mcp::configured(
+            Connections::new(db.clone()),
+        )?),
         threads: Threads::new(db.clone()),
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),

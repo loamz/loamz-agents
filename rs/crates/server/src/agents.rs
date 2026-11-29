@@ -155,7 +155,7 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
 }
 
-fn check(definition: &Definition) -> Result<()> {
+async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> {
     if definition.instructions.trim().is_empty()
         || definition.instructions.chars().count() > MAX_INSTRUCTIONS
     {
@@ -163,12 +163,13 @@ fn check(definition: &Definition) -> Result<()> {
             "instructions are 1 to {MAX_INSTRUCTIONS} characters"
         )));
     }
-    if let Some(unknown) = definition
-        .tools
-        .iter()
-        .find(|t| !NAMES.contains(&t.as_str()))
-    {
-        return Err(Error::Invalid(format!("there is no tool named {unknown}")));
+    if definition.tools.len() > 32 {
+        return Err(Error::Invalid("select at most 32 tools".into()));
+    }
+    for tool in &definition.tools {
+        if !NAMES.contains(&tool.as_str()) && !app.mcp.tool_exists(&m.ws, tool).await? {
+            return Err(Error::Invalid("a selected tool does not exist".into()));
+        }
     }
     if definition.catalogs.len() > MAX_CATALOGS
         || definition
@@ -208,8 +209,8 @@ fn may_change(agent: &Agent, m: &Member) -> Result<()> {
     summary = "The tools an agent can be given.",
     responses((status = 200, description = "The tools.", body = ToolList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
-async fn tools(_m: Member) -> Json<ToolList> {
-    let items = [
+async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
+    let mut items: Vec<_> = [
         ("list_tables", "Lists the tables the agent may read."),
         (
             "describe_table",
@@ -226,7 +227,14 @@ async fn tools(_m: Member) -> Json<ToolList> {
         description: description.into(),
     })
     .collect();
-    Json(ToolList { items })
+    items.extend(
+        app.mcp
+            .tools(&m.ws)
+            .await?
+            .into_iter()
+            .map(|(name, description)| ToolView { name, description }),
+    );
+    Ok(Json(ToolList { items }))
 }
 
 #[utoipa::path(
@@ -271,7 +279,7 @@ async fn create(
             "a name is 1 to {MAX_NAME} characters"
         )));
     }
-    check(&req.definition)?;
+    check(&app, &m, &req.definition).await?;
     let first = NewVersion {
         instructions: &req.definition.instructions,
         tools: &req.definition.tools,
@@ -334,7 +342,7 @@ async fn save_version(
     let agent = visible(&app, &m, &id).await?;
     may_change(&agent, &m)?;
     let definition: Definition = parse(&body)?;
-    check(&definition)?;
+    check(&app, &m, &definition).await?;
     let v = NewVersion {
         instructions: &definition.instructions,
         tools: &definition.tools,

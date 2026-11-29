@@ -282,6 +282,172 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/connections:
+    get:
+      tags:
+      - mcp
+      operationId: connections_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Workspace connections.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/McpConnection'
+        '401':
+          description: Sign in required.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Workspace not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - mcp
+      operationId: connections_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewMcpConnection'
+        required: true
+      responses:
+        '201':
+          description: Connection created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/McpConnection'
+        '400':
+          description: Invalid connection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Name in use.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Vault unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/connections/{id}:
+    delete:
+      tags:
+      - mcp
+      operationId: connections_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Connection deleted.
+        '404':
+          description: Connection not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/connections/{id}/test:
+    post:
+      tags:
+      - mcp
+      operationId: connections_test
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Connection answers.
+        '404':
+          description: Connection not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: MCP server unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/connections/{id}/tools:
+    get:
+      tags:
+      - mcp
+      operationId: connections_tools
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Tools currently offered.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/McpTool'
+        '404':
+          description: Connection not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: MCP server unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -1142,6 +1308,39 @@ components:
             - approval
           message:
             type: string
+    McpConnection:
+      type: object
+      required:
+      - id
+      - name
+      - owner
+      - created_ms
+      properties:
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        name:
+          type: string
+        owner:
+          type: string
+    McpTool:
+      type: object
+      required:
+      - name
+      - description
+      - input_schema
+      properties:
+        description:
+          type: string
+        input_schema:
+          type: object
+          additionalProperties: {}
+          propertyNames:
+            type: string
+        name:
+          type: string
     MessageView:
       type: object
       description: One thing said in a thread, or done in it.
@@ -1182,6 +1381,22 @@ components:
           name:
             type: string
             description: Unique in the workspace.
+    NewMcpConnection:
+      type: object
+      required:
+      - name
+      - url
+      properties:
+        credential:
+          type:
+          - string
+          - 'null'
+          writeOnly: true
+        name:
+          type: string
+        url:
+          type: string
+      additionalProperties: false
     NewMessage:
       type: object
       description: What the person says.

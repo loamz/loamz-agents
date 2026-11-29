@@ -6,6 +6,7 @@ pub mod data;
 pub mod engine;
 pub mod error;
 pub mod http;
+pub mod mcp;
 pub mod member;
 pub mod openapi;
 pub mod state;
@@ -23,6 +24,7 @@ pub fn routes() -> Routes {
     threads::routes()
         .merge(agents::routes())
         .merge(workflows::routes())
+        .merge(mcp::routes())
 }
 
 /// The router, with the state it serves.

@@ -4,12 +4,14 @@
 mod agents;
 mod audit;
 mod clock;
+mod connections;
 mod db;
 mod threads;
 mod workflows;
 
 pub use agents::{Agent, AgentVersion, Agents, NewVersion, Saved};
 pub use audit::{Audit, Entry};
+pub use connections::{Connection, Connections, NewConnection};
 pub use db::{Db, DbError};
 pub use threads::{
     Busy, Event, Finished, RunAgent, RunStart, StoredMessage, TERMINAL, Thread, Threads,

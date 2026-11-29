@@ -537,7 +537,15 @@ async fn send(
         vec![]
     } else {
         let token = app.data.token_for(&m.caller.token).await?;
-        data_tools(&app.data, &token, &m.ws, &setup.catalogs, &setup.tool_names)
+        let mut tools = data_tools(&app.data, &token, &m.ws, &setup.catalogs, &setup.tool_names);
+        if setup
+            .tool_names
+            .iter()
+            .any(|name| crate::mcp::qualified_name(name).is_some())
+        {
+            tools.extend(app.mcp.for_run(&m.ws, &setup.tool_names).await?);
+        }
+        tools
     };
     let start = match app
         .threads
