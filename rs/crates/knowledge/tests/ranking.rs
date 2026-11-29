@@ -78,3 +78,71 @@ fn two_rankings_become_one_and_agreement_wins() {
     );
     assert_eq!(order.len(), 4);
 }
+
+mod engines {
+    use loamz_agents_knowledge::{InMemory, Passage, PassageIndex, hybrid, normalize};
+
+    fn passage(id: &str, text: &str, v: Vec<f32>) -> Passage {
+        Passage {
+            id: id.into(),
+            text: text.into(),
+            embedding: normalize(v),
+        }
+    }
+
+    fn index() -> InMemory {
+        InMemory::new([(
+            "c1".to_owned(),
+            vec![
+                passage(
+                    "revenue",
+                    "quarterly revenue grew in the cat food segment",
+                    vec![1.0, 0.0, 0.0],
+                ),
+                passage("pets", "the cat sat on the mat", vec![0.0, 1.0, 0.0]),
+                passage(
+                    "weather",
+                    "rain is expected on tuesday",
+                    vec![0.0, 0.0, 1.0],
+                ),
+            ],
+        )])
+    }
+
+    #[tokio::test]
+    async fn an_engine_answers_by_words_and_by_meaning_for_its_collection_only() {
+        let i = index();
+        assert_eq!(
+            i.by_words("c1", "revenue", 5).await.expect("words")[0].chunk,
+            "revenue"
+        );
+        assert_eq!(
+            i.by_meaning("c1", &normalize(vec![0.0, 1.0, 0.1]), 5)
+                .await
+                .expect("meaning")[0]
+                .chunk,
+            "pets"
+        );
+        assert!(
+            i.by_words("other", "revenue", 5)
+                .await
+                .expect("words")
+                .is_empty(),
+            "another collection has nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn words_and_meaning_fused_prefer_what_both_like() {
+        let i = index();
+        // By words "cat" matches revenue and pets; by meaning the question is closest to pets: pets is first in both.
+        let hits = hybrid(&i, "c1", "cat", &normalize(vec![0.1, 1.0, 0.0]), 2)
+            .await
+            .expect("hybrid");
+        assert_eq!(
+            hits.iter().map(|h| h.chunk.as_str()).collect::<Vec<_>>()[0],
+            "pets"
+        );
+        assert!(hits.len() <= 2);
+    }
+}

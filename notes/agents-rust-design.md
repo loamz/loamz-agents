@@ -31,6 +31,9 @@ Tenant isolation first: every store query carries the tenant; a test lists every
 - **C5** switch: Agents console (Next.js) and Loamz Chat call the Rust server; the Python server, `loamz-engine` and the old tests are deleted in one commit.
 Gate for C5: a real chat with tools and a table read inside its catalog limit, tenant tests, memory and startup budgets like Data's (`scripts/budget.sh`).
 
+## Capabilities are contracts, engines are adapters
+Text search is one capability whatever the engine: `PassageIndex` (`by_words`, `by_meaning`) in the pure `knowledge` crate, with `hybrid` (words and meaning fused by reciprocal rank fusion) written once above it. Engines are adapters: in memory today, PostgreSQL (`tsvector`, pgvector) and SQLite (FTS5) when a collection outgrows memory. The same shape holds for models (`Model`, `Embedder`), secrets (`SecretStore`) and storage. Callers and tests know only the trait.
+
 ## Dependencies (security first)
 Official or popular-community-backed libraries only; everything else is our own small code. Model access is our own thin clients over `reqwest` (the code that sees every key and prompt is code we read), not a multi-vendor crate; keys never appear in an error. The list is `rs/DEPENDENCIES.toml`; the gates are `scripts/check-deps.py`, `cargo deny check`, `cargo audit`. A production build is PostgreSQL only (`--no-default-features --features postgres`) and contains no SQLite C code.
 
