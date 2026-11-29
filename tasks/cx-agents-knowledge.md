@@ -1,0 +1,16 @@
+# Brief for Codex: knowledge bases for agents
+
+Read `notes/agents-rust-design.md` (where knowledge lives), `tasks/lanes.md` (rules, what you own), and `rs/crates/server/src/agents.rs` + `stores/src/agents.rs` (the pattern: store with audit in the transaction, API with `utoipa`, tests in `tests/api.rs` with the fake Data in `tests/common.rs`).
+
+## What to build
+A **collection** is a set of documents in a workspace that agents can search. A document is text or Markdown; it is cut into chunks, each chunk gets an embedding, and a question finds chunks by words and by meaning together.
+
+1. `knowledge` crate (pure, exists): `Chunker` (library `text-splitter`), `Keywords` (library `bm25`), `best_by_meaning`, `reciprocal_rank_fusion`, the `Embedder` trait. Add only what the stores and server need.
+2. Migration `0004_knowledge.sql` and `stores/src/knowledge.rs`: collections (workspace, owner, name unique per workspace), documents (source label, content hash, created), chunks (document, position, text, embedding as bytes through `vector::to_bytes`, the embedding model's name). Adding or deleting a document is one transaction with its chunks and its audit entry. Re-adding the same source replaces the old one. Reads are by workspace; a collection is visible to members, changed by its owner.
+3. `server/src/knowledge.rs`, in `utoipa` style: list/create/delete collections; add a document (text or Markdown in the body, a `source` label); **import from a Data volume**: `POST /collections/{id}/import {volume, path}` lists the files under the path with the person's exchanged token (`Data::get`, see `data.rs`; Data's `GET /workspaces/{ws}/volumes/{id}/files` and the file download route) and adds each `.md` and `.txt` file; list documents; `POST /collections/{id}/search {question, limit}` returns passages with their source and score: Keywords over the collection's chunks, `best_by_meaning` over their embeddings, fused with `reciprocal_rank_fusion`. The whole collection is scored in memory per question (fine to tens of thousands of chunks; keep it behind a `Retrieval` trait in the stores so pgvector can replace it later, not now).
+4. Embeddings: `GenAiEmbedder` in `providers` (done; `text-embedding-3-small`; the model name from `LOAMZ_AGENTS_EMBEDDING_MODEL`). Embed in batches; a failed embedding fails the add, nothing half-written.
+5. The agent tool `search_knowledge` in `server/src/tools.rs`: agent versions gain `knowledge: [collection ids]` (migration adds the column; `Definition`, `NewVersion`, `AgentVersion` and the checks in `agents.rs`: the ids must be collections the saver can see). The tool searches only those collections and answers passages with their sources.
+6. Tests: chunk/search ranking on real text; isolation (another workspace or non-member finds nothing); import from the fake Data; the tool inside an agent run (the scripted model in `tests/common.rs` can call it); the contract tests stay green. For embeddings in tests use a small deterministic `Embedder` double (a hashed bag of words), written in the test.
+
+## Done when
+Everything above passes on SQLite, clippy and fmt are clean, the spec is regenerated, and `notes/cx-agents-knowledge.md` says what was built, what libraries were looked at, and what is left (PDF and Word go through the Python reader service later, not here).

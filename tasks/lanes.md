@@ -1,0 +1,19 @@
+# Who builds what (Agents in Rust, 2026-11-29)
+
+One branch per lane, branched from `task/agents-rust`; the lead reviews against git and merges. Never push. Write a handoff note in `notes/` when done.
+
+| Lane | Who | Owns (only these files) | Migration |
+|---|---|---|---|
+| Core: kernel, stores for threads/agents/audit, server for threads/agents, Data client, workflows, governance | Lead | `rs/crates/kernel`, `stores/src/{threads,agents,audit}.rs`, `server/src/{threads,agents,data,member,auth}.rs`, `rs/crates/workflows` (new) | 0001 to 0003, 0006 (workflows), 0007 (governance) |
+| Knowledge | Codex | `rs/crates/knowledge`, `stores/src/knowledge.rs`, `server/src/knowledge.rs` | 0004 |
+| MCP tools and secrets | Codex | `rs/crates/mcp` (new), `server/src/mcp.rs`, `stores/src/connections.rs` | 0005 |
+| Agents console (Next.js) | Antigravity | `loamz-agents/web` (new) | none |
+| Data spec from code | Codex | `loamz-data` (`tasks/cx-data-openapi.md`) | none |
+
+Shared rules for every lane:
+- **Do not invent the wheel.** Use a maintained open-source library when one fits (see each brief for the ones already chosen) and write only the seam in front of it. A new dependency needs a line in the handoff note saying what was looked at.
+- Separation of concerns as in the crates: `kernel` and `knowledge` are pure (no database, no web, no vendor), `stores` is the only place with SQL, `server` is the only place with HTTP. A new part is a trait in the pure crate, an implementation behind it, and the smallest wiring.
+- Every change and its audit entry are one database transaction (`audit::record` inside the store's transaction); a person's data is always read by workspace and person; a thing a caller may not see is "not found".
+- SQL is written once in the portable subset (TEXT ids, BIGINT numbers, `$1`); tests run on real SQLite; no stand-ins in the product (a test double of a trait is fine, in tests).
+- The API document is generated from the handlers (`#[utoipa::path]`); `target/debug/loamz-agents openapi > specs/agents/next/openapi.yaml`; `tests/contract.rs` holds code and document equal. Names are clean (`Agent`, not `AgentOut`). Everything is `/api/v1`.
+- Keep it simple: the smallest design that removes the most work, no framework of your own, no speculative options. Tests under two minutes; `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` clean.
