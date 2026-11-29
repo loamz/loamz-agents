@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 pub const MAX_STEPS: usize = 50;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[schema(as = WorkflowDefinition)]
 pub struct Definition {
     pub steps: Vec<Step>,
 }

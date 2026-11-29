@@ -110,6 +110,7 @@ struct AgentDetail {
 
 /// The definition of a version.
 #[derive(Deserialize, ToSchema)]
+#[schema(as = AgentDefinition)]
 struct Definition {
     /// What the agent is for and how it behaves.
     instructions: String,
@@ -133,12 +134,14 @@ struct NewAgent {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[schema(as = PublishAgent)]
 struct Publish {
     /// The version to publish, or 0 to take the agent back from the workspace.
     version: i64,
 }
 
 #[derive(Serialize, ToSchema)]
+#[schema(as = SavedAgentVersion)]
 struct SavedVersion {
     version: i64,
 }

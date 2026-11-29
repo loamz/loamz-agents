@@ -43,6 +43,7 @@ struct WorkflowPath {
 }
 
 #[derive(Deserialize, ToSchema)]
+#[schema(as = TopicMessage)]
 struct NewMessage {
     /// What happened, in a few words (`order.created`).
     #[serde(default)]

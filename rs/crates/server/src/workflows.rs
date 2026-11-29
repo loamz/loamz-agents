@@ -109,11 +109,13 @@ struct NewVersion {
 }
 
 #[derive(Serialize, ToSchema)]
+#[schema(as = SavedWorkflowVersion)]
 struct SavedVersion {
     version: i64,
 }
 
 #[derive(Deserialize, ToSchema)]
+#[schema(as = PublishWorkflow)]
 struct Publish {
     /// The version to publish, or 0 to take the workflow back.
     version: i64,

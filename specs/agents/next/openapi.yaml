@@ -141,7 +141,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Definition'
+              $ref: '#/components/schemas/AgentDefinition'
         required: true
       responses:
         '200':
@@ -149,7 +149,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SavedVersion'
+                $ref: '#/components/schemas/SavedAgentVersion'
         '400':
           description: The body is not valid, or the agent is not the caller's.
           content:
@@ -228,7 +228,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Publish'
+              $ref: '#/components/schemas/PublishAgent'
         required: true
       responses:
         '204':
@@ -1138,7 +1138,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/NewMessage'
+              $ref: '#/components/schemas/TopicMessage'
         required: true
       responses:
         '202':
@@ -1572,7 +1572,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SavedVersion'
+                $ref: '#/components/schemas/SavedWorkflowVersion'
         '400':
           description: The definition cannot run, or the workflow is not the caller's.
           content:
@@ -1651,7 +1651,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Publish'
+              $ref: '#/components/schemas/PublishWorkflow'
         required: true
       responses:
         '204':
@@ -1954,6 +1954,30 @@ paths:
                 $ref: '#/components/schemas/Problem'
 components:
   schemas:
+    AgentDefinition:
+      type: object
+      description: The definition of a version.
+      required:
+      - instructions
+      properties:
+        catalogs:
+          type: array
+          items:
+            type: string
+          description: The catalogs of Loamz Data it may read, by id.
+        instructions:
+          type: string
+          description: What the agent is for and how it behaves.
+        knowledge:
+          type: array
+          items:
+            type: string
+          description: The workspace collections the agent may search.
+        tools:
+          type: array
+          items:
+            type: string
+          description: The names of the tools it may use (see the tools list).
     AgentDetail:
       allOf:
       - $ref: '#/components/schemas/AgentView'
@@ -2067,30 +2091,6 @@ components:
           type: boolean
         comment:
           type: string
-    Definition:
-      type: object
-      description: The definition of a version.
-      required:
-      - instructions
-      properties:
-        catalogs:
-          type: array
-          items:
-            type: string
-          description: The catalogs of Loamz Data it may read, by id.
-        instructions:
-          type: string
-          description: What the agent is for and how it behaves.
-        knowledge:
-          type: array
-          items:
-            type: string
-          description: The workspace collections the agent may search.
-        tools:
-          type: array
-          items:
-            type: string
-          description: The names of the tools it may use (see the tools list).
     DocumentView:
       type: object
       required:
@@ -2236,7 +2236,7 @@ components:
           type: string
     NewAgent:
       allOf:
-      - $ref: '#/components/schemas/Definition'
+      - $ref: '#/components/schemas/AgentDefinition'
       - type: object
         required:
         - name
@@ -2324,7 +2324,7 @@ components:
       - definition
       properties:
         definition:
-          $ref: '#/components/schemas/Definition'
+          $ref: '#/components/schemas/WorkflowDefinition'
     NewWorkflow:
       type: object
       required:
@@ -2332,7 +2332,7 @@ components:
       - definition
       properties:
         definition:
-          $ref: '#/components/schemas/Definition'
+          $ref: '#/components/schemas/WorkflowDefinition'
         name:
           type: string
           description: Unique in the workspace.
@@ -2396,7 +2396,7 @@ components:
         type:
           type: string
           description: A URI naming the kind of problem (`about:blank` when the status says it all).
-    Publish:
+    PublishAgent:
       type: object
       required:
       - version
@@ -2405,6 +2405,15 @@ components:
           type: integer
           format: int64
           description: The version to publish, or 0 to take the agent back from the workspace.
+    PublishWorkflow:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: The version to publish, or 0 to take the workflow back.
     Published:
       type: object
       required:
@@ -2474,7 +2483,15 @@ components:
           type: string
         workflow_name:
           type: string
-    SavedVersion:
+    SavedAgentVersion:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
+    SavedWorkflowVersion:
       type: object
       required:
       - version
@@ -2750,6 +2767,14 @@ components:
           type: string
         name:
           type: string
+    TopicMessage:
+      type: object
+      properties:
+        body:
+          description: 'The message itself: any JSON. A workflow that listens gets it as `{{ input }}`.'
+        kind:
+          type: string
+          description: What happened, in a few words (`order.created`).
     Triggers:
       type: object
       required:
@@ -2840,6 +2865,15 @@ components:
           format: int64
         workflow_name:
           type: string
+    WorkflowDefinition:
+      type: object
+      required:
+      - steps
+      properties:
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/Step'
     WorkflowDetail:
       allOf:
       - $ref: '#/components/schemas/WorkflowView'
@@ -2847,7 +2881,7 @@ components:
         properties:
           definition:
             oneOf:
-            - $ref: '#/components/schemas/Definition'
+            - $ref: '#/components/schemas/WorkflowDefinition'
               description: The definition of the version people run (or of the newest, for the owner).
             - type: 'null'
     WorkflowList:

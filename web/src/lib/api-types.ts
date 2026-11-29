@@ -612,6 +612,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The definition of a version. */
+        AgentDefinition: {
+            /** @description The catalogs of Loamz Data it may read, by id. */
+            catalogs?: string[];
+            /** @description What the agent is for and how it behaves. */
+            instructions: string;
+            /** @description The workspace collections the agent may search. */
+            knowledge?: string[];
+            /** @description The names of the tools it may use (see the tools list). */
+            tools?: string[];
+        };
         AgentDetail: components["schemas"]["AgentView"] & {
             /** @description The owner sees every version, newest first; anyone else only the published one. */
             versions: components["schemas"]["VersionView"][];
@@ -670,17 +681,6 @@ export interface components {
         Decision: {
             approve: boolean;
             comment?: string;
-        };
-        /** @description The definition of a version. */
-        Definition: {
-            /** @description The catalogs of Loamz Data it may read, by id. */
-            catalogs?: string[];
-            /** @description What the agent is for and how it behaves. */
-            instructions: string;
-            /** @description The workspace collections the agent may search. */
-            knowledge?: string[];
-            /** @description The names of the tools it may use (see the tools list). */
-            tools?: string[];
         };
         DocumentView: {
             content_hash: string;
@@ -749,7 +749,7 @@ export interface components {
             role: string;
             text: string;
         };
-        NewAgent: components["schemas"]["Definition"] & {
+        NewAgent: components["schemas"]["AgentDefinition"] & {
             /** @description Unique in the workspace. */
             name: string;
         };
@@ -788,10 +788,10 @@ export interface components {
             title?: string | null;
         };
         NewVersion: {
-            definition: components["schemas"]["Definition"];
+            definition: components["schemas"]["WorkflowDefinition"];
         };
         NewWorkflow: {
-            definition: components["schemas"]["Definition"];
+            definition: components["schemas"]["WorkflowDefinition"];
             /** @description Unique in the workspace. */
             name: string;
         };
@@ -820,10 +820,17 @@ export interface components {
             /** @description A URI naming the kind of problem (`about:blank` when the status says it all). */
             type: string;
         };
-        Publish: {
+        PublishAgent: {
             /**
              * Format: int64
              * @description The version to publish, or 0 to take the agent back from the workspace.
+             */
+            version: number;
+        };
+        PublishWorkflow: {
+            /**
+             * Format: int64
+             * @description The version to publish, or 0 to take the workflow back.
              */
             version: number;
         };
@@ -854,7 +861,11 @@ export interface components {
             workflow_id: string;
             workflow_name: string;
         };
-        SavedVersion: {
+        SavedAgentVersion: {
+            /** Format: int64 */
+            version: number;
+        };
+        SavedWorkflowVersion: {
             /** Format: int64 */
             version: number;
         };
@@ -969,6 +980,12 @@ export interface components {
             description: string;
             name: string;
         };
+        TopicMessage: {
+            /** @description The message itself: any JSON. A workflow that listens gets it as `{{ input }}`. */
+            body?: unknown;
+            /** @description What happened, in a few words (`order.created`). */
+            kind?: string;
+        };
         Triggers: {
             /** @description The topics whose messages start a run of the workflow. */
             topics: string[];
@@ -1008,8 +1025,11 @@ export interface components {
             waiting_since_ms: number;
             workflow_name: string;
         };
+        WorkflowDefinition: {
+            steps: components["schemas"]["Step"][];
+        };
         WorkflowDetail: components["schemas"]["WorkflowView"] & {
-            definition?: components["schemas"]["Definition"] | null;
+            definition?: components["schemas"]["WorkflowDefinition"] | null;
         };
         WorkflowList: {
             items: components["schemas"]["WorkflowView"][];
@@ -1196,7 +1216,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Definition"];
+                "application/json": components["schemas"]["AgentDefinition"];
             };
         };
         responses: {
@@ -1206,7 +1226,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedVersion"];
+                    "application/json": components["schemas"]["SavedAgentVersion"];
                 };
             };
             /** @description The body is not valid, or the agent is not the caller's. */
@@ -1300,7 +1320,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Publish"];
+                "application/json": components["schemas"]["PublishAgent"];
             };
         };
         responses: {
@@ -2386,7 +2406,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NewMessage"];
+                "application/json": components["schemas"]["TopicMessage"];
             };
         };
         responses: {
@@ -2920,7 +2940,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedVersion"];
+                    "application/json": components["schemas"]["SavedWorkflowVersion"];
                 };
             };
             /** @description The definition cannot run, or the workflow is not the caller's. */
@@ -3014,7 +3034,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Publish"];
+                "application/json": components["schemas"]["PublishWorkflow"];
             };
         };
         responses: {

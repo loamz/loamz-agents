@@ -71,3 +71,67 @@ fn every_operation_is_named_tagged_and_says_what_it_answers() {
         }
     }
 }
+
+/// Two types with one schema name make one entry in the document: the other silently takes its shape, and clients are made wrong.
+#[test]
+fn no_two_types_share_a_schema_name() {
+    let mut seen = std::collections::BTreeMap::<String, Vec<String>>::new();
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    schema_names(&crates, &mut seen);
+    assert!(seen.len() > 40, "the sources were not read");
+    let twice: Vec<_> = seen.iter().filter(|(_, at)| at.len() > 1).collect();
+    assert!(
+        twice.is_empty(),
+        "give one of each a name of its own with #[schema(as = ...)]: {twice:?}"
+    );
+}
+
+/// The schema name of every type that derives `ToSchema` under `dir`, with the files that declare it.
+fn schema_names(dir: &std::path::Path, seen: &mut std::collections::BTreeMap<String, Vec<String>>) {
+    for entry in std::fs::read_dir(dir).expect("sources") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            if !path.ends_with("tests") && !path.ends_with("target") {
+                schema_names(&path, seen);
+            }
+            continue;
+        }
+        if path.extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let (mut derive, mut schema, mut alias) = (String::new(), false, None);
+        for line in std::fs::read_to_string(&path).expect("a source").lines() {
+            let line = line.trim();
+            if !derive.is_empty() || line.starts_with("#[derive(") {
+                derive.push_str(line);
+                if derive.ends_with(']') {
+                    schema |= derive.contains("ToSchema");
+                    derive.clear();
+                }
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("#[schema(as = ") {
+                alias = rest.split([')', ',']).next().map(str::to_owned);
+                continue;
+            }
+            let declared = line
+                .trim_start_matches("pub(crate) ")
+                .trim_start_matches("pub ");
+            if let Some(rest) = declared
+                .strip_prefix("struct ")
+                .or_else(|| declared.strip_prefix("enum "))
+            {
+                if schema {
+                    let own = rest
+                        .split(|c: char| !c.is_alphanumeric() && c != '_')
+                        .next();
+                    let name = alias.take().or_else(|| own.map(str::to_owned));
+                    seen.entry(name.expect("a name"))
+                        .or_default()
+                        .push(path.display().to_string());
+                }
+                (schema, alias) = (false, None);
+            }
+        }
+    }
+}
