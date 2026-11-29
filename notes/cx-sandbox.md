@@ -38,3 +38,9 @@ The bearer is for a trusted broker. It authorizes choosing source directories an
 `rustix` is backed by the Bytecode Alliance. Considered direct `libc` calls and shelling out to mount utilities. `rustix` provides safe typed Linux system calls and keeps the pinned source in the service process. `subtle` is maintained by the Dalek cryptography project and was already in the lockfile. It provides constant-time comparison of fixed-size bearer digests. Normal string equality has early exits.
 
 The runtime commands and isolation tests adapt Data's `exec.rs`, OCI and policy code adapt `spec.rs` and `check.rs`, path and metadata handling adapt `commit.rs`, and the rootfs export follows `runner/rootfs`. The crate builds and runs independently of the Data checkout.
+
+## Production run (2026-11-29, owner's machine, root, cgroup v2, `ptrace`)
+
+The whole real gVisor test passed with host limits on (`LOAMZ_TEST_CGROUPS=true`): isolation, the numeric packages, the process limit
+refusing the code, memory and output bounds, timeouts, crashes and idle cleanup. Earlier runs found two faults that only host limits
+showed, both fixed: a dozen processes passed the host's task limit, and 60 processes passed 512 MiB of memory.
