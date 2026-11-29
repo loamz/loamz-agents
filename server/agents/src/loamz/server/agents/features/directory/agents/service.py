@@ -626,27 +626,33 @@ class AgentsService:
         return await self._one(caller, profile)
 
     async def delete(self, caller: Caller, agent_id: str) -> None:
-        """Delete the profile and its workspace files. Its conversations stay, as ordinary ones."""
+        """Erase the owned agent and its private conversations and files."""
+        from loamz.runtime.kernel.runtime.persistence.store import RuntimeStore
+
         profile = await self.get_owned(caller, agent_id)
+        await self._store.retire(caller.tenant_id, caller.user_id, agent_id)
+        for hook in self.hooks.deleted:
+            await hook(profile)
         await self._files.delete_prefix(
             conversation_prefix(caller.tenant_id, caller.user_id, profile.workspace_id) + "/"
         )
         await self.pairs.delete_pairs_of(caller.tenant_id, agent_id)
         headers = self._agent_store.thread_headers
-        token: str | None = None
-        while True:
-            page = await headers.list(
-                caller.tenant_id, caller.user_id, agent_id=agent_id, page_size=200, page_token=token
+        sessions = await headers.owned_ids(
+            caller.tenant_id, caller.user_id, limit=None, include_deleted=True, agent_id=agent_id
+        )
+        scope = self._agent_store.tenant(caller.tenant_id)
+        journal = RuntimeStore(self._c.database) if await self._agent_store.has("runtime") else None
+        for session in sessions:
+            if journal is not None:
+                await journal.erase(tenant=caller.tenant_id, thread_id=session)
+            await scope.erase_session(session)
+            await self._files.delete_prefix(
+                conversation_prefix(caller.tenant_id, caller.user_id, session) + "/"
             )
-            for header in page.items:
-                await headers.update(caller.tenant_id, header.id, agent_id=None)
-            if not page.next_page_token:
-                break
-            token = page.next_page_token
+            await headers.erase_thread(caller.tenant_id, session)
         await self._pins.forget(caller.tenant_id, caller.user_id, PIN_KIND, agent_id)
         await self._store.delete(caller.tenant_id, caller.user_id, agent_id)
-        for hook in self.hooks.deleted:
-            await hook(profile)
 
     # ── picture and pin ─────────────────────────────────────────────────────
     async def set_avatar(self, caller: Caller, agent_id: str, data: bytes) -> AgentOut:

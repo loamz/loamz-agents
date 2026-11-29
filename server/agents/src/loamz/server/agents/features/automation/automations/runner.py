@@ -133,7 +133,7 @@ async def _execute(container: Container, a: Automation, cause: str, context: str
     thread_id = a.thread_id
     if thread_id is None:
         made = await container.get(threads).create_for(
-            a.tenant_id, a.user_id, name=a.name, tags=(SCHEDULED_TAG,)
+            a.tenant_id, a.user_id, name=a.name, tags=(SCHEDULED_TAG,), agent_id=a.agent_id
         )
         thread_id = made.id
         await service.store.change(a.tenant_id, a.id, thread_id=thread_id)

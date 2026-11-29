@@ -200,13 +200,16 @@ class AutomationsStore:
                 )
         return bool(gone)
 
-    async def erase(self, tenant: str, user: str | None) -> int:
+    async def erase(self, tenant: str, user: str | None, agent: str | None = None) -> int:
         async with await self._tx() as tx:
             where, args = (
                 ("tenant_id = ?", [tenant])
                 if user is None
                 else ("tenant_id = ? AND user_id = ?", [tenant, user])
             )
+            if agent is not None:
+                where += " AND agent_id = ?"
+                args.append(agent)
             ids = [
                 r["id"]
                 for r in await tx.fetchall(f"SELECT id FROM automations WHERE {where}", *args)

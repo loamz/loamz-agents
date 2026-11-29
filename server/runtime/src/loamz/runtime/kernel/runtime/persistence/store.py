@@ -237,6 +237,8 @@ class RuntimeStore(Channels, Accounts):
                     cost_micros BIGINT NOT NULL,
                     PRIMARY KEY (run_id, effect_id)
                 );
+                ALTER TABLE rt_signal_claims ADD COLUMN run_id TEXT;
+                CREATE INDEX rt_signal_claims_run ON rt_signal_claims (run_id);
                 """,
             ],
         )
@@ -1227,9 +1229,10 @@ class RuntimeStore(Channels, Accounts):
                 return None
             await tx.execute("DELETE FROM rt_signals WHERE id = ?", row["id"])
             await tx.execute(
-                "INSERT INTO rt_signal_claims (claim_id, payload_json) VALUES (?, ?)",
+                "INSERT INTO rt_signal_claims (claim_id, payload_json, run_id) VALUES (?, ?, ?)",
                 claim_id,
                 row["payload_json"],
+                str(run_id),
             )
             return json.loads(row["payload_json"])
 
@@ -1353,7 +1356,7 @@ class RuntimeStore(Channels, Accounts):
             agents = {r["agent"] for r in rows}
             for r in rows:
                 run_id = r["run_id"]
-                for table in ("rt_events", "rt_run_wake", "rt_signals"):
+                for table in ("rt_events", "rt_run_wake", "rt_signals", "rt_signal_claims"):
                     await tx.execute(f"DELETE FROM {table} WHERE run_id = ?", run_id)
                 await tx.execute("DELETE FROM rt_spawns WHERE child_run_id = ?", run_id)
                 await tx.execute("DELETE FROM rt_run_accounts WHERE run_id = ?", run_id)
@@ -1375,6 +1378,8 @@ class RuntimeStore(Channels, Accounts):
                         f"channel:{ch['channel']}",
                     )
                 await tx.execute("DELETE FROM rt_accounts WHERE account = ?", f"tenant:{tenant}")
+                await tx.execute("DELETE FROM rt_inbox WHERE tenant = ?", tenant)
+                await tx.execute("DELETE FROM rt_dead_letters WHERE tenant = ?", tenant)
             await tx.execute(
                 "DELETE FROM rt_spend WHERE tree_id NOT IN (SELECT tree_id FROM rt_runs)"
             )
@@ -1402,7 +1407,7 @@ class RuntimeStore(Channels, Accounts):
                 cutoff,
             )
             for r in old:
-                for table in ("rt_events", "rt_run_wake", "rt_signals"):
+                for table in ("rt_events", "rt_run_wake", "rt_signals", "rt_signal_claims"):
                     await tx.execute(f"DELETE FROM {table} WHERE run_id = ?", r["run_id"])
                 await tx.execute("DELETE FROM rt_runs WHERE run_id = ?", r["run_id"])
             await tx.execute(

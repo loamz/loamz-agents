@@ -204,7 +204,16 @@ class AutomationsService:
 
 
 def automations(c: Container) -> AutomationsService:
-    return AutomationsService(c)
+    from loamz.server.agents.features.directory.agents.model import AgentProfile
+    from loamz.server.agents.features.directory.agents.service import agent_hooks
+
+    service = AutomationsService(c)
+
+    async def gone(profile: AgentProfile) -> None:
+        await service.store.erase(profile.tenant_id, profile.user_id, agent=profile.id)
+
+    c.get(agent_hooks).deleted.append(gone)
+    return service
 
 
 AutomationsServiceDep = Annotated[AutomationsService, None]
