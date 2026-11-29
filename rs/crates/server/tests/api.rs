@@ -615,14 +615,9 @@ async fn a_runs_events_can_be_read_again_or_carried_on_from_the_last_one_seen_an
     let path = format!("{W}/{id}/runs/{run}/events");
     let again = s.call("GET", &path, Some(&ana), None).await;
     assert_eq!(again.status, StatusCode::OK);
-    assert_eq!(
-        again
-            .events()
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect::<Vec<_>>(),
-        ["run.started", "message.delta", "run.completed"]
-    );
+    let mut names: Vec<_> = again.events().into_iter().map(|(n, _)| n).collect();
+    names.dedup(); // pieces of the answer are written in batches: how many is up to timing
+    assert_eq!(names, ["run.started", "message.delta", "run.completed"]);
     assert_eq!(
         again.events().pop().expect("last").1["text"],
         "you gave 1 messages"
@@ -631,13 +626,9 @@ async fn a_runs_events_can_be_read_again_or_carried_on_from_the_last_one_seen_an
     let rest = s
         .call("GET", &format!("{path}?after=1"), Some(&ana), None)
         .await;
-    assert_eq!(
-        rest.events()
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect::<Vec<_>>(),
-        ["message.delta", "run.completed"]
-    );
+    let mut rest_names: Vec<_> = rest.events().into_iter().map(|(n, _)| n).collect();
+    rest_names.dedup();
+    assert_eq!(rest_names, ["message.delta", "run.completed"]);
     assert!(rest.body.contains("id: 2"), "{}", rest.body);
     // Not another person's, not another workspace's, not another thread's.
     assert_eq!(

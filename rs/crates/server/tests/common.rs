@@ -40,7 +40,7 @@ use loamz_agents_server::{
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Db, Threads};
+use loamz_agents_stores::{Agents, Audit, Db, Threads, Workflows};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -359,7 +359,9 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
     let app = Arc::new(App {
         threads: Threads::new(db.clone()),
         agents: Agents::new(db.clone()),
-        audit: Audit::new(db),
+        audit: Audit::new(db.clone()),
+        workflows: Workflows::new(db),
+        slots: Arc::new(tokio::sync::Semaphore::new(8)),
         model: Arc::new(Scripted {
             gate,
             mode,
@@ -381,6 +383,7 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
         },
         wake: tokio::sync::broadcast::channel(256).0,
     });
+    loamz_agents_server::engine::spawn(app.clone(), Duration::from_millis(30));
     Server {
         router: router(app),
         seen,

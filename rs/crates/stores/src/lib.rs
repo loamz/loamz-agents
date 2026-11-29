@@ -6,6 +6,7 @@ mod audit;
 mod clock;
 mod db;
 mod threads;
+mod workflows;
 
 pub use agents::{Agent, AgentVersion, Agents, NewVersion, Saved};
 pub use audit::{Audit, Entry};
@@ -13,3 +14,4 @@ pub use db::{Db, DbError};
 pub use threads::{
     Busy, Event, Finished, RunAgent, RunStart, StoredMessage, TERMINAL, Thread, Threads,
 };
+pub use workflows::{MAX_ATTEMPTS, Run, StepRow, Waiting, Workflow, WorkflowVersion, Workflows};

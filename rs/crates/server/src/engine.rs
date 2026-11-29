@@ -1,0 +1,182 @@
+//! The part of the server that runs workflows. It holds no state of its own: what to do next is worked out, every tick, from what the
+//! database says (`loamz_agents_workflows::ready`), a step is taken by compare-and-set with a lease so two servers never run one, and
+//! whatever happens is written back in a transaction. A server that dies loses nothing: its steps come back when their leases run out.
+
+use std::{sync::Arc, time::Duration};
+
+use futures_util::StreamExt;
+use loamz_agents_kernel::{Message, Role, RunEvent, run};
+use loamz_agents_stores::Run;
+use loamz_agents_workflows::{
+    Definition, Kind, Outcome, State, States, Step, blocked, outcome, ready, render,
+};
+
+use crate::state::Shared;
+
+/// A step must say it is alive within this long; the server working on it says so well inside it.
+const LEASE: Duration = Duration::from_mins(1);
+const BEAT: Duration = Duration::from_secs(15);
+
+fn lease_ms() -> i64 {
+    i64::try_from(LEASE.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// Runs the engine until the process ends, looking every `every`.
+pub fn spawn(app: Shared, every: Duration) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(every);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tick.tick().await;
+            if let Err(e) = step_once(&app).await {
+                tracing::error!(error = %e, "the workflow engine could not look at the database");
+            }
+        }
+    })
+}
+
+/// One look: put lost steps back, close what is over, and start what may start.
+pub async fn step_once(app: &Shared) -> Result<(), loamz_agents_stores::DbError> {
+    app.workflows.reclaim_expired().await?;
+    for run in app.workflows.active_runs().await? {
+        let Ok(definition) = serde_json::from_str::<Definition>(&run.definition) else {
+            app.workflows.finish_run(&run, "failed").await?;
+            continue;
+        };
+        let rows = app.workflows.steps(&run.id).await?;
+        let mut states: States = rows
+            .iter()
+            .filter_map(|r| State::parse(&r.state).map(|s| (r.step_id.clone(), s)))
+            .collect();
+        let stuck = blocked(&definition, &states);
+        if !stuck.is_empty() {
+            app.workflows.skip(&run.id, &stuck).await?;
+            for s in &stuck {
+                states.insert(s.clone(), State::Skipped);
+            }
+        }
+        if let Some(done) = outcome(&definition, &states) {
+            app.workflows
+                .finish_run(
+                    &run,
+                    if done == Outcome::Succeeded {
+                        "succeeded"
+                    } else {
+                        "failed"
+                    },
+                )
+                .await?;
+            continue;
+        }
+        for step in ready(&definition, &states) {
+            if app.workflows.claim(&run.id, &step.id, lease_ms()).await? {
+                let outputs = rows
+                    .iter()
+                    .filter(|r| r.state == "succeeded")
+                    .map(|r| (r.step_id.clone(), r.output.clone()))
+                    .collect();
+                tokio::spawn(execute(app.clone(), run.clone(), step.clone(), outputs));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn execute(
+    app: Shared,
+    run: Run,
+    step: Step,
+    outputs: std::collections::BTreeMap<String, String>,
+) {
+    // A server runs only so many steps at once; the rest wait their turn, their lease kept alive.
+    let Ok(_slot) = app.slots.clone().acquire_owned().await else {
+        return;
+    };
+    let alive = {
+        let (app, run, id) = (app.clone(), run.clone(), step.id.clone());
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(BEAT).await;
+                if app
+                    .workflows
+                    .extend(&run.id, &id, lease_ms())
+                    .await
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        })
+    };
+    let result = match &step.kind {
+        Kind::Approval { .. } => {
+            let waiting = app.workflows.await_approval(&run, &step.id).await;
+            alive.abort();
+            if let Err(e) = waiting {
+                tracing::error!(error = %e, run = %run.id, step = %step.id, "could not record a step that waits");
+            }
+            return;
+        }
+        Kind::Agent { agent_id, prompt } => answer(&app, &run, agent_id, prompt, &outputs).await,
+    };
+    alive.abort();
+    let done = match &result {
+        Ok(text) => app.workflows.finish_step(&run, &step.id, Ok(text)).await,
+        Err(why) => app.workflows.finish_step(&run, &step.id, Err(why)).await,
+    };
+    if let Err(e) = done {
+        tracing::error!(error = %e, run = %run.id, step = %step.id, "could not record how a step ended");
+    }
+}
+
+/// An agent answers a step's prompt: the version it has now (published, else the newest), no tools until workflow runs have an identity
+/// of their own to act as.
+async fn answer(
+    app: &Shared,
+    run: &Run,
+    agent_id: &str,
+    prompt: &str,
+    outputs: &std::collections::BTreeMap<String, String>,
+) -> Result<String, String> {
+    let input: serde_json::Value =
+        serde_json::from_str(&run.input).unwrap_or(serde_json::Value::Null);
+    let text = render(prompt, &input, outputs).map_err(|e| e.0)?;
+    let agent = app
+        .agents
+        .get(&run.workspace, agent_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("the agent of this step does not exist any more")?;
+    let version = if agent.published_version > 0 {
+        agent.published_version
+    } else {
+        agent.latest_version
+    };
+    let v = app
+        .agents
+        .version(&agent.id, version)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("the agent has no version")?;
+    let history = vec![
+        Message::new(Role::System, v.instructions),
+        Message::new(Role::User, text),
+    ];
+    let mut events = Box::pin(run_model(app, history));
+    while let Some(event) = events.next().await {
+        match event {
+            RunEvent::Completed { text, .. } => return Ok(text),
+            RunEvent::Failed { reason } => return Err(reason),
+            _ => {}
+        }
+    }
+    Err("the model stopped without answering".into())
+}
+
+fn run_model(
+    app: &Shared,
+    history: Vec<Message>,
+) -> impl futures_util::Stream<Item = RunEvent> + Send {
+    let model: Arc<dyn loamz_agents_kernel::Model> = app.model.clone();
+    run(model, vec![], history, app.limits)
+}

@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod auth;
 pub mod data;
+pub mod engine;
 pub mod error;
 pub mod http;
 pub mod member;
@@ -10,6 +11,7 @@ pub mod openapi;
 pub mod state;
 pub mod threads;
 pub mod tools;
+pub mod workflows;
 
 use axum::{Router, http::StatusCode, routing::get};
 use http::Routes;
@@ -18,7 +20,9 @@ use state::Shared;
 /// Every route the server has. A test holds this list to the `OpenAPI` document.
 #[must_use]
 pub fn routes() -> Routes {
-    threads::routes().merge(agents::routes())
+    threads::routes()
+        .merge(agents::routes())
+        .merge(workflows::routes())
 }
 
 /// The router, with the state it serves.

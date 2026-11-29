@@ -251,6 +251,37 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/approvals:
+    get:
+      tags:
+      - workflows
+      summary: 'The steps waiting for the caller to decide: in runs they started and in workflows they made.'
+      operationId: approvals_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The waiting steps, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitingList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -539,6 +570,465 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflow-runs:
+    get:
+      tags:
+      - workflows
+      summary: The caller's runs, newest first.
+      operationId: workflow_runs_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The runs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflow-runs/{run}:
+    get:
+      tags:
+      - workflows
+      summary: A run and where each of its steps has got to. The person who started it, and the workflow's owner.
+      operationId: workflow_runs_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: run
+        in: path
+        description: The run's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The run.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunView'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflow-runs/{run}/cancel:
+    post:
+      tags:
+      - workflows
+      summary: 'Cancel a run that is going: its steps that have not ended are skipped.'
+      operationId: workflow_runs_cancel
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: run
+        in: path
+        description: The run's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Cancelled.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The run is over already.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflow-runs/{run}/steps/{step}/decision:
+    post:
+      tags:
+      - workflows
+      summary: Approve or refuse a step that waits. A refusal fails the step and everything after it is skipped.
+      operationId: approvals_decide
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: run
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: step
+        in: path
+        description: The step's id in the workflow.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+        required: true
+      responses:
+        '204':
+          description: Decided.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The run is not one the person may decide in, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The step is not waiting.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflows:
+    get:
+      tags:
+      - workflows
+      summary: 'The workflows of the workspace: the ones the caller made and the ones published.'
+      operationId: workflows_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The workflows, by name.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - workflows
+      summary: Make a workflow. Its first version is saved but not published.
+      operationId: workflows_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewWorkflow'
+        required: true
+      responses:
+        '201':
+          description: The workflow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowView'
+        '400':
+          description: The definition cannot run, or the caller may only read in this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The name is taken in this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflows/{id}:
+    get:
+      tags:
+      - workflows
+      summary: A workflow and the definition people run.
+      operationId: workflows_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The workflow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowDetail'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+      - workflows
+      summary: Save a new version. Only the person who made the workflow can; nothing changes for the workspace until it is published.
+      operationId: workflows_save_version
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewVersion'
+        required: true
+      responses:
+        '200':
+          description: The number of the new version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedVersion'
+        '400':
+          description: The definition cannot run, or the workflow is not the caller's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - workflows
+      summary: Delete a workflow and its versions. Runs that started stay and finish. Only the person who made it.
+      operationId: workflows_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          description: The workflow is not the caller's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflows/{id}/publish:
+    post:
+      tags:
+      - workflows
+      summary: Publish a version for the workspace to run, or with version 0 take the workflow back. Only the person who made it.
+      operationId: workflows_publish
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Publish'
+        required: true
+      responses:
+        '204':
+          description: Done.
+        '400':
+          description: There is no such version, or the workflow is not the caller's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflows/{id}/runs:
+    post:
+      tags:
+      - workflows
+      summary: Start a run of the published version (the owner may run a version not yet published).
+      operationId: workflows_start_run
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRun'
+        required: true
+      responses:
+        '201':
+          description: The run, with every step pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunView'
+        '400':
+          description: The body is not valid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The workflow is not published.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   schemas:
     AgentDetail:
@@ -595,6 +1085,15 @@ components:
         updated_ms:
           type: integer
           format: int64
+    Decision:
+      type: object
+      required:
+      - approve
+      properties:
+        approve:
+          type: boolean
+        comment:
+          type: string
     Definition:
       type: object
       description: The definition of a version.
@@ -614,6 +1113,35 @@ components:
           items:
             type: string
           description: The names of the tools it may use (see the tools list).
+    Kind:
+      oneOf:
+      - type: object
+        description: An agent answers the prompt. The prompt may use `{{ input.x }}` and `{{ steps.<id>.output }}`.
+        required:
+        - agent_id
+        - prompt
+        - kind
+        properties:
+          agent_id:
+            type: string
+          kind:
+            type: string
+            enum:
+            - agent
+          prompt:
+            type: string
+      - type: object
+        description: A person decides before anything after it runs.
+        required:
+        - message
+        - kind
+        properties:
+          kind:
+            type: string
+            enum:
+            - approval
+          message:
+            type: string
     MessageView:
       type: object
       description: One thing said in a thread, or done in it.
@@ -676,6 +1204,24 @@ components:
           - string
           - 'null'
           description: Left out, the thread is titled by what is first said in it.
+    NewVersion:
+      type: object
+      required:
+      - definition
+      properties:
+        definition:
+          $ref: '#/components/schemas/Definition'
+    NewWorkflow:
+      type: object
+      required:
+      - name
+      - definition
+      properties:
+        definition:
+          $ref: '#/components/schemas/Definition'
+        name:
+          type: string
+          description: Unique in the workspace.
     Problem:
       type: object
       description: 'An RFC 9457 problem document: how every refusal and failure is answered.'
@@ -705,6 +1251,53 @@ components:
           type: integer
           format: int64
           description: The version to publish, or 0 to take the agent back from the workspace.
+    RunList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunView'
+          description: The person's runs, newest first.
+    RunView:
+      type: object
+      required:
+      - id
+      - workflow_id
+      - workflow_name
+      - version
+      - state
+      - started_by
+      - created_ms
+      - finished_ms
+      - steps
+      properties:
+        created_ms:
+          type: integer
+          format: int64
+        finished_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        started_by:
+          type: string
+        state:
+          type: string
+          description: '`running`, `succeeded`, `failed` or `cancelled`.'
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/StepView'
+        version:
+          type: integer
+          format: int64
+        workflow_id:
+          type: string
+        workflow_name:
+          type: string
     SavedVersion:
       type: object
       required:
@@ -713,6 +1306,52 @@ components:
         version:
           type: integer
           format: int64
+    StartRun:
+      type: object
+      properties:
+        input:
+          description: What the prompts may use as `{{ input.x }}`.
+    Step:
+      allOf:
+      - $ref: '#/components/schemas/Kind'
+      - type: object
+        required:
+        - id
+        properties:
+          id:
+            type: string
+            description: Letters, digits, `_` and `-`; unique in the workflow.
+          needs:
+            type: array
+            items:
+              type: string
+            description: The ids of the steps that must have succeeded first.
+    StepView:
+      type: object
+      description: How far one step of a run has got.
+      required:
+      - id
+      - state
+      - output
+      - error
+      - attempt
+      - decided_by
+      properties:
+        attempt:
+          type: integer
+          format: int64
+        decided_by:
+          type: string
+          description: Who decided an approval.
+        error:
+          type: string
+        id:
+          type: string
+        output:
+          type: string
+        state:
+          type: string
+          description: '`pending`, `running`, `awaiting_approval`, `succeeded`, `failed` or `skipped`.'
     StreamEvent:
       oneOf:
       - type: object
@@ -932,5 +1571,84 @@ components:
             type: string
           description: The tools it may use.
         version:
+          type: integer
+          format: int64
+    WaitingList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WaitingView'
+    WaitingView:
+      type: object
+      description: A step that waits for a decision.
+      required:
+      - run_id
+      - workflow_name
+      - step_id
+      - started_by
+      - waiting_since_ms
+      properties:
+        run_id:
+          type: string
+        started_by:
+          type: string
+        step_id:
+          type: string
+        waiting_since_ms:
+          type: integer
+          format: int64
+        workflow_name:
+          type: string
+    WorkflowDetail:
+      allOf:
+      - $ref: '#/components/schemas/WorkflowView'
+      - type: object
+        properties:
+          definition:
+            oneOf:
+            - $ref: '#/components/schemas/Definition'
+              description: The definition of the version people run (or of the newest, for the owner).
+            - type: 'null'
+    WorkflowList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowView'
+    WorkflowView:
+      type: object
+      required:
+      - id
+      - name
+      - mine
+      - published_version
+      - latest_version
+      - created_ms
+      - updated_ms
+      properties:
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        latest_version:
+          type: integer
+          format: int64
+        mine:
+          type: boolean
+        name:
+          type: string
+        published_version:
+          type: integer
+          format: int64
+          description: The version people run; 0 when none is published.
+        updated_ms:
           type: integer
           format: int64

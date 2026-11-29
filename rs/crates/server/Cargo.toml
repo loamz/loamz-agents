@@ -20,6 +20,7 @@ workspace = true
 loamz-agents-kernel = { path = "../kernel" }
 loamz-agents-providers = { path = "../providers" }
 loamz-agents-stores = { path = "../stores" }
+loamz-agents-workflows = { path = "../workflows" }
 axum = "0.8"
 async-stream = "0.3"
 async-trait = "0.1"
