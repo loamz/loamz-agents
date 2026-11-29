@@ -42,11 +42,15 @@ struct Chunk {
 #[derive(Deserialize)]
 struct Choice {
     delta: Delta,
+    /// Why the answer ended, on its last piece.
+    finish_reason: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Delta {
     content: Option<String>,
+    /// What the model says instead when it will not answer.
+    refusal: Option<String>,
     #[serde(default)]
     tool_calls: Vec<CallDelta>,
 }
@@ -115,6 +119,17 @@ struct FailureBody {
     message: String,
 }
 
+/// An answer that was cut off or held back is not a success: nothing at all, or half a tool call, is no answer.
+fn unanswered(finish_reason: Option<&str>, nothing_whole: bool) -> Option<&'static str> {
+    match finish_reason {
+        Some("length") if nothing_whole => {
+            Some("the model reached its length limit before answering")
+        }
+        Some("content_filter") => Some("the model provider held the answer back"),
+        _ => None,
+    }
+}
+
 /// What a person may be told of a refusal: the vendor's words, except for a refused key (its message quotes part of the key).
 fn refusal(status: u16, body: &str) -> String {
     if status == 401 || status == 403 {
@@ -173,6 +188,7 @@ impl Model for OpenAi {
             let mut pending = String::new();
             let mut usage = Usage::default();
             let mut calls: Vec<PendingCall> = Vec::new();
+            let mut said = false;
             while let Some(piece) = bytes.next().await {
                 let piece = piece.map_err(|_| ModelError::Transport("the model provider's answer broke off".into()))?;
                 pending.push_str(&String::from_utf8_lossy(&piece));
@@ -196,7 +212,8 @@ impl Model for OpenAi {
                         usage = Usage { input_tokens: u.prompt_tokens, output_tokens: u.completion_tokens };
                     }
                     for choice in chunk.choices {
-                        if let Some(text) = choice.delta.content.filter(|t| !t.is_empty()) {
+                        if let Some(text) = choice.delta.content.or(choice.delta.refusal).filter(|t| !t.is_empty()) {
+                            said = true;
                             yield ModelEvent::Delta(text);
                         }
                         for piece in choice.delta.tool_calls {
@@ -218,6 +235,9 @@ impl Model for OpenAi {
                                     pending.arguments.push_str(&a);
                                 }
                             }
+                        }
+                        if let Some(why) = unanswered(choice.finish_reason.as_deref(), !said || !calls.is_empty()) {
+                            Err(ModelError::Provider(why.into()))?;
                         }
                     }
                 }

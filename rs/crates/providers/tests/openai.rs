@@ -35,6 +35,29 @@ fn ask() -> ModelRequest {
 }
 
 #[tokio::test]
+async fn an_answer_cut_off_before_it_says_anything_or_held_back_is_a_failure() {
+    for (reason, said) in [
+        ("length", "length limit"),
+        ("content_filter", "held the answer back"),
+    ] {
+        let sse = format!(
+            "data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"{reason}\"}}]}}\n\ndata: [DONE]\n\n"
+        );
+        let base = serve(Router::new().route(
+            "/v1/chat/completions",
+            post(move || async move { ([("content-type", "text/event-stream")], sse) }),
+        ))
+        .await;
+        let model = OpenAi::new(&base, "k".into(), "test-model");
+        let events: Vec<_> = model.stream(ask()).collect().await;
+        assert!(
+            matches!(&events[..], [Err(e)] if e.to_string().contains(said)),
+            "{events:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn text_arrives_in_pieces_and_the_usage_closes_it() {
     let sse = concat!(
         "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
