@@ -209,12 +209,8 @@ impl Data {
         Self::answer(r).await
     }
 
-    /// A call to Data as a service principal for itself, with no narrowing to catalogs: what it may see is what it was granted.
-    pub async fn as_principal(
-        &self,
-        token: &str,
-        path: &str,
-    ) -> std::result::Result<Value, String> {
+    /// A call to Data with no narrowing to catalogs, as whoever the token names: it sees what they were granted.
+    pub async fn unnarrowed(&self, token: &str, path: &str) -> std::result::Result<Value, String> {
         let r = self
             .http
             .get(format!("{}{path}", self.base))

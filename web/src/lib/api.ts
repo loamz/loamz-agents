@@ -44,7 +44,6 @@ export type IdentityView = components["schemas"]["IdentityView"];
 export type EraseReport = components["schemas"]["EraseReport"];
 
 export const AGENTS_API_BASE = (process.env.NEXT_PUBLIC_AGENTS_API ?? "").replace(/\/$/, "");
-export const DATA_API_BASE = (process.env.NEXT_PUBLIC_DATA_API ?? "/data-api").replace(/\/$/, "");
 
 export function createAgentsClient(token: string) {
   return createClient<paths>({
@@ -55,23 +54,7 @@ export function createAgentsClient(token: string) {
   });
 }
 
-export interface DataSecurable {
-  id: string;
-  name: string;
-  kind?: string;
-}
-
-/** Catalogs of Loamz Data the caller can see in `ws`. */
-export async function fetchDataCatalogs(ws: string, token: string): Promise<DataSecurable[]> {
-  const r = await fetch(`${DATA_API_BASE}/api/v1/workspaces/${encodeURIComponent(ws)}/securables?parent_id=`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
-  if (!r.ok) {
-    throw new Error(`Could not load catalogs (${r.status})`);
-  }
-  const body = (await r.json()) as { items?: DataSecurable[] };
-  return (body.items ?? []).filter((item) => !item.kind || item.kind === "catalog");
-}
+export type CatalogView = components["schemas"]["CatalogView"];
 
 export function formatProblem(error: unknown, fallback = "Request failed"): string {
   if (error && typeof error === "object") {

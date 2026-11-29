@@ -1,8 +1,8 @@
 /** Sign-in for everyone through Keycloak: authorization code with PKCE.
  * This page never sees a password. The token is kept in memory only. */
 
-const AUTHORITY = process.env.NEXT_PUBLIC_OIDC_AUTHORITY ?? "http://127.0.0.1:8082/realms/loamz";
-const CLIENT_ID = process.env.NEXT_PUBLIC_OIDC_CLIENT ?? "loamz-chat";
+import { runtimeConfig } from "./config";
+
 const KEY = "chat.oidc";
 const SEEN = "chat.signed-in";
 
@@ -23,8 +23,9 @@ export async function challengeFor(verifier: string): Promise<string> {
 }
 
 export async function authorizeUrl(origin: string, email: string, verifier: string, state: string, idp = "", action = "", silent = false): Promise<string> {
+  const { authority, clientId } = await runtimeConfig();
   const q = new URLSearchParams({
-    client_id: CLIENT_ID,
+    client_id: clientId,
     response_type: "code",
     scope: "openid profile email",
     redirect_uri: origin + CALLBACK,
@@ -36,7 +37,7 @@ export async function authorizeUrl(origin: string, email: string, verifier: stri
   if (idp) q.set("kc_idp_hint", idp);
   if (action) q.set("kc_action", action);
   if (silent) q.set("prompt", "none");
-  return `${AUTHORITY}/protocol/openid-connect/auth?${q}`;
+  return `${authority}/protocol/openid-connect/auth?${q}`;
 }
 
 export async function beginSignIn(email = "", idp = "", action = "", silent = false): Promise<void> {
@@ -54,15 +55,16 @@ export const signedInBefore = (): boolean => {
   }
 };
 
-export function endSignIn(idToken: string | null = null): void {
+export async function endSignIn(idToken: string | null = null): Promise<void> {
+  const { authority, clientId } = await runtimeConfig();
   try {
     localStorage.removeItem(SEEN);
   } catch {
     /* nothing to forget */
   }
-  const q = new URLSearchParams({ client_id: CLIENT_ID, post_logout_redirect_uri: window.location.origin + "/" });
+  const q = new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: window.location.origin + "/" });
   if (idToken) q.set("id_token_hint", idToken);
-  window.location.assign(`${AUTHORITY}/protocol/openid-connect/logout?${q}`);
+  window.location.assign(`${authority}/protocol/openid-connect/logout?${q}`);
 }
 
 export interface Token {
@@ -73,10 +75,11 @@ export interface Token {
 }
 
 async function tokens(form: Record<string, string>): Promise<Token> {
-  const r = await fetch(`${AUTHORITY}/protocol/openid-connect/token`, {
+  const { authority, clientId } = await runtimeConfig();
+  const r = await fetch(`${authority}/protocol/openid-connect/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: CLIENT_ID, ...form }),
+    body: new URLSearchParams({ client_id: clientId, ...form }),
   });
   if (!r.ok) throw new Error("Sign-in did not complete. Try again.");
   const body = (await r.json()) as { access_token: string; expires_in: number; refresh_token?: string; id_token?: string };

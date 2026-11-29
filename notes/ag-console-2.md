@@ -47,5 +47,6 @@ Open: Chat and run outputs show Markdown unrendered; the Data-console switch is 
 
 ## Deploying the console
 
-`NEXT_PUBLIC_HOST_ORIGINS` (build time) lists the origins that may frame the console and hand it a token, comma separated, `*` for one
-whole name. A production build with none is framed by nobody.
+The agents server serves it (`LOAMZ_AGENTS_CONSOLE_DIR`) and tells it at run time, in `/config.json`, the sign-in provider, its client
+there (`LOAMZ_AGENTS_CONSOLE_CLIENT_ID`) and the origins that may frame it (`LOAMZ_AGENTS_FRAME_ORIGINS`, comma separated, `*` for one
+whole name; none by default).

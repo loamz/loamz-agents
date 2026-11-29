@@ -113,7 +113,7 @@ async fn read(app: &Shared, data: &Data, workspace: &str) -> Result<(), String> 
 }
 
 async fn page(data: &Data, token: &str, path: &str) -> Result<Page, String> {
-    let value = data.as_principal(token, path).await?;
+    let value = data.unnarrowed(token, path).await?;
     serde_json::from_value(value).map_err(|e| format!("Data's events were not readable: {e}"))
 }
 

@@ -554,6 +554,43 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/catalogs:
+    get:
+      tags:
+      - agents
+      summary: The catalogs of Loamz Data the caller can see, which an agent may be given. None on a server without Data.
+      operationId: catalogs_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The catalogs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Loamz Data is not reachable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/collections:
     get:
       tags:
@@ -2803,6 +2840,25 @@ components:
         window_days:
           type: integer
           format: int64
+    CatalogList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogView'
+    CatalogView:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
     CollectionView:
       type: object
       required:

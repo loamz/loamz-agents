@@ -243,6 +243,46 @@ fn may_change(agent: &Agent, m: &Member) -> Result<()> {
     ))
 }
 
+#[derive(Serialize, ToSchema)]
+struct CatalogView {
+    id: String,
+    name: String,
+}
+
+#[derive(Serialize, ToSchema)]
+struct CatalogList {
+    items: Vec<CatalogView>,
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{ws}/catalogs", operation_id = "catalogs_list", tag = "agents", params(WorkspacePath),
+    summary = "The catalogs of Loamz Data the caller can see, which an agent may be given. None on a server without Data.",
+    responses((status = 200, description = "The catalogs.", body = CatalogList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"), (status = 503, description = "Loamz Data is not reachable.", body = Problem, content_type = "application/problem+json"))
+)]
+async fn catalogs(State(app): State<Shared>, m: Member) -> Result<Json<CatalogList>> {
+    let Some(data) = &app.data else {
+        return Ok(Json(CatalogList { items: vec![] }));
+    };
+    let token = data.token_for(&m.caller.token).await?;
+    let found = data
+        .unnarrowed(&token, &format!("/api/v1/workspaces/{}/securables", m.ws))
+        .await
+        .map_err(Error::Unavailable)?;
+    let items = found["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["kind"] == "catalog")
+        .filter_map(|c| {
+            Some(CatalogView {
+                id: c["id"].as_str()?.to_owned(),
+                name: c["name"].as_str()?.to_owned(),
+            })
+        })
+        .collect();
+    Ok(Json(CatalogList { items }))
+}
+
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/tools", operation_id = "tools_list", tag = "agents", params(WorkspacePath),
     summary = "The tools an agent can be given.",
@@ -480,6 +520,7 @@ async fn delete(
 pub fn routes() -> Routes {
     Routes::new()
         .get("/api/v1/workspaces/{ws}/tools", tools)
+        .get("/api/v1/workspaces/{ws}/catalogs", catalogs)
         .get("/api/v1/workspaces/{ws}/agents", list)
         .post("/api/v1/workspaces/{ws}/agents", create)
         .get("/api/v1/workspaces/{ws}/agents/{id}", get)
@@ -491,7 +532,7 @@ pub fn routes() -> Routes {
 /// This area's part of the `OpenAPI` document.
 #[derive(OpenApi)]
 #[openapi(
-    paths(tools, list, create, get, save_version, publish, delete),
+    paths(catalogs, tools, list, create, get, save_version, publish, delete),
     components(schemas(Problem))
 )]
 pub struct Doc;

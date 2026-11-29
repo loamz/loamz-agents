@@ -6,6 +6,7 @@ use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder};
 use loamz_agents_server::{
     auth::Verifier,
     code::Code,
+    console,
     data::{Data, Exchange},
     files::{Files, LocalFiles},
     knowledge::KnowledgeApi,
@@ -177,6 +178,42 @@ fn reader_settings() -> Result<Readers, String> {
     Ok(Readers(readers))
 }
 
+/// The console's settings, and its pages when `LOAMZ_AGENTS_CONSOLE_DIR` holds them.
+fn with_console(api: axum::Router, issuer: &str) -> Result<axum::Router, String> {
+    let settings = console::Settings {
+        authority: issuer.trim_end_matches('/').to_owned(),
+        client_id: setting("LOAMZ_AGENTS_CONSOLE_CLIENT_ID")
+            .unwrap_or_else(|| "loamz-console".into()),
+        frame_origins: setting("LOAMZ_AGENTS_FRAME_ORIGINS")
+            .unwrap_or_default()
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect(),
+    };
+    let folder = setting("LOAMZ_AGENTS_CONSOLE_DIR");
+    console::mount(api, settings, folder.as_deref().map(std::path::Path::new))
+}
+
+/// The provider may still be starting when this server does: ask for two minutes before giving up.
+async fn realm_keys(verifier: &Verifier) -> Result<(), String> {
+    let mut tries = 0;
+    loop {
+        match verifier.refresh().await {
+            Ok(()) => return Ok(()),
+            Err(error) if tries == 60 => return Err(format!("the realm's keys: {error}")),
+            Err(error) => {
+                if tries == 0 {
+                    tracing::warn!(%error, "waiting for the sign-in provider");
+                }
+                tries += 1;
+                tokio::time::sleep(Duration::from_secs(2)).await;
+            }
+        }
+    }
+}
+
 async fn serve() -> Result<(), String> {
     let listen = setting("LOAMZ_AGENTS_LISTEN").unwrap_or_else(|| "127.0.0.1:8001".into());
     let database = secret("LOAMZ_AGENTS_DATABASE_URL")?.ok_or(
@@ -193,7 +230,9 @@ async fn serve() -> Result<(), String> {
         setting("LOAMZ_AGENTS_OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into());
 
     // With Loamz Data, workspaces and members are Data's and agents can read its tables; without it, the server keeps its own.
-    let data = data_settings(&issuer)?;
+    // The address this server reaches the sign-in provider at, when it is not the one people use.
+    let internal = setting("LOAMZ_AGENTS_OIDC_DISCOVERY_URL").unwrap_or_else(|| issuer.clone());
+    let data = data_settings(&internal)?;
     let admins: Vec<String> = setting("LOAMZ_AGENTS_ADMINS")
         .unwrap_or_default()
         .split(',')
@@ -205,11 +244,8 @@ async fn serve() -> Result<(), String> {
         return Err("set LOAMZ_AGENTS_DATA_URL to run with Loamz Data, or LOAMZ_AGENTS_ADMINS (the subjects who may create workspaces) to run without it".into());
     }
     let db = Db::connect(&database).await.map_err(|e| e.to_string())?;
-    let verifier = Verifier::new(&issuer, &audience);
-    verifier
-        .refresh()
-        .await
-        .map_err(|e| format!("the realm's keys: {e}"))?;
+    let verifier = Verifier::new(&issuer, &audience).discovering_at(&internal);
+    realm_keys(&verifier).await?;
     let limits = Limits {
         timeout: Duration::from_mins(2),
         ..Limits::default()
@@ -266,7 +302,7 @@ async fn serve() -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?;
     tracing::info!(%listen, "loamz-agents is ready");
-    axum::serve(listener, router(app))
+    axum::serve(listener, with_console(router(app), &issuer)?)
         .with_graceful_shutdown(async {
             let _ = tokio::signal::ctrl_c().await;
         })

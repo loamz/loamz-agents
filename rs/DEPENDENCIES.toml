@@ -98,3 +98,7 @@ why = "constant-time sandbox service bearer authentication"
 [scraper]
 backed_by = "rust-scraper project, using Servo's html5ever parser"
 why = "parse untrusted HTML and extract readable text without loading scripts or resources"
+
+[tower-http]
+backed_by = "tokio-rs / tower-rs"
+why = "serving the console's static files safely"

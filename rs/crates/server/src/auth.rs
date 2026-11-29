@@ -53,6 +53,8 @@ struct Discovery {
 
 pub struct Verifier {
     issuer: String,
+    /// Where this server fetches the provider's discovery document from: the issuer's address unless it reaches it another way.
+    discovery: String,
     audience: String,
     http: reqwest::Client,
     keys: RwLock<HashMap<String, (String, String)>>,
@@ -64,6 +66,7 @@ impl Verifier {
         Self {
             // Compared with a token's `iss` exactly as given: some providers end theirs with a slash.
             issuer: issuer.to_owned(),
+            discovery: issuer.to_owned(),
             audience: audience.to_owned(),
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(10))
@@ -71,6 +74,14 @@ impl Verifier {
                 .unwrap_or_default(),
             keys: RwLock::new(HashMap::new()),
         }
+    }
+
+    /// Fetches the keys from `base` instead: a provider that people reach at one address and this server at another (an internal
+    /// network). Tokens are still checked against the issuer as people see it.
+    #[must_use]
+    pub fn discovering_at(mut self, base: &str) -> Self {
+        base.clone_into(&mut self.discovery);
+        self
     }
 
     /// Takes the realm's signing keys from a JWKS document.
@@ -95,7 +106,7 @@ impl Verifier {
             .http
             .get(format!(
                 "{}/.well-known/openid-configuration",
-                self.issuer.trim_end_matches('/')
+                self.discovery.trim_end_matches('/')
             ))
             .send()
             .await

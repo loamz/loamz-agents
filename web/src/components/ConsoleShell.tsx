@@ -166,6 +166,30 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
 
   const hideSidebarInArea = framed && !pathname.startsWith("/chat");
 
+  // Screens are about one workspace, so they appear only once there is one.
+  // The sign-in pages move on by themselves and need none.
+  let screen: ReactNode = children;
+  if (!pathname.startsWith("/auth") && !serverMe) {
+    screen = <p className="m-auto text-sm text-muted">{error ?? "Loading…"}</p>;
+  } else if (!pathname.startsWith("/auth") && serverMe?.standalone && !workspaces.some((w) => w.id === workspace)) {
+    screen = (
+      <div className="m-auto max-w-sm space-y-3 p-6 text-center">
+        <h1 className="text-sm font-semibold text-foreground">No workspace yet</h1>
+        <p className="text-xs text-muted">
+          {serverMe.may_create_workspaces
+            ? "Make your first workspace to start."
+            : "Ask an admin of a workspace to add you. They need your subject ID, shown in your account menu."}
+        </p>
+        {serverMe.may_create_workspaces && (
+          <Button size="sm" onClick={() => setNewWsOpen(true)}>
+            <Plus />
+            <span>New workspace</span>
+          </Button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <TooltipProvider>
       <div className="console-root flex h-dvh w-full overflow-hidden bg-background text-foreground">
@@ -199,16 +223,16 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
           {!collapsed && serverMe?.standalone && (
             <div className="flex items-center gap-1 border-b border-border/60 px-2 pb-2">
               <div className="min-w-0 flex-1">
-                <Select
-                  value={workspace}
-                  onValueChange={setWorkspace}
-                  options={
-                    workspaces.length > 0
-                      ? workspaces.map((w) => ({ value: w.id, label: w.name }))
-                      : [{ value: workspace, label: workspace }]
-                  }
-                  aria-label="Workspace"
-                />
+                {workspaces.length > 0 ? (
+                  <Select
+                    value={workspace}
+                    onValueChange={setWorkspace}
+                    options={workspaces.map((w) => ({ value: w.id, label: w.name }))}
+                    aria-label="Workspace"
+                  />
+                ) : (
+                  <span className="block truncate px-1.5 text-xs text-muted">No workspace</span>
+                )}
               </div>
               {serverMe.may_create_workspaces && (
                 <Tooltip label="New workspace" side="right">
@@ -331,7 +355,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         )}
 
         <main className="console-body flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-          {children}
+          {screen}
         </main>
       </div>
 

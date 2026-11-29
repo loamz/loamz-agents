@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 import { BookOpen, Database, Wrench } from "lucide-react";
 import { Button, Checkbox, Input, Textarea } from "@/src/design";
 import {
-  fetchDataCatalogs,
+  formatProblem,
+  type CatalogView,
   type CollectionView,
-  type DataSecurable,
   type ToolView,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -46,7 +46,7 @@ export function AgentForm({
 
   const [availableTools, setAvailableTools] = useState<ToolView[]>([]);
   const [availableCollections, setAvailableCollections] = useState<CollectionView[]>([]);
-  const [availableCatalogs, setAvailableCatalogs] = useState<DataSecurable[]>([]);
+  const [availableCatalogs, setAvailableCatalogs] = useState<CatalogView[]>([]);
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -66,17 +66,10 @@ export function AgentForm({
 
     if (!standalone) {
       void (async () => {
-        try {
-          const cats = await fetchDataCatalogs(workspace, token);
-          if (!cancelled) {
-            setAvailableCatalogs(cats);
-            setCatalogError(null);
-          }
-        } catch (err) {
-          if (!cancelled) {
-            setCatalogError(err instanceof Error ? err.message : "Could not load catalogs");
-          }
-        }
+        const res = await api.GET("/api/v1/workspaces/{ws}/catalogs", { params: { path: { ws: workspace } } });
+        if (cancelled) return;
+        if (res.data) setAvailableCatalogs(res.data.items);
+        setCatalogError(res.data ? null : formatProblem(res.error, "Could not load catalogs"));
       })();
     }
 

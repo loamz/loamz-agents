@@ -28,3 +28,5 @@ deploy/helm
 # The Rust build directory and local development state.
 rs/target
 rs/.dev
+web/out
+deploy/compose/standalone/secrets

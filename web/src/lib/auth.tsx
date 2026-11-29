@@ -2,7 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createAgentsClient, type MeInfo, type SpaceView } from "./api";
-import { adoptHostColours, allowedHost, HOST_ORIGINS } from "./hosts";
+import { runtimeConfig } from "./config";
+import { adoptHostColours, allowedHost } from "./hosts";
 import { beginSignIn, endSignIn, finishSignIn, renew, type Token } from "./oidc";
 import { startTheme } from "./theme";
 
@@ -111,6 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (isFramed) {
       document.documentElement.classList.add("framed");
+      let frames: readonly string[] = [];
+      let gone = false;
       const onMessage = (e: MessageEvent) => {
         const d = e.data as {
           loamz?: string;
@@ -119,7 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           dark?: boolean;
           tokens?: Record<string, string>;
         } | null;
-        if (!allowedHost(e.origin, HOST_ORIGINS) || e.source !== window.parent || d?.loamz !== "agents-token" || !d.token) {
+        if (!allowedHost(e.origin, frames) || e.source !== window.parent || d?.loamz !== "agents-token" || !d.token) {
           return;
         }
         hostOriginRef.current = e.origin;
@@ -133,8 +136,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setReady(true);
       };
       window.addEventListener("message", onMessage);
-      window.parent.postMessage({ loamz: "agents-ready" }, "*");
+      // Ask for a token only once it is known whose to accept.
+      void runtimeConfig().then((config) => {
+        if (gone) return;
+        frames = config.frameOrigins;
+        window.parent.postMessage({ loamz: "agents-ready" }, "*");
+      });
       return () => {
+        gone = true;
         window.removeEventListener("message", onMessage);
         stopTheme();
       };
@@ -202,8 +211,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const api = createAgentsClient(token);
     void (async () => {
       const meRes = await api.GET("/api/v1/me");
-      if (cancelled || !meRes.data) return;
-      setServerMe(meRes.data);
+      if (cancelled) return;
+      if (!meRes.data) {
+        setError("The Agents server did not accept this sign-in.");
+        return;
+      }
       if (meRes.data.standalone) {
         const wsRes = await api.GET("/api/v1/workspaces");
         if (!cancelled && wsRes.data) {
@@ -213,6 +225,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
       }
+      if (!cancelled) setServerMe(meRes.data);
     })();
     return () => {
       cancelled = true;
@@ -254,7 +267,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.parent.postMessage({ loamz: "agents-sign-out" }, hostOriginRef.current);
       return;
     }
-    endSignIn(idToken);
+    void endSignIn(idToken);
   }, [framed, idToken]);
 
   const me = useMemo(() => (token ? meFromToken(token) : null), [token]);
