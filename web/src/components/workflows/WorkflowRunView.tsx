@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, RefreshCw, XOctagon } from "lucide-react";
 import { Badge, Button, toast } from "@/src/design";
+import { Markdown } from "@/src/components/Markdown";
 import { formatProblem, formatTime, type RunView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { stateTone } from "@/src/lib/state-tone";
@@ -154,9 +155,9 @@ export function WorkflowRunView() {
                   </pre>
                 )}
                 {s.output && (
-                  <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md bg-code p-3 font-mono text-2xs text-code-foreground">
-                    {s.output}
-                  </pre>
+                  <div className="max-h-96 overflow-auto rounded-md border border-border bg-surface p-3">
+                    <Markdown text={s.output} className="text-xs" />
+                  </div>
                 )}
               </div>
             ))}

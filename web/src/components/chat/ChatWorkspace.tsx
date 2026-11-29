@@ -23,6 +23,7 @@ import {
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { streamThreadMessage } from "@/src/lib/sse";
+import { Markdown } from "@/src/components/Markdown";
 import { ToolStep, type ToolStepItem } from "./ToolStep";
 
 interface LiveTurn {
@@ -388,7 +389,12 @@ export function ChatWorkspace() {
                       ))}
                     </div>
                   )}
-                  {m.text && <div className="whitespace-pre-wrap">{m.text}</div>}
+                  {m.text &&
+                    (m.role === "user" ? (
+                      <div className="whitespace-pre-wrap">{m.text}</div>
+                    ) : (
+                      <Markdown text={m.text} />
+                    ))}
                 </div>
               </div>
             ))}
@@ -400,7 +406,7 @@ export function ChatWorkspace() {
                     <ToolStep key={step.id} step={step} />
                   ))}
                   {liveTurn.text ? (
-                    <div className="whitespace-pre-wrap">{liveTurn.text}</div>
+                    <Markdown text={liveTurn.text} />
                   ) : (
                     !liveTurn.error &&
                     liveTurn.tools.length === 0 && (

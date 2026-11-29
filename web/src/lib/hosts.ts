@@ -4,7 +4,10 @@ export function allowedHost(origin: string, hosts: readonly string[]): boolean {
   return hosts.some((host) => new RegExp(`^${host.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace("*", "[a-z0-9-]+")}$`).test(origin));
 }
 
-export const HOST_ORIGINS: readonly string[] = (process.env.NEXT_PUBLIC_HOST_ORIGINS ?? "http://localhost:5175,http://localhost:5180,http://127.0.0.1:5175,http://127.0.0.1:5180")
+export const HOST_ORIGINS: readonly string[] = (
+  process.env.NEXT_PUBLIC_HOST_ORIGINS ??
+  "http://localhost:5175,http://localhost:5180,http://*.localhost:5175,http://*.localhost:5180,http://127.0.0.1:5175,http://127.0.0.1:5180"
+)
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
