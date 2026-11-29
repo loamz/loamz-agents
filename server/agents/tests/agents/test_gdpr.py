@@ -188,3 +188,41 @@ async def test_a_person_can_erase_their_own_data_through_the_api_and_only_their_
         assert reply.status_code == 200 and reply.json()["status"] == "completed"
         assert (await container.get(agents).list(ALICE)).items == []
         assert len((await container.get(agents).list(BOB)).items) == 1
+
+
+async def test_erasure_leaves_no_owned_rows_in_any_table(db, tmp_path):
+    from loamz.runtime.kernel.runtime.persistence.store import RuntimeStore
+
+    c = Container(Settings(files={"path": str(tmp_path / "files")}, llm={"openai_api_key": "test"}))
+    c.__dict__["database"] = db
+    caller = Caller(tenant_id="tenant-p3b-erase", user_id="person-p3b-erase")
+    await c.start({"all"})
+    try:
+        session = await keep_things(c, caller, "person-p3b-erase")
+        profile = (await c.get(agents).list(caller)).items[0]
+        await c.get(agents).publish(caller, profile.id)
+        await c.get(agents).delete(caller, profile.id)
+        assert not await RuntimeStore(db).find_runs(thread_id=session, active_only=False)
+        assert (
+            await c.get(gdpr).erase_user(caller.tenant_id, caller.user_id)
+        ).status == "completed"
+
+        async with db.transaction() as tx:
+            query = (
+                "SELECT table_name AS name FROM information_schema.tables "
+                "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
+                if db.dialect == "postgresql"
+                else "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            )
+            for record in await tx.fetchall(query):
+                name = str(record["name"])
+                quoted = '"' + name.replace('"', '""') + '"'
+                for row in await tx.fetchall(f"SELECT * FROM {quoted}"):
+                    for marker in (caller.user_id, profile.id, session):
+                        assert all(
+                            marker not in str(value)
+                            for value in (row[column] for column in row.keys())
+                        ), name
+    finally:
+        # The database fixture owns its connection and closes it itself.
+        await c.aclose()

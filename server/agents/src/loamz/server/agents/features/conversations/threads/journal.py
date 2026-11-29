@@ -115,10 +115,14 @@ class ThreadJournal:
                     (run.terminated_at - run.started_at).total_seconds() * 1000
                 )
             by_call: dict[str, ToolStep] = {}
+            reported_limits: list[float | None] = []
             for entry in await self._rt.read_events(run.run_id):
                 p = entry.payload or {}
                 if entry.kind == RunLogKind.USER_MESSAGE and not detail.user_message:
                     detail.user_message = _cut(p.get("text", ""))
+                elif entry.kind == "llm.limits":
+                    cap = p.get("max_cost_usd")
+                    reported_limits.append(float(cap) if isinstance(cap, (int, float)) else None)
                 elif entry.kind == RunLogKind.LLM_CALL:
                     detail.llm_calls += 1
                     detail.model = str(p.get("model") or detail.model or "") or None
@@ -144,6 +148,8 @@ class ThreadJournal:
                         step.output = _cut(p.get("error") or p.get("output") or "")
                 elif entry.kind == RunLogKind.RUN_FAILED:
                     detail.error = _cut(p.get("error") or "The run failed.")
+            if reported_limits and all(cap is not None for cap in reported_limits):
+                detail.limits.max_cost_usd = min(cap for cap in reported_limits if cap is not None)
             out.append(detail)
         return out
 

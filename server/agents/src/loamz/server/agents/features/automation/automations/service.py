@@ -67,7 +67,7 @@ class AutomationsService:
             raise NotFoundError("Automation not found")
         return found
 
-    async def _agent(self, caller: Caller, agent_id: str):  # noqa: ANN202
+    async def agent(self, caller: Caller, agent_id: str):  # noqa: ANN202
         from loamz.server.agents.features.directory.agents.service import agents
 
         return await self._c.get(agents).get_owned(caller, agent_id)
@@ -85,7 +85,7 @@ class AutomationsService:
             raise InvalidRequestError(
                 "The principal is a Loamz Data service principal token (it starts with lsp_)."
             )
-        agent = await self._agent(caller, body.agent_id)
+        agent = await self.agent(caller, body.agent_id)
         if not agent.data_workspace:
             raise InvalidRequestError(
                 "Pick an agent that belongs to a Data workspace: an automation acts in that workspace."
@@ -204,7 +204,16 @@ class AutomationsService:
 
 
 def automations(c: Container) -> AutomationsService:
-    return AutomationsService(c)
+    from loamz.server.agents.features.directory.agents.model import AgentProfile
+    from loamz.server.agents.features.directory.agents.service import agent_hooks
+
+    service = AutomationsService(c)
+
+    async def gone(profile: AgentProfile) -> None:
+        await service.store.erase(profile.tenant_id, profile.user_id, agent=profile.id)
+
+    c.get(agent_hooks).deleted.append(gone)
+    return service
 
 
 AutomationsServiceDep = Annotated[AutomationsService, None]

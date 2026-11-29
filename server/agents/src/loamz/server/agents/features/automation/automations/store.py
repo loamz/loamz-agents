@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass
 
 from loamz.engine.sql import Database, Row, migrate
+from loamz.server.agents.features.directory.agents.store import AgentsStore
 
 COMPONENT = "automation.automations"
 SCRIPTS = [
@@ -48,8 +49,21 @@ SCRIPTS = [
         UNIQUE (tenant_id, automation_id, key)
     );
     CREATE INDEX IF NOT EXISTS automation_firings_idx ON automation_firings (tenant_id, automation_id, started_at);
+    """,
     """
+    ALTER TABLE automation_firings ADD COLUMN workspace_id TEXT NOT NULL DEFAULT '';
+    ALTER TABLE automation_firings ADD COLUMN lease_until DOUBLE PRECISION;
+    CREATE INDEX automation_firings_workspace
+        ON automation_firings (tenant_id, workspace_id, status, lease_until);
+    """,
 ]
+
+RUN_TIMEOUT_S = 15 * 60
+FIRING_LEASE_S = RUN_TIMEOUT_S + 60
+MAX_WORKSPACE_RUNNING = 4
+BURST_PER_HOUR = 10
+MAX_EVENTS_PER_WINDOW = 4
+EVENT_WINDOW_S = 15 * 60
 
 _COLS = (
     "tenant_id, id, user_id, name, agent_id, prompt, when_json, status, max_runs_per_day, failures, last_error, sealed_token, webhook_sha, "
@@ -121,6 +135,7 @@ class AutomationsStore:
     def __init__(self, database: Database) -> None:
         self._db = database
         self._ready = False
+        self._agents = AgentsStore(database)
 
     async def _tx(self):  # noqa: ANN202
         if not self._ready:
@@ -200,13 +215,16 @@ class AutomationsStore:
                 )
         return bool(gone)
 
-    async def erase(self, tenant: str, user: str | None) -> int:
+    async def erase(self, tenant: str, user: str | None, agent: str | None = None) -> int:
         async with await self._tx() as tx:
             where, args = (
                 ("tenant_id = ?", [tenant])
                 if user is None
                 else ("tenant_id = ? AND user_id = ?", [tenant, user])
             )
+            if agent is not None:
+                where += " AND agent_id = ?"
+                args.append(agent)
             ids = [
                 r["id"]
                 for r in await tx.fetchall(f"SELECT id FROM automations WHERE {where}", *args)
@@ -221,9 +239,21 @@ class AutomationsStore:
         return len(ids)
 
     # ── firings ─────────────────────────────────────────────────────────────
-    async def begin_firing(self, a: Automation, firing_id: str, key: str, cause: str) -> bool:
-        """Record that this firing started. False when the same key was already recorded: the same event or webhook call is never run twice."""
+    async def begin_firing(
+        self, a: Automation, firing_id: str, key: str, cause: str, workspace: str
+    ) -> bool:
+        """Claim the trigger once and acquire its workspace slot before dispatch."""
+        await self._agents.workspace_limits(a.tenant_id, workspace)
         async with await self._tx() as tx:
+            await tx.lock(f"automation-workspace:{a.tenant_id}:{workspace}")
+            current = await tx.fetchone(
+                "SELECT status, max_runs_per_day FROM automations WHERE tenant_id = ? AND id = ?",
+                a.tenant_id,
+                a.id,
+            )
+            if current is None or current["status"] != "active":
+                return False
+            now = time.time()
             seen = await tx.fetchone(
                 "SELECT id FROM automation_firings WHERE tenant_id = ? AND automation_id = ? AND key = ?",
                 a.tenant_id,
@@ -232,29 +262,81 @@ class AutomationsStore:
             )
             if seen:
                 return False
-            await tx.execute(
-                "INSERT INTO automation_firings (tenant_id, id, automation_id, key, cause, status, started_at) VALUES (?, ?, ?, ?, ?, 'running', ?)",
-                a.tenant_id, firing_id, a.id, key, cause[:300], time.time(),
-            )  # fmt: skip
-        return True
+            counts = await tx.fetchone(
+                "SELECT COUNT(*) AS total, "
+                "SUM(CASE WHEN automation_id = ? THEN 1 ELSE 0 END) AS own "
+                "FROM automation_firings WHERE tenant_id = ? AND workspace_id = ? "
+                "AND status = 'running' AND lease_until > ?",
+                a.id,
+                a.tenant_id,
+                workspace,
+                now,
+            )
+            if counts and (counts["total"] >= MAX_WORKSPACE_RUNNING or counts["own"]):
+                return False
+            recent = await tx.fetchone(
+                "SELECT SUM(CASE WHEN started_at >= ? THEN 1 ELSE 0 END) AS hourly, "
+                "SUM(CASE WHEN started_at >= ? AND key LIKE 'event:%' THEN 1 ELSE 0 END) AS events, "
+                "SUM(CASE WHEN started_at >= ? THEN 1 ELSE 0 END) AS daily FROM automation_firings WHERE tenant_id = ? AND automation_id = ? "
+                "AND started_at >= ? AND status != 'skipped'",
+                now - 3600,
+                now - EVENT_WINDOW_S,
+                now - now % 86400,
+                a.tenant_id,
+                a.id,
+                min(now - 3600, now - now % 86400),
+            )
+            blocked = recent is not None and (
+                (recent["hourly"] or 0) >= BURST_PER_HOUR
+                or (recent["daily"] or 0) >= current["max_runs_per_day"]
+                or (key.startswith("event:") and (recent["events"] or 0) >= MAX_EVENTS_PER_WINDOW)
+            )
+            status = "skipped" if blocked else "running"
+            inserted = await tx.execute(
+                "INSERT INTO automation_firings (tenant_id, id, automation_id, key, cause, status, "
+                "started_at, finished_at, workspace_id, lease_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (tenant_id, automation_id, key) DO NOTHING",
+                a.tenant_id,
+                firing_id,
+                a.id,
+                key,
+                cause[:300],
+                status,
+                now,
+                now if blocked else None,
+                workspace,
+                None if blocked else now + FIRING_LEASE_S,
+            )
+            if inserted:
+                await AgentsStore.audit(
+                    tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.agent_id
+                )
+            return bool(inserted and not blocked)
 
     async def finish_firing(
-        self, tenant: str, firing_id: str, status: str, summary: str = "", error: str | None = None
+        self,
+        a: Automation,
+        workspace: str,
+        firing_id: str,
+        status: str,
+        summary: str = "",
+        error: str | None = None,
     ) -> None:
         async with await self._tx() as tx:
-            await tx.execute(
-                "UPDATE automation_firings SET status = ?, finished_at = ?, summary = ?, error = ? WHERE tenant_id = ? AND id = ?",
-                status, time.time(), summary[:2000], error, tenant, firing_id,
-            )  # fmt: skip
-
-    async def started_since(self, tenant: str, automation_id: str, since: float) -> int:
-        async with await self._tx() as tx:
-            row = await tx.fetchone(
-                "SELECT COUNT(*) AS n FROM automation_firings WHERE tenant_id = ? AND automation_id = ? AND started_at >= ? "
-                "AND status NOT IN ('skipped')",
-                tenant, automation_id, since,
-            )  # fmt: skip
-        return int(row["n"]) if row else 0
+            updated = await tx.execute(
+                "UPDATE automation_firings SET status = ?, finished_at = ?, summary = ?, error = ?, "
+                "lease_until = NULL WHERE tenant_id = ? AND id = ? AND status = 'running'",
+                status,
+                time.time(),
+                summary[:2000],
+                error,
+                a.tenant_id,
+                firing_id,
+            )
+            if updated:
+                await AgentsStore.audit(
+                    tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.agent_id
+                )
 
     async def firings(self, tenant: str, automation_id: str, limit: int = 50) -> list[Firing]:
         async with await self._tx() as tx:

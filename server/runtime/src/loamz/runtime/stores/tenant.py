@@ -92,6 +92,19 @@ class Tenant:
             else 0,
         )
 
+    async def erase_session(self, conversation_id: str) -> int:
+        """Erase server sessions, which may use a bare id instead of a scoped name."""
+        erased = await self.erase_conversation(conversation_id)
+        count = erased.thread_nodes
+        store = self._store
+        if await store.has("threads"):
+            count += await store.threads.erase_under(conversation_id)
+        if await store.has("tasks"):
+            await store.tasks.erase_under(conversation_id)
+        if await store.has("session"):
+            await store.session_state.erase_under(conversation_id)
+        return count
+
     async def erase(self, user_id: str | None = None) -> Erased:
         """Remove everything this tenant has in the agent store, or (``user_id``) everything of that person's
         conversations, and leave every other tenant's data untouched. A facet that was never used has no tables and

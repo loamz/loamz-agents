@@ -4316,6 +4316,9 @@
             ],
             "title": "Error"
           },
+          "limits": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
           "llm_calls": {
             "default": 0,
             "title": "Llm Calls",
@@ -4391,6 +4394,23 @@
           "items"
         ],
         "title": "RunDetails",
+        "type": "object"
+      },
+      "RunLimits": {
+        "properties": {
+          "max_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Usd"
+          }
+        },
+        "title": "RunLimits",
         "type": "object"
       },
       "SaveFileRequest": {
