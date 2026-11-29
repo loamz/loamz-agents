@@ -2345,7 +2345,7 @@ function ChatPageContent() {
       <ViewAsPicker agents={agents} open={viewPickerOpen} onOpenChange={setViewPickerOpen} onPick={(a) => handleViewAs(a.id)} />
       {/* Desktop Sidebar */}
       {!embedded && <div
-        className={`hidden shrink-0 overflow-hidden transition-all duration-300 ease-in-out lg:block ${desktopSidebarOpen ? "lg:w-[15rem]" : "lg:w-0"
+        className={`hidden shrink-0 overflow-hidden transition-all duration-300 ease-in-out lg:block ${desktopSidebarOpen ? "console-wrap-open lg:w-[15rem]" : "lg:w-0"
           }`}
       >
         <Sidebar

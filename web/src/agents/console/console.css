@@ -368,5 +368,9 @@ html.framed.dark { --frame: #000000; }
 @media (min-width: 768px) {
   html.framed .console-root, html.framed .console-side { background: var(--frame); }
   html.framed .console-side { border-right: none; box-shadow: none; }
+  /* The same two widths and row size as the sidebar of the application around it. */
+  html.framed .console-wrap-open { width: 11.5rem; }
+  html.framed .console-rail { width: 3rem; padding: 0.25rem 0.5rem; }
+  html.framed .console-rail button { width: 2rem !important; height: 2rem !important; border-radius: 0.375rem; }
   html.framed .console-body { margin: 8px 8px 8px 4px; overflow: hidden; border-radius: 0.5rem; background: var(--background); }
 }
