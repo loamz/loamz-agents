@@ -55,7 +55,7 @@ pub(crate) async fn assemble(
     if names.iter().any(|t| t == "search_knowledge") {
         tools.push(Arc::new(crate::knowledge::SearchTool {
             api: app.knowledge.clone(),
-            data: app.data.clone(),
+            files: app.files.clone(),
             token: token.to_owned(),
             workspace: workspace.to_owned(),
             catalogs: catalogs.to_vec(),

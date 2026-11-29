@@ -6,6 +6,7 @@ use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder};
 use loamz_agents_server::{
     auth::Verifier,
     data::{Data, Exchange},
+    files::{Files, LocalFiles},
     knowledge::KnowledgeApi,
     member::Membership,
     router,
@@ -104,6 +105,31 @@ fn data_settings(issuer: &str) -> Result<Option<Arc<Data>>, String> {
     ))))
 }
 
+/// Where files are read from, and the folders on this disk when they are what is read.
+type FileSettings = (Option<Arc<dyn Files>>, Option<LocalFiles>);
+
+/// Files: Data's volumes, or folders on this disk when there is no Data and an operator names a place for them.
+fn file_settings(data: Option<&Arc<Data>>) -> Result<FileSettings, String> {
+    if let Some(data) = data {
+        let files: Arc<dyn Files> = data.clone();
+        return Ok((Some(files), None));
+    }
+    let Some(dir) = setting("LOAMZ_AGENTS_FILES_DIR") else {
+        return Ok((None, None));
+    };
+    let quota = setting("LOAMZ_AGENTS_FILES_QUOTA_BYTES")
+        .map(|q| {
+            q.parse::<u64>()
+                .map_err(|_| "LOAMZ_AGENTS_FILES_QUOTA_BYTES is a number of bytes")
+        })
+        .transpose()?
+        .unwrap_or(1024 * 1024 * 1024);
+    let local =
+        LocalFiles::new(std::path::Path::new(&dir), quota).map_err(|e| format!("{dir}: {e}"))?;
+    let files: Arc<dyn Files> = Arc::new(local.clone());
+    Ok((Some(files), Some(local)))
+}
+
 async fn serve() -> Result<(), String> {
     let listen = setting("LOAMZ_AGENTS_LISTEN").unwrap_or_else(|| "127.0.0.1:8001".into());
     let database = secret("LOAMZ_AGENTS_DATABASE_URL")?.ok_or(
@@ -161,6 +187,7 @@ async fn serve() -> Result<(), String> {
         directory: Directory::new(db.clone()),
         admins,
     });
+    let (files, local_files) = file_settings(data.as_ref())?;
     let membership: Arc<dyn Membership> = match &data {
         Some(data) => data.clone(),
         None => Arc::new(Directory::new(db.clone())),
@@ -187,6 +214,8 @@ async fn serve() -> Result<(), String> {
         membership,
         local,
         data,
+        files,
+        local_files,
         model: Arc::new(OpenAi::new(&base, key, &model)),
         verifier,
         limits,

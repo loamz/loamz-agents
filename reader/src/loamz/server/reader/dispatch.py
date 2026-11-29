@@ -2,7 +2,7 @@
 
 * **Legacy binary Office / RTF** → LibreOffice converts it to a PDF, which then goes the PDF way (no LibreOffice → a clear failure).
 * **PDF or image, ``strategy`` ``hi_res`` or ``ocr_only``** → the layout engine (PaddleOCR-VL / PP-StructureV3), if this pod has one.
-* **PDF or image, ``auto``** → the built-in reader first; the layout engine only when it found pages it cannot read (``needs_ocr``).
+* **PDF or image, ``auto``** → the built-in reader's text first (no OCR); any page without a text layer goes to the layout engine.
 * **``fast``, and everything that is not a PDF or an image** (DOCX, PPTX, XLSX, ODF, HTML, Markdown, text, CSV, JSON) → the built-in reader.
 
 A layout engine that fails is not the end: the built-in reader's answer is returned, with ``degraded_from`` naming the engine.
@@ -65,7 +65,9 @@ async def read(
         return await native.aextract(data, filename, content_type=content_type, strategy=strategy)
 
     if strategy == "auto":
-        first = await native.aextract(data, filename, content_type=content_type, strategy="auto")
+        # The built-in reader answers only what it can read as text (``fast``: no OCR). A page that needs reading from its pixels goes
+        # to the layout engine, which is the better reader of those, never to a lesser OCR that happens to be installed.
+        first = await native.aextract(data, filename, content_type=content_type, strategy="fast")
         if first.success and not first.needs_ocr:
             return first
     try:

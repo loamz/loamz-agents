@@ -181,6 +181,23 @@ def test_auto_escalates_a_scanned_page_to_the_layout_engine_when_the_built_in_re
     assert engine.calls == ["scan.pdf"] and body["engine"] == "fake-layout"
 
 
+def test_auto_sends_a_scan_to_the_layout_engine_even_where_the_built_in_reader_has_an_ocr():
+    class Watched(NativeEngine):
+        asked: list[str] = []
+
+        async def aextract(self, data, filename, *, content_type="", strategy="auto"):
+            self.asked.append(strategy)
+            return await super().aextract(
+                data, filename, content_type=content_type, strategy=strategy
+            )
+
+    native = Watched()
+    client, engine = _client(engine=_FakeLayoutEngine(pages=_layout_pages()), native=native)
+    body = _post(client, (DOCUMENTS / "scanned_page.pdf").read_bytes(), "scan.pdf")
+    assert native.asked == ["fast"], "the built-in reader was not asked to OCR"
+    assert engine.calls == ["scan.pdf"] and body["engine"] == "fake-layout"
+
+
 def test_a_failing_layout_engine_degrades_to_the_built_in_reader_and_says_so():
     client, _ = _client(engine=_FakeLayoutEngine(error=RuntimeError("mkldnn boom")))
     body = _post(client, (FIXTURES / "test_invoice.pdf").read_bytes(), "i.pdf", strategy="hi_res")

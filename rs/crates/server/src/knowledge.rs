@@ -17,8 +17,8 @@ use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
-    data::Data,
     error::{Error, Result},
+    files::{Access, FileEntry, Files, MAX_FILE_BYTES, clean_path},
     http::Routes,
     member::Member,
     state::Shared,
@@ -26,11 +26,8 @@ use crate::{
 
 const MAX_TEXT: usize = 128 * 1024;
 const MAX_FILES: usize = 32;
-/// One file to import, and all of one import together.
-const MAX_FILE_BYTES: usize = 20 * 1024 * 1024;
+/// All the files of one import together.
 const MAX_IMP_BYTES: usize = 100 * 1024 * 1024;
-/// A file listing.
-const MAX_LISTING_BYTES: usize = 4 * 1024 * 1024;
 /// Passages one document may become: a collection is searched in memory, so this bounds it.
 const MAX_PASSAGES: usize = 1000;
 const MAX_EMBED_BATCH: usize = 32;
@@ -322,89 +319,6 @@ async fn delete_document(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn clean_path(path: &str) -> bool {
-    path.len() <= 512
-        && path.split('/').all(|part| {
-            !part.is_empty()
-                && !matches!(part, "." | "..")
-                && !part.contains('\\')
-                && !part.chars().any(char::is_control)
-        })
-}
-
-fn files_url(data: &Data, ws: &str, volume: &str) -> Result<reqwest::Url> {
-    let mut url = reqwest::Url::parse(data.base()).map_err(|_| Error::Internal)?;
-    url.path_segments_mut()
-        .map_err(|()| Error::Internal)?
-        .pop_if_empty()
-        .extend(["api", "v1", "workspaces", ws, "volumes", volume, "files"]);
-    Ok(url)
-}
-
-async fn data_get(
-    data: &Data,
-    token: &str,
-    url: reqwest::Url,
-    catalogs: Option<&[String]>,
-) -> Result<reqwest::Response> {
-    let request = data.http().get(url).bearer_auth(token);
-    let request = if let Some(catalogs) = catalogs {
-        request.header("X-Loamz-Catalogs", catalogs.join(","))
-    } else {
-        request
-    };
-    let response = request
-        .send()
-        .await
-        .map_err(|_| Error::Unavailable("Data is not available".into()))?;
-    match response.status().as_u16() {
-        200 => Ok(response),
-        401 | 403 | 404 => Err(Error::NotFound),
-        _ => Err(Error::Unavailable(
-            "Data did not return volume files".into(),
-        )),
-    }
-}
-
-#[derive(Deserialize)]
-struct FileList {
-    items: Vec<File>,
-}
-
-#[derive(Deserialize)]
-struct File {
-    path: String,
-    size: u64,
-}
-
-async fn limited(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| Error::Unavailable("Data stopped sending the file".into()))?
-    {
-        if chunk.len() > max - bytes.len() {
-            return Err(Error::Invalid("Data returned too much content".into()));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
-}
-
-async fn files(
-    data: &Data,
-    token: &str,
-    url: reqwest::Url,
-    catalogs: Option<&[String]>,
-) -> Result<Vec<File>> {
-    let response = data_get(data, token, url, catalogs).await?;
-    let bytes = limited(response, MAX_LISTING_BYTES).await?;
-    serde_json::from_slice::<FileList>(&bytes)
-        .map(|listing| listing.items)
-        .map_err(|_| Error::Unavailable("Data returned an invalid file list".into()))
-}
-
 /// A file an import did not index, and why.
 #[derive(Serialize, ToSchema)]
 struct LeftOut {
@@ -438,11 +352,10 @@ struct Gathered {
 /// that cannot be reached stops the import.
 async fn gather(
     api: &KnowledgeApi,
-    data: &Data,
-    token: &str,
-    base: &reqwest::Url,
+    files: &dyn Files,
+    access: &Access<'_>,
     volume: &str,
-    selected: Vec<File>,
+    selected: Vec<FileEntry>,
 ) -> Result<Gathered> {
     let (mut docs, mut left_out, mut incomplete) = (Vec::new(), Vec::new(), Vec::new());
     let mut remaining = MAX_IMP_BYTES;
@@ -461,12 +374,9 @@ async fn gather(
             leave("too large");
             continue;
         }
-        let mut url = base.clone();
-        url.path_segments_mut()
-            .map_err(|()| Error::Internal)?
-            .extend(file.path.split('/'));
-        let response = data_get(data, token, url, None).await?;
-        let bytes = limited(response, remaining.min(MAX_FILE_BYTES)).await?;
+        let bytes = files
+            .read(access, volume, &file.path, remaining.min(MAX_FILE_BYTES))
+            .await?;
         remaining -= bytes.len();
         let read = match api.reader.read(&file.path, bytes).await {
             Ok(read) => read,
@@ -529,14 +439,19 @@ async fn import(
     if !prefix.is_empty() && !clean_path(prefix) {
         return Err(Error::Invalid("invalid folder path".into()));
     }
-    let data = app.data.as_ref().ok_or_else(|| {
+    let files = app.files.as_ref().ok_or_else(|| {
         Error::Invalid(
-            "importing from a volume needs Loamz Data; add the text of a document instead".into(),
+            "this server keeps no files to import; add the text of a document instead".into(),
         )
     })?;
-    let token = data.token_for(&m.caller.token).await?;
-    let base = files_url(data, &m.ws, &req.volume)?;
-    let selected: Vec<_> = files(data, &token, base.clone(), None)
+    let token = crate::tools::data_token(&app, &m.caller.token).await?;
+    let access = Access {
+        workspace: &m.ws,
+        token: &token,
+        catalogs: None,
+    };
+    let selected: Vec<_> = files
+        .list(&access, &req.volume)
         .await?
         .into_iter()
         .filter(|f| clean_path(&f.path))
@@ -557,7 +472,7 @@ async fn import(
         docs,
         left_out,
         incomplete,
-    } = gather(api, data, &token, &base, &req.volume, selected).await?;
+    } = gather(api, files.as_ref(), &access, &req.volume, selected).await?;
     let saved = api
         .store
         .replace_documents(&m.ws, &m.caller.subject, &p.id, &docs)
@@ -574,11 +489,9 @@ async fn import(
 }
 
 async fn allowed_files(
-    data: &Data,
-    token: &str,
-    ws: &str,
+    files: &dyn Files,
+    access: &Access<'_>,
     docs: &[Document],
-    catalogs: Option<&[String]>,
 ) -> Result<HashMap<String, HashSet<String>>> {
     let volumes: HashSet<_> = docs
         .iter()
@@ -587,10 +500,9 @@ async fn allowed_files(
         .collect();
     let mut allowed = HashMap::new();
     for volume in volumes {
-        let url = files_url(data, ws, volume)?;
-        match files(data, token, url, catalogs).await {
-            Ok(files) => {
-                allowed.insert(volume.clone(), files.into_iter().map(|f| f.path).collect());
+        match files.list(access, volume).await {
+            Ok(found) => {
+                allowed.insert(volume.clone(), found.into_iter().map(|f| f.path).collect());
             }
             Err(Error::NotFound) => {}
             Err(error) => return Err(error),
@@ -612,10 +524,15 @@ async fn documents(
     }
     collection(api, &m, &p.id, false).await?;
     let docs = api.store.documents(&m.ws, &p.id).await?;
-    let allowed = match &app.data {
-        Some(data) if docs.iter().any(|d| !d.volume.is_empty()) => {
-            let token = data.token_for(&m.caller.token).await?;
-            allowed_files(data, &token, &m.ws, &docs, None).await?
+    let allowed = match &app.files {
+        Some(files) if docs.iter().any(|d| !d.volume.is_empty()) => {
+            let token = crate::tools::data_token(&app, &m.caller.token).await?;
+            let access = Access {
+                workspace: &m.ws,
+                token: &token,
+                catalogs: None,
+            };
+            allowed_files(files.as_ref(), &access, &docs).await?
         }
         _ => HashMap::new(),
     };
@@ -629,8 +546,8 @@ async fn documents(
 }
 
 pub struct SearchAccess<'a> {
-    /// Without Loamz Data no document comes from a volume, and there is nothing to ask it.
-    pub data: Option<&'a Data>,
+    /// Where documents imported from volumes came from; none when the server keeps no files.
+    pub files: Option<&'a dyn Files>,
     pub token: &'a str,
     pub workspace: &'a str,
     pub catalogs: Option<&'a [String]>,
@@ -645,9 +562,15 @@ impl KnowledgeApi {
         limit: usize,
     ) -> Result<Vec<Match>> {
         let docs = self.store.documents(access.workspace, id).await?;
-        let files = match access.data {
-            Some(data) => {
-                allowed_files(data, access.token, access.workspace, &docs, access.catalogs).await?
+        // A passage from a volume is given only to whoever can still see the file it came from.
+        let files = match access.files {
+            Some(files) => {
+                let at = Access {
+                    workspace: access.workspace,
+                    token: access.token,
+                    catalogs: access.catalogs,
+                };
+                allowed_files(files, &at, &docs).await?
             }
             None => HashMap::new(),
         };
@@ -687,7 +610,7 @@ async fn search(
     let question = label(&req.question, 4096)?;
     let token = crate::tools::data_token(&app, &m.caller.token).await?;
     let access = SearchAccess {
-        data: app.data.as_deref(),
+        files: app.files.as_deref(),
         token: &token,
         workspace: &m.ws,
         catalogs: None,
@@ -725,7 +648,7 @@ pub struct Doc;
 
 pub(crate) struct SearchTool {
     pub api: KnowledgeApi,
-    pub data: Option<Arc<Data>>,
+    pub files: Option<Arc<dyn Files>>,
     pub token: String,
     pub workspace: String,
     pub catalogs: Vec<String>,
@@ -758,7 +681,7 @@ impl loamz_agents_kernel::Tool for SearchTool {
             .and_then(|q| label(q, 4096).ok())
             .ok_or_else(|| ToolError("provide a question of up to 4096 bytes".into()))?;
         let access = SearchAccess {
-            data: self.data.as_deref(),
+            files: self.files.as_deref(),
             token: &self.token,
             workspace: &self.workspace,
             catalogs: Some(&self.catalogs),
