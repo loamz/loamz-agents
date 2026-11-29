@@ -19,3 +19,6 @@ The Data console's Agents area (`web/src/screens/agents`, `knowledge`, `workflow
 - Only the dependencies already in `web/package.json` unless you write the reason in the handoff; every package official or backed by a popular team; run `pnpm audit --prod`.
 - Gate: `pnpm exec tsc --noEmit`, `pnpm test`, `pnpm build`, and a browser pass against the dev stack (Rust agents server on 8001 via `/tmp/claude-1000/agents-rs-up3.sh`, Data on 8021 via `/tmp/claude-1000/data-up2.sh`, sign in as ana; screenshots light/dark, open/collapsed, of each new screen).
 - Write `notes/ag-console-2.md`. Do not push.
+
+## Added after the brief
+8. **Workflow data access** (admins): `workflow_identity_get/set/clear` (a Data service principal token, write-only) in Settings, and on a workflow version `workflow_data_access_get/approve/revoke`: show the pinned agents with their tools and catalogs before the Approve button, and say plainly that whoever can start an approved workflow can make its agents read what the identity was granted.

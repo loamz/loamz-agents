@@ -44,7 +44,7 @@ use loamz_agents_server::{
     state::App,
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Connections, Db, Knowledge, Threads, Workflows,
+    Agents, Audit, Budgets, Bus, Connections, Db, Identities, Knowledge, Threads, Workflows,
 };
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
@@ -296,6 +296,10 @@ async fn fake_world(
             "/api/v1/workspaces/{ws}",
             get(|UrlState(d): UrlState<FakeData>, UrlPath(ws): UrlPath<String>, headers: HeaderMap| async move {
                 note(&d, "/workspace", &headers);
+                // A Data service principal of w1 signs in with its own token.
+                if headers.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer lsp_w1") && ws == "w1" {
+                    return (axum::http::StatusCode::OK, Json(json!({"id": ws, "role": "user"})));
+                }
                 let token = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer dt:")).unwrap_or_default().to_owned();
                 match spaces_of(&subject_of(&token)).as_array().and_then(|a| a.iter().find(|w| w["id"] == ws.as_str()).cloned()) {
                     Some(w) => (axum::http::StatusCode::OK, Json(json!({"id": ws, "role": acting_role(&w["role"]), "person_admin": w["role"] == "admin"}))),
@@ -409,6 +413,7 @@ pub async fn server_with_mcp(
         threads: Threads::new(db.clone()).reserving(1000),
         budgets: Budgets::new(db.clone()),
         bus: Bus::new(db.clone()),
+        identities: Identities::new(db.clone()),
         mcp: Arc::new(match mcp {
             Some((endpoints, secrets)) => loamz_agents_server::mcp::Mcp::with_endpoints(
                 Connections::new(db.clone()),

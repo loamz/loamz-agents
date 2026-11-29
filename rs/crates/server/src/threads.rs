@@ -21,7 +21,6 @@ use crate::{
     http::{Problem, Routes},
     member::Member,
     state::Shared,
-    tools::data_tools,
 };
 
 const MAX_TEXT: usize = 100_000;
@@ -566,25 +565,15 @@ async fn send(
         vec![]
     } else {
         let token = app.data.token_for(&m.caller.token).await?;
-        let mut tools = data_tools(&app.data, &token, &m.ws, &setup.catalogs, &setup.tool_names);
-        if setup.tool_names.iter().any(|t| t == "search_knowledge") {
-            tools.push(Arc::new(crate::knowledge::SearchTool {
-                api: app.knowledge.clone(),
-                data: app.data.clone(),
-                token,
-                workspace: m.ws.clone(),
-                catalogs: setup.catalogs,
-                collections: setup.knowledge,
-            }));
-        }
-        if setup
-            .tool_names
-            .iter()
-            .any(|name| crate::mcp::qualified_name(name).is_some())
-        {
-            tools.extend(app.mcp.for_run(&m.ws, &setup.tool_names).await?);
-        }
-        tools
+        crate::tools::assemble(
+            &app,
+            &m.ws,
+            &token,
+            &setup.tool_names,
+            &setup.catalogs,
+            &setup.knowledge,
+        )
+        .await?
     };
     let start = match app
         .threads

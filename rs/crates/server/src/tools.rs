@@ -25,6 +25,36 @@ pub(crate) fn clip(text: String) -> String {
     format!("{cut}\n[the answer was cut here: ask for fewer rows or columns]")
 }
 
+/// Every tool an agent is given for one run, of every kind: the data tools, the knowledge search and the MCP tools. `token` is what Data
+/// is called with (the person's exchanged token, or the workspace's workflow identity); it is the only authority the tools carry.
+pub(crate) async fn assemble(
+    app: &crate::state::Shared,
+    workspace: &str,
+    token: &str,
+    names: &[String],
+    catalogs: &[String],
+    knowledge: &[String],
+) -> crate::error::Result<Vec<Arc<dyn Tool>>> {
+    let mut tools = data_tools(&app.data, token, workspace, catalogs, names);
+    if names.iter().any(|t| t == "search_knowledge") {
+        tools.push(Arc::new(crate::knowledge::SearchTool {
+            api: app.knowledge.clone(),
+            data: app.data.clone(),
+            token: token.to_owned(),
+            workspace: workspace.to_owned(),
+            catalogs: catalogs.to_vec(),
+            collections: knowledge.to_vec(),
+        }));
+    }
+    if names
+        .iter()
+        .any(|name| crate::mcp::qualified_name(name).is_some())
+    {
+        tools.extend(app.mcp.for_run(workspace, names).await?);
+    }
+    Ok(tools)
+}
+
 /// The tools of `names` for a run in `workspace`.
 pub fn data_tools(
     data: &Arc<Data>,

@@ -1165,6 +1165,111 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflow-identity:
+    get:
+      tags:
+      - governance
+      summary: Whether the workspace's workflows can read data.
+      operationId: workflow_identity_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Whether an identity is set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityView'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+      - governance
+      summary: Give the workspace's workflows a Data service principal to read as, replacing any earlier. Admins only.
+      operationId: workflow_identity_set
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewIdentity'
+        required: true
+      responses:
+        '200':
+          description: Set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityView'
+        '400':
+          description: Data does not accept the token for this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person administers.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: The vault or Data is not reachable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - governance
+      summary: 'Take the identity away: workflows read nothing again. Admins only.'
+      operationId: workflow_identity_clear
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Gone.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person administers.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/workflow-runs:
     get:
       tags:
@@ -1709,6 +1814,144 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access:
+    get:
+      tags:
+      - governance
+      summary: Whether a version of a workflow may read data, and with which agents.
+      operationId: workflow_data_access_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        description: The version of the workflow.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataAccessView'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: An agent of the workflow is gone.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+      - governance
+      summary: Let this version of a workflow read as the workspace's identity, pinning its agents as they are now. Admins only.
+      operationId: workflow_data_access_approve
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        description: The version of the workflow.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: Approved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DataAccessView'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The person does not administer the workspace, or it does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: An agent of the workflow is gone.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - governance
+      summary: Stop this version of a workflow reading data. Admins only.
+      operationId: workflow_data_access_revoke
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        description: The version of the workflow.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: Revoked.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The person does not administer the workspace, or it does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   schemas:
     AgentDetail:
@@ -1801,6 +2044,20 @@ components:
           type: string
         owner:
           type: string
+    DataAccessView:
+      type: object
+      required:
+      - approved
+      - agents
+      properties:
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/PinnedAgent'
+          description: 'The agents of its steps: the pinned versions once approved, else what approving now would pin.'
+        approved:
+          type: boolean
+          description: Whether this version of the workflow may read as the workspace's identity.
     Decision:
       type: object
       required:
@@ -1895,6 +2152,14 @@ components:
         target:
           type: string
           description: What it was done to (an id).
+    IdentityView:
+      type: object
+      required:
+      - configured
+      properties:
+        configured:
+          type: boolean
+          description: Whether the workspace's workflows can read data.
     Import:
       type: object
       required:
@@ -2007,6 +2272,14 @@ components:
         text:
           type: string
       additionalProperties: false
+    NewIdentity:
+      type: object
+      required:
+      - token
+      properties:
+        token:
+          type: string
+          description: 'The token of a Data service principal of this workspace (`lsp_…`). It is write-only: nothing ever shows it again.'
     NewMcpConnection:
       type: object
       required:
@@ -2077,6 +2350,32 @@ components:
           type: string
         text:
           type: string
+    PinnedAgent:
+      type: object
+      description: 'An agent as it is pinned by an approval: what an admin should read before approving.'
+      required:
+      - agent_id
+      - name
+      - version
+      - tools
+      - catalogs
+      properties:
+        agent_id:
+          type: string
+        catalogs:
+          type: array
+          items:
+            type: string
+          description: The catalogs it may read, by id.
+        name:
+          type: string
+        tools:
+          type: array
+          items:
+            type: string
+        version:
+          type: integer
+          format: int64
     Problem:
       type: object
       description: 'An RFC 9457 problem document: how every refusal and failure is answered.'

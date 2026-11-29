@@ -156,13 +156,19 @@ impl OpenBao {
     }
 
     fn path(&self, reference: &str, kind: &str) -> Result<String> {
-        let id = reference
-            .strip_prefix("loamz-agents/mcp/")
-            .and_then(|s| s.strip_suffix("#token"))
-            .filter(|s| tool_name(s))
+        // What this server keeps: an MCP connection's credential, and a workspace's workflow identity.
+        let (area, id) = ["mcp", "workflow"]
+            .iter()
+            .find_map(|area| {
+                reference
+                    .strip_prefix(&format!("loamz-agents/{area}/"))
+                    .and_then(|s| s.strip_suffix("#token"))
+                    .filter(|s| tool_name(s))
+                    .map(|id| (*area, id))
+            })
             .ok_or_else(vault_unavailable)?;
         Ok(format!(
-            "{}/v1/{}/{kind}/loamz-agents/mcp/{id}",
+            "{}/v1/{}/{kind}/loamz-agents/{area}/{id}",
             self.address, self.mount
         ))
     }
@@ -265,7 +271,7 @@ impl Mcp {
         }
     }
 
-    fn vault(&self) -> Result<&dyn SecretStore> {
+    pub(crate) fn vault(&self) -> Result<&dyn SecretStore> {
         self.secrets.as_deref().ok_or_else(vault_unavailable)
     }
 

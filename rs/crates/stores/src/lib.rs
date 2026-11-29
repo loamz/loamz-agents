@@ -8,6 +8,7 @@ mod bus;
 mod clock;
 mod connections;
 mod db;
+mod identities;
 mod knowledge;
 mod threads;
 mod workflows;
@@ -18,6 +19,7 @@ pub use budgets::{Budgets, Usage as BudgetUsage, WINDOW_MS};
 pub use bus::{Bus, Delivery, MAX_BODY, MAX_TRIES};
 pub use connections::{Connection, Connections, NewConnection};
 pub use db::{Db, DbError};
+pub use identities::Identities;
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use threads::{
     Busy, Event, Finished, RunAgent, RunStart, StoredMessage, TERMINAL, Thread, Threads,

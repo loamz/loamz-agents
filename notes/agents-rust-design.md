@@ -52,3 +52,11 @@ The Python runtime had `Actor{type,key}` and `Topic` as pure addresses, with an 
 - `stores::bus`: `subscriptions` (who listens to which topic) and `mailbox` (a message is a row). Publishing writes one message per listener in one transaction with its audit entry; handling is by claim with a lease (a message is handled once, a lost one comes back, one given up on after three tries is `dead` and stays on record).
 - First consumer: the `workflow` actor kind. A workflow lists the topics it listens to (`PUT .../workflows/{id}/triggers`); a message on one starts a run of the published version with the message as `input`. The workflow engine claims these each tick, so any server can do it.
 - Next consumers (not built): Data events published into topics by a bridge, approval notifications to the person, agent-to-agent messages (`agent` kind).
+
+## Workflows reading data (added 2026-11-29)
+
+A workflow run outlives the person who started it, so it cannot act for them.
+
+- An admin gives the workspace a **workflow identity**: the token of a Data service principal (`lsp_…`). It is checked against Data, then kept only in the vault.
+- The identity alone gives nothing. An admin also **approves a workflow version**, which pins the versions of its agents. Only then do its agent steps get tools, reading as the identity inside each agent's catalogs. A new workflow version starts unapproved; a later agent change does not reach an approved one.
+- What approval means: whoever can start that workflow (a person, or a message on a topic it listens to) can make its agents read what the identity was granted, within the agents' catalogs, including by what they put in the input. Grant the principal little.

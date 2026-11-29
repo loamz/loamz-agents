@@ -187,8 +187,9 @@ struct Answer {
     tokens: i64,
 }
 
-/// An agent answers a step's prompt: the version it has now (published, else the newest), no tools until workflow runs have an identity
-/// of their own to act as.
+/// An agent answers a step's prompt. In a workflow version an admin approved to read data, it is the agent version pinned then, with its
+/// tools reading as the workspace's workflow identity within that agent's catalogs. Otherwise it is the version the agent has now
+/// (published, else the newest) and has no tools.
 async fn answer(
     app: &Shared,
     run: &Run,
@@ -213,11 +214,17 @@ async fn answer(
         .await
         .map_err(|e| e.to_string())?
         .ok_or("the agent of this step does not exist any more")?;
-    let version = if agent.published_version > 0 {
+    let pinned = app
+        .identities
+        .approval(&run.workflow_id, run.version)
+        .await
+        .map_err(|e| e.to_string())?
+        .and_then(|pins| pins.get(agent_id).copied());
+    let version = pinned.unwrap_or(if agent.published_version > 0 {
         agent.published_version
     } else {
         agent.latest_version
-    };
+    });
     let v = app
         .agents
         .version(&agent.id, version)
@@ -228,7 +235,27 @@ async fn answer(
         Message::new(Role::System, v.instructions),
         Message::new(Role::User, text),
     ];
-    let mut events = Box::pin(run_model(app, history));
+    let token = if pinned.is_some() && !v.tools.is_empty() {
+        crate::identity::token(app, &run.workspace)
+            .await
+            .map_err(|e| e.to_string())?
+    } else {
+        None
+    };
+    let tools = match token {
+        Some(token) => crate::tools::assemble(
+            app,
+            &run.workspace,
+            &token,
+            &v.tools,
+            &v.catalogs,
+            &v.knowledge,
+        )
+        .await
+        .map_err(|e| e.to_string())?,
+        None => vec![],
+    };
+    let mut events = Box::pin(run_model(app, tools, history));
     while let Some(event) = events.next().await {
         match event {
             RunEvent::Completed { text, usage, .. } => {
@@ -245,8 +272,9 @@ async fn answer(
 
 fn run_model(
     app: &Shared,
+    tools: Vec<Arc<dyn loamz_agents_kernel::Tool>>,
     history: Vec<Message>,
 ) -> impl futures_util::Stream<Item = RunEvent> + Send {
     let model: Arc<dyn loamz_agents_kernel::Model> = app.model.clone();
-    run(model, vec![], history, app.limits)
+    run(model, tools, history, app.limits)
 }

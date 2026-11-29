@@ -413,6 +413,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/workflow-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the workspace's workflows can read data. */
+        get: operations["workflow_identity_get"];
+        /** Give the workspace's workflows a Data service principal to read as, replacing any earlier. Admins only. */
+        put: operations["workflow_identity_set"];
+        post?: never;
+        /** Take the identity away: workflows read nothing again. Admins only. */
+        delete: operations["workflow_identity_clear"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/workflow-runs": {
         parameters: {
             query?: never;
@@ -570,6 +589,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether a version of a workflow may read data, and with which agents. */
+        get: operations["workflow_data_access_get"];
+        /** Let this version of a workflow read as the workspace's identity, pinning its agents as they are now. Admins only. */
+        put: operations["workflow_data_access_approve"];
+        post?: never;
+        /** Stop this version of a workflow reading data. Admins only. */
+        delete: operations["workflow_data_access_revoke"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -623,6 +661,12 @@ export interface components {
             name: string;
             owner: string;
         };
+        DataAccessView: {
+            /** @description The agents of its steps: the pinned versions once approved, else what approving now would pin. */
+            agents: components["schemas"]["PinnedAgent"][];
+            /** @description Whether this version of the workflow may read as the workspace's identity. */
+            approved: boolean;
+        };
         Decision: {
             approve: boolean;
             comment?: string;
@@ -669,6 +713,10 @@ export interface components {
             seq: number;
             /** @description What it was done to (an id). */
             target: string;
+        };
+        IdentityView: {
+            /** @description Whether the workspace's workflows can read data. */
+            configured: boolean;
         };
         Import: {
             path: string;
@@ -719,6 +767,10 @@ export interface components {
             source: string;
             text: string;
         };
+        NewIdentity: {
+            /** @description The token of a Data service principal of this workspace (`lsp_…`). It is write-only: nothing ever shows it again. */
+            token: string;
+        };
         NewMcpConnection: {
             credential?: string | null;
             name: string;
@@ -748,6 +800,16 @@ export interface components {
             score: number;
             source: string;
             text: string;
+        };
+        /** @description An agent as it is pinned by an approval: what an admin should read before approving. */
+        PinnedAgent: {
+            agent_id: string;
+            /** @description The catalogs it may read, by id. */
+            catalogs: string[];
+            name: string;
+            tools: string[];
+            /** Format: int64 */
+            version: number;
         };
         /** @description An RFC 9457 problem document: how every refusal and failure is answered. */
         Problem: {
@@ -2366,6 +2428,146 @@ export interface operations {
             };
         };
     };
+    workflow_identity_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether an identity is set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityView"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    workflow_identity_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewIdentity"];
+            };
+        };
+        responses: {
+            /** @description Set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityView"];
+                };
+            };
+            /** @description Data does not accept the token for this workspace. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person administers. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The vault or Data is not reachable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    workflow_identity_clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person administers. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     workflow_runs_list: {
         parameters: {
             query?: never;
@@ -3003,6 +3205,154 @@ export interface operations {
                 };
             };
             /** @description It is not visible to the person, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    workflow_data_access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The workflow's id. */
+                id: string;
+                /** @description The version of the workflow. */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAccessView"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not visible to the person, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An agent of the workflow is gone. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    workflow_data_access_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The workflow's id. */
+                id: string;
+                /** @description The version of the workflow. */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataAccessView"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The person does not administer the workspace, or it does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description An agent of the workflow is gone. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    workflow_data_access_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The workflow's id. */
+                id: string;
+                /** @description The version of the workflow. */
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The person does not administer the workspace, or it does not exist. */
             404: {
                 headers: {
                     [name: string]: unknown;
