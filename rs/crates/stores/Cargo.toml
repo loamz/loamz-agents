@@ -1,0 +1,19 @@
+[package]
+name = "loamz-agents-stores"
+description = "Loamz Agents: what is kept, in SQLite or PostgreSQL with the same SQL."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+loamz-agents-kernel = { path = "../kernel" }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "any", "sqlite", "postgres", "migrate", "macros"] }
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

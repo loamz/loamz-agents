@@ -1,0 +1,23 @@
+//! The server's `OpenAPI` document, put together from each area's own annotations. `specs/agents/next/openapi.yaml` is its output:
+//! `loamz-agents openapi > specs/agents/next/openapi.yaml`, and a test holds the two equal.
+
+use utoipa::OpenApi as _;
+
+/// The committed document.
+pub const COMMITTED: &str = include_str!("../../../../specs/agents/next/openapi.yaml");
+
+#[must_use]
+pub fn generated() -> utoipa::openapi::OpenApi {
+    let mut doc = crate::threads::Doc::openapi();
+    doc.info = utoipa::openapi::InfoBuilder::new()
+        .title("Loamz Agents")
+        .description(Some("Agents that act for a person on governed data. Every call carries a Keycloak bearer token for the audience `loamz-agents`. Errors are RFC 9457 problem documents. A caller who may not see a thing is told it does not exist (404)."))
+        .version("1.0.0")
+        .build();
+    doc
+}
+
+/// The document as YAML.
+pub fn yaml() -> Result<String, String> {
+    generated().to_yaml().map_err(|e| e.to_string())
+}

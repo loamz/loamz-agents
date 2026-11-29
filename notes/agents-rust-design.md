@@ -1,0 +1,37 @@
+# Loamz Agents in Rust: what to build (C0 design note)
+
+Owner decisions (2026-11-29): rewrite Agents from Python to Rust in one cut; no backward compatibility; decide by what the product needs. The Python code (92k lines, plus 15k in `loamz-engine`, 35k of tests) is read for ideas and edge cases, not ported line by line. The REST API is designed fresh, its document is generated from the Rust code (as Data's is), and the SDKs are generated from it.
+
+## What the product is
+Agents that act for a person on governed data. A person (or an automation) in a Data workspace makes an **agent** (instructions, model, tools, knowledge, the catalogs it may read), talks to it in a **thread**, or lets it run on a trigger. Every call an agent makes to Data goes out with the person's own token plus the `X-Loamz-Catalogs` narrowing, so it can only reach what both may. Runs leave a trace in MLflow. Workflows chain agent steps with approvals. Admins set limits and read the audit.
+
+## Fresh API (areas, clean names; every call is `/api/v1/workspaces/{ws}/...`, tenant = the Data organization)
+| Area | Resources | Notes |
+|---|---|---|
+| agents | `Agent`, `AgentVersion` | draft, publish, roll back; model, instructions, tools, knowledge, catalog limit (`loamz.data/only`), per-agent budgets |
+| threads | `Thread`, `Message`, `Run` | send a message = a run; the answer streams as server-sent events; stop, retry, branch |
+| tools | `Tool`, `McpConnection` | built-in (web, data query, files), MCP servers through the official Rust SDK, tool approval policy |
+| knowledge | `Collection`, `Document`, `Search` | documents read by the Python reader service; chunks and vectors in the database |
+| workflows | `Workflow`, `WorkflowRun`, `Approval` | a durable journal; approvals inbox (404 for non-approvers); cancel |
+| automations | `Trigger` | Data events (`GET /events` cursor) and timetables; firing lease so two workers never fire one trigger; loop and rate guards |
+| governance | `Limits`, `Spend`, `AuditEntry`, `Erase` | per-run budget reserved before the model call, audit chain, GDPR erase across every store |
+Not here: people, groups, direct messages, push, feed, notes (Loamz Chat's own server); a code interpreter (code runs as a Data job in the sandbox); evals (MLflow).
+
+## Crates (one workspace, `loamz-agents/rs`)
+`kernel` (agent loop, context, tool dispatch, events, limits), `providers` (a `Model` trait; OpenAI first; thin typed HTTP, streaming), `stores` (portable SQL for SQLite and PostgreSQL as in Data's `loamz-lake`; pgvector or `sqlite-vec`), `mcp`, `workflows`, `knowledge`, `auth` (OIDC check, token exchange, tenants, SSO: shared with Data through a small crate in `loamz-rs`), `server` (axum + utoipa; the only crate that knows HTTP). Layering and a purity test as in Data (`tests/layering.rs`).
+
+## Rules carried over (security and product)
+Tenant isolation first: every store query carries the tenant; a test lists every table and fails when a row crosses. 404 for what a caller may not see. Secrets only from OpenBao (`path#key`). Errors RFC 9457. Erase and delete are durable tasks. No stand-ins in the product; tests use real SQLite and PostgreSQL. Open source first (`rmcp`, pgvector, Docling for documents).
+
+## Milestones (each ends with something that runs)
+- **C1** kernel + providers + threads/runs: `POST message` streams a real OpenAI answer; stored; stop works. Budget reserve and settle.
+- **C2** agents + versions, tools (built-in data query through Data's SDK with the narrowing; MCP), knowledge (reader service, search).
+- **C3** workflows with approvals, automations from Data events, schedules.
+- **C4** governance (limits, spend, audit, erase), tenants and SSO, admin.
+- **C5** switch: Agents console (Next.js) and Loamz Chat call the Rust server; the Python server, `loamz-engine` and the old tests are deleted in one commit.
+Gate for C5: a real chat with tools and a table read inside its catalog limit, tenant tests, memory and startup budgets like Data's (`scripts/budget.sh`).
+
+## Open questions for the owner (none block C1)
+1. Provider crate or own thin client for OpenAI (leaning own: the surface is small and streaming and tool calls are the whole job).
+2. Vectors: pgvector only (PostgreSQL) or also `sqlite-vec` for the single-file dev setup (leaning both behind one trait).
+3. Where the shared server crate lives (`loamz-rs/crates/loamz-kernel`) and how Data adopts it without breaking its rule of no Agents code.

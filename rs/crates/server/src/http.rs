@@ -1,0 +1,58 @@
+//! The edge: a route table that also remembers every path it serves (a test holds it to the `OpenAPI` document), and the problem document.
+
+use axum::{
+    Router,
+    handler::Handler,
+    routing::{get, post},
+};
+use utoipa::ToSchema;
+
+use crate::state::Shared;
+
+/// An RFC 9457 problem document: how every refusal and failure is answered.
+#[derive(serde::Serialize, ToSchema)]
+pub struct Problem {
+    /// A URI naming the kind of problem (`about:blank` when the status says it all).
+    pub r#type: String,
+    pub title: String,
+    pub status: u16,
+    pub detail: String,
+}
+
+#[derive(Default)]
+pub struct Routes {
+    router: Router<Shared>,
+    seen: Vec<(&'static str, String)>,
+}
+
+impl Routes {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[must_use]
+    pub fn get<H: Handler<T, Shared>, T: 'static>(mut self, path: &str, h: H) -> Self {
+        self.router = self.router.route(path, get(h));
+        self.seen.push(("GET", path.to_owned()));
+        self
+    }
+
+    #[must_use]
+    pub fn post<H: Handler<T, Shared>, T: 'static>(mut self, path: &str, h: H) -> Self {
+        self.router = self.router.route(path, post(h));
+        self.seen.push(("POST", path.to_owned()));
+        self
+    }
+
+    #[must_use]
+    pub fn merge(mut self, other: Self) -> Self {
+        self.router = self.router.merge(other.router);
+        self.seen.extend(other.seen);
+        self
+    }
+
+    pub fn into_parts(self) -> (Router<Shared>, Vec<(&'static str, String)>) {
+        (self.router, self.seen)
+    }
+}
