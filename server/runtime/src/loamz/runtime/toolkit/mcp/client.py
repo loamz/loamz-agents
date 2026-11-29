@@ -6,6 +6,8 @@ from contextlib import AsyncExitStack
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
+    import httpx
+
     from loamz.runtime.toolkit.mcp.tool import MCPTool
 
 try:
@@ -64,10 +66,11 @@ class MCPClient:
         ```
     """
 
-    def __init__(self):
+    def __init__(self, *, http_transport: httpx.AsyncBaseTransport | None = None) -> None:
         """Initialize MCP client."""
         self.session: ClientSession | None = None
         self.exit_stack: AsyncExitStack | None = None
+        self._http_transport = http_transport
         self._connected = False
         self._transport_type: Literal["stdio", "sse", "http"] | None = None
 
@@ -177,7 +180,8 @@ class MCPClient:
 
             http = await self.exit_stack.enter_async_context(
                 httpx.AsyncClient(
-                    headers=headers, timeout=timeout or 30.0, auth=auth, follow_redirects=False
+                    headers=headers, timeout=timeout or 30.0, auth=auth, follow_redirects=False,
+                    transport=self._http_transport,
                 )  # type: ignore[arg-type]
             )
             read_stream, write_stream, _ = await self.exit_stack.enter_async_context(
