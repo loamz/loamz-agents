@@ -6682,6 +6682,7 @@
             "type": "number"
           },
           "status": {
+            "description": "When needs_owner, the owner or starter can attach a fresh sign-in using POST /api/v1/workflow-runs/{run_id}/resume.",
             "title": "Status",
             "type": "string"
           },
@@ -6775,6 +6776,7 @@
             "type": "number"
           },
           "status": {
+            "description": "When needs_owner, the owner or starter can attach a fresh sign-in using POST /api/v1/workflow-runs/{run_id}/resume.",
             "title": "Status",
             "type": "string"
           },
@@ -15378,6 +15380,45 @@
           }
         },
         "summary": "Cancel Run",
+        "tags": [
+          "workflows"
+        ]
+      }
+    },
+    "/api/v1/workflow-runs/{run_id}/resume": {
+      "post": {
+        "description": "Attach the owner's fresh sign-in when a run reports needs_owner.",
+        "operationId": "resume_run_api_v1_workflow_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Run is absent or cannot be resumed by this person"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Run",
         "tags": [
           "workflows"
         ]

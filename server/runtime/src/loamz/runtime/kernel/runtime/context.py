@@ -40,7 +40,7 @@ from loamz.runtime.kernel.runtime.channel import SPOKEN, AppendResult, ChannelEn
 from loamz.runtime.kernel.runtime.communication import AskOutcome, RunStatusSummary
 from loamz.runtime.kernel.runtime.journal import Journal, current_idempotency_key
 from loamz.runtime.kernel.runtime.message import DataPayload, Message
-from loamz.runtime.kernel.runtime.run_auth import RunAuths
+from loamz.runtime.kernel.runtime.run_auth import OWNER_WAKE, RunAuths
 from loamz.runtime.kernel.runtime.scheduler import RunRetryPolicy
 from loamz.runtime.kernel.runtime.store import (
     Commit,
@@ -375,6 +375,9 @@ class RunContext:
                 kind=RunLogKind.LLM_CALL,
                 payload={
                     "model": client.model,
+                    "call_id": outcome.effect_id,
+                    "input_tokens": response.usage.input_tokens,
+                    "output_tokens": response.usage.output_tokens,
                     "tokens": response.usage.total_tokens,
                     "cost_usd": response.cost_usd,
                     "finish_reason": response.finish_reason.value,
@@ -1040,7 +1043,14 @@ class RunContext:
     @property
     def auth(self) -> Auth | None:
         """How this run proves who it acts for, as its host gave it; None when it was given nothing."""
-        return self._meta.auth
+        root = self._meta.supervision
+        return (self._auths.get(root.run_id) if root else None) or self._meta.auth
+
+    def require_authority(self) -> None:
+        if self.auth is None:
+            raise SuspendInterrupt(
+                self.run_id, Wakeup(kind="signal", signals=[OWNER_WAKE]), reason="needs_owner"
+            )
 
     def _tree(self) -> Supervision:
         if self._meta.supervision is not None:
@@ -1067,7 +1077,7 @@ class RunContext:
             correlation_id = f"{self.run_id}.{path}"
             child_run = new_run_id()
             # A child acts with its parent's authority, so a person's run never reaches data as anyone else.
-            self._auths.put(str(child_run), self._meta.auth)
+
             boot_msg = boot.model_copy(
                 update={"reply_to": self.run_id, "correlation_id": correlation_id}
             )

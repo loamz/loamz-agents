@@ -190,7 +190,9 @@ class DataPipelineExecutor:
 def register_workflows(container: Container) -> None:
     """Teach the runtime how to build a workflow run and a step on any worker, so a run can be resumed anywhere."""
     from loamz.runtime.kernel.agents import STEP_TYPE, step_factory, workflow_factory
+    from loamz.server.agents.features.automation.workflows.service import workflows
 
+    container.runtime.set_authority_resolver(container.get(workflows).resolve_authority)
     data = container.settings.data
     pipeline = DataPipelineExecutor(data.url, data.audience, container.exchange_broker)
     container.runtime.register_factory(

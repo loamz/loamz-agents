@@ -336,6 +336,13 @@ class DataSettings(BaseModel):
         default="",
         description="The Loamz Data workspace agents query, when a person's context names none (`loamz.data/workspace`).",
     )
+    trace_experiments: dict[str, str] = Field(
+        default_factory=dict,
+        description="Workspace ID to MLflow experiment ID for turn tracing. Empty disables export.",
+    )
+    trace_content: bool = Field(
+        default=False, description="Include bounded prompt and answer text in exported traces."
+    )
     exchange_client_id: str = Field(
         default="",
         description="This server's own client at the identity provider: it exchanges a person's token for one for Loamz Data.",

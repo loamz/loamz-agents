@@ -79,7 +79,9 @@ class WorkflowRunOut(BaseModel):
     run_id: str
     workflow_id: str
     version: int
-    status: str
+    status: str = Field(
+        description="When needs_owner, the owner or starter can attach a fresh sign-in using POST /api/v1/workflow-runs/{run_id}/resume."
+    )
     cause: str
     started_at: float
 

@@ -1343,6 +1343,47 @@ class RuntimeStore(Channels, Accounts):
 
         return await self._tx(do)
 
+    async def authority_waiting(self, tenant: str, tree: RunId) -> bool:
+        async def do(tx: Tx) -> bool:
+            return (
+                await tx.fetchone(
+                    "SELECT 1 AS found FROM rt_run_wake w JOIN rt_runs r ON r.run_id = w.run_id "
+                    "WHERE r.tenant = ? AND r.tree_id = ? AND r.status = 'suspended' AND w.name = ? LIMIT 1",
+                    tenant,
+                    str(tree),
+                    "authority:owner",
+                )
+                is not None
+            )
+
+        return await self._tx(do)
+
+    async def wake_authority(self, tenant: str, tree: RunId) -> None:
+        async def do(tx: Tx) -> set[str]:
+            rows = await tx.fetchall(
+                "SELECT r.run_id FROM rt_run_wake w JOIN rt_runs r ON r.run_id = w.run_id "
+                "WHERE r.tenant = ? AND r.tree_id = ? AND w.name = ? ORDER BY r.run_id",
+                tenant,
+                str(tree),
+                "authority:owner",
+            )
+            ready = set()
+            for row in rows:
+                rid = str(row["run_id"])
+                await tx.lock(rid)
+                waiting = await tx.fetchone(
+                    "SELECT 1 AS found FROM rt_run_wake w JOIN rt_runs r ON r.run_id = w.run_id "
+                    "WHERE w.run_id = ? AND w.name = ? AND r.status = 'suspended'",
+                    rid,
+                    "authority:owner",
+                )
+                if waiting:
+                    await self._make_pending(tx, rid)
+                    ready.add(rid)
+            return ready
+
+        self._notify(await self._tx(do))
+
     async def consume(self, run_id: RunId, name: str, claim_id: str) -> dict[str, Any] | None:
         async def do(tx: Tx) -> dict[str, Any] | None:
             await tx.lock(str(run_id))

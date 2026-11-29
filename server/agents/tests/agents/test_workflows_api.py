@@ -334,3 +334,104 @@ async def test_pending_approval_is_removed_on_cancel_or_erase(app, remove):
                 f"/api/v1/workflow-runs/{rid}/approvals/ask", json={"approved": True}
             )
             assert answer.status_code == 404
+
+
+@pytest.mark.parametrize("principal", [False, True])
+async def test_workflow_recovers_its_authority_after_restart(tmp_path, principal):
+    from loamz.runtime.kernel.agents.workflow import STEP_TYPE, step_factory
+    from loamz.server.agents.features.automation.workflows.executor import (
+        DataPipelineExecutor,
+        step_executor,
+    )
+
+    settings = Settings(
+        database={"path": str(tmp_path / "agents.db")},
+        files={"path": str(tmp_path / "files")},
+    )
+    starts = []
+
+    class Broker:
+        async def credential(self, user, auth, **_kwargs):
+            assert user.subject == "alice"
+            assert auth.token == "fresh-alice"
+            return "restored-person"
+
+    def data(request):
+        token = "lsp_fixture-principal" if principal else "restored-person"
+        assert request.headers["Authorization"] == f"Bearer {token}"
+        if request.method == "POST":
+            starts.append(request.url.path)
+            return httpx.Response(202, json={"id": "data-run"})
+        return httpx.Response(
+            200, json={"items": [{"id": "data-run", "state": "success", "duration_ms": 1}]}
+        )
+
+    body = {
+        "name": "After approval",
+        "data_workspace": "abcd1234",
+        "definition": {
+            "name": "After approval",
+            "steps": [
+                ASK_BOB["steps"][0],
+                {"id": "pipe", "kind": "pipeline", "pipeline": "test", "needs": ["ask"]},
+            ],
+        },
+    }
+    if principal:
+        body["principal_token"] = "lsp_fixture-principal"
+    first = create_app(Container(settings), roles={"all"})
+    as_(first, ALICE)
+    async with (
+        first.router.lifespan_context(first),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=first), base_url="http://test"
+        ) as client,
+    ):
+        made = await client.post("/api/v1/workflows", json=body)
+        assert made.status_code == 201, made.text
+        wid = made.json()["id"]
+        assert (await client.post(f"/api/v1/workflows/{wid}/publish")).status_code == 200
+        started = await client.post(f"/api/v1/workflows/{wid}/runs", json={})
+        assert started.status_code == 202, started.text
+        rid = started.json()["run_id"]
+        path = f"/api/v1/workflow-runs/{rid}"
+
+        async def waiting():
+            return (await client.get(path)).json()["status"] == "waiting"
+
+        await until(waiting, "approval before restarting")
+
+    restarted = Container(settings)
+    second = create_app(restarted, roles={"all"})
+    async with (
+        second.router.lifespan_context(second),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=second), base_url="http://test"
+        ) as client,
+    ):
+        host = DataPipelineExecutor(
+            "https://data.test", "loamz-data", Broker(), httpx.MockTransport(data)
+        )
+        restarted.runtime.register_factory(
+            STEP_TYPE, step_factory(step_executor(restarted), host), cache=False
+        )
+        as_(second, BOB)
+        assert (await client.post(f"{path}/resume")).status_code == 404
+        assert (
+            await client.post(f"{path}/approvals/ask", json={"approved": True})
+        ).status_code == 204
+        as_(second, Caller(tenant_id="acme", user_id="alice", token="fresh-alice"))
+        if not principal:
+
+            async def needs_owner():
+                return (await client.get(path)).json()["status"] == "needs_owner"
+
+            await until(needs_owner, "the owner to supply credentials")
+            assert not starts
+            assert (await client.post(f"{path}/resume")).status_code == 204
+
+        async def succeeded():
+            return (await client.get(path)).json()["status"] == "succeeded"
+
+        await until(succeeded, "successful pipeline run")
+        assert len(starts) == 1
