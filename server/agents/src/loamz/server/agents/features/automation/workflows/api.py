@@ -107,6 +107,17 @@ async def get_run(run_id: str, caller: CallerDep, service: Service) -> WorkflowR
     return await service.run_detail(caller, run_id)
 
 
+@router.post(
+    "/api/v1/workflow-runs/{run_id}/resume",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={404: {"description": "Run is absent or cannot be resumed by this person"}},
+)
+async def resume_run(run_id: str, caller: CallerDep, service: Service) -> Response:
+    """Attach the owner's fresh sign-in when a run reports needs_owner."""
+    await service.resume(caller, run_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post("/api/v1/workflow-runs/{run_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
 async def cancel_run(run_id: str, caller: CallerDep, service: Service) -> Response:
     await service.cancel(caller, run_id)

@@ -67,6 +67,8 @@ async def _pipeline(
         return await executor.start(ctx, pipeline, params, context)
 
     while True:
+        if context.get("require_authority"):
+            ctx.require_authority()
         started = await ctx.external_effect(
             "workflow.pipeline.start", {"pipeline": pipeline}, start
         )
@@ -79,6 +81,8 @@ async def _pipeline(
     run_id = str(started["run_id"])
 
     async def poll() -> JsonObject:
+        if context.get("require_authority"):
+            ctx.require_authority()
         return await executor.poll(ctx, pipeline, run_id, context)
 
     while True:
@@ -135,6 +139,8 @@ class WorkflowStepAgent(RoutedAgent):
             )
             await ctx.reply(msg, result)
             return
+        if context.get("require_authority"):
+            ctx.require_authority()
         await ctx.reply(
             msg,
             await self.executor(
@@ -269,6 +275,8 @@ class WorkflowAgent(RoutedAgent):
     async def _run_external(
         self, ctx: RunContext, step: Step, scope: dict[str, Any], context: dict[str, Any]
     ) -> dict[str, Any]:
+        if context.get("require_authority"):
+            ctx.require_authority()
         text = render(step.prompt, scope)
         error = ""
         for attempt in range(step.retry.max + 1):

@@ -31,7 +31,7 @@ from loamz.runtime.kernel.errors import ThreadBusyError
 from loamz.runtime.kernel.ports.threads import ThreadStore
 from loamz.runtime.kernel.runtime.message import ChatPayload, Message
 from loamz.runtime.kernel.runtime.resolver import ActorFactory, ActorResolver
-from loamz.runtime.kernel.runtime.run_auth import RunAuths
+from loamz.runtime.kernel.runtime.run_auth import AuthorityResolver, RunAuths
 from loamz.runtime.kernel.runtime.scheduler import RunRetryPolicy
 from loamz.runtime.kernel.runtime.sealing import Sealer
 from loamz.runtime.kernel.runtime.store import Delivery, RunRecord, RunSpec, RuntimeStore
@@ -319,6 +319,13 @@ class Runtime:
         """Deliver ``msg`` to every follower of the topic."""
         for follower in await self._store.followers_of(Topic(f"{topic_type}/{topic_source}")):
             await self._store.deliver(Delivery(agent=follower, msg=msg))
+
+    def set_authority_resolver(self, resolver: AuthorityResolver) -> None:
+        self._auths.resolver = resolver
+
+    def attach_authority(self, run_id: RunId, auth: Auth) -> None:
+        """The host authorizes this identity before attaching it. It stays in memory."""
+        self._auths.put(str(run_id), auth)
 
     # ------------------------------------------------------------------ observing
 

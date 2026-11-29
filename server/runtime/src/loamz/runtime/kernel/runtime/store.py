@@ -451,6 +451,10 @@ class RuntimeStore(ChannelStore, Protocol):
 
     async def erase_approval_subject(self, tenant: str, user_id: str) -> int: ...
 
+    async def authority_waiting(self, tenant: str, tree: RunId) -> bool: ...
+
+    async def wake_authority(self, tenant: str, tree: RunId) -> None: ...
+
     async def consume(self, run_id: RunId, name: str, claim_id: str) -> JsonObject | None:
         """Claim one buffered signal, exactly once per ``claim_id``: asking again
         with the same id returns the same payload."""

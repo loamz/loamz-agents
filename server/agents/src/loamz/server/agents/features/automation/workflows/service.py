@@ -7,6 +7,7 @@ workflow, and an approval can only be given by someone the definition names (any
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 import time
 from typing import Any
@@ -17,8 +18,8 @@ from loamz.engine.errors import InvalidRequestError, NotFoundError
 from loamz.runtime.kernel.agents.workflow_def import Workflow as Definition
 from loamz.runtime.kernel.caller import Caller
 from loamz.runtime.kernel.runtime import DataPayload, Message
-from loamz.runtime.kernel.runtime.store import OpenApproval
-from loamz.runtime.kernel.types.auth import AsPrincipalToken, AsUser
+from loamz.runtime.kernel.runtime.store import OpenApproval, RunRecord
+from loamz.runtime.kernel.types.auth import AsPrincipalToken, AsUser, Auth
 from loamz.runtime.kernel.types.identity import Actor
 from loamz.runtime.kernel.types.run_status import RunId, RunStatus
 from loamz.server.agents.bootstrap.container import Container
@@ -48,6 +49,11 @@ _FINAL = {
     RunStatus.FAILED: "failed",
     RunStatus.CANCELLED: "cancelled",
 }
+
+
+def _fingerprint(sealed: str) -> str:
+    """Pin the existing sealed value without copying it or storing the token."""
+    return hashlib.sha256(sealed.encode()).hexdigest()
 
 
 def _definition(raw: dict[str, Any]) -> Definition:
@@ -91,6 +97,70 @@ class WorkflowsService:
             )
             return AsPrincipalToken(token, self._c.settings.data.audience)
         return caller.auth or (AsUser(caller.token) if caller.token else None)
+
+    async def resolve_authority(self, root: RunRecord) -> Auth | None:
+        recipe = root.recipe or {}
+        workflow_id = recipe.get("workflow")
+        if root.agent.type != "workflow" or not isinstance(workflow_id, str):
+            return None
+        workflow = await self.store.by_id(root.tenant, workflow_id)
+        if workflow is None:
+            return None
+        reference = recipe.get("authority")
+        if reference == "workflow":
+            sealed = workflow.sealed_token
+            key = f"workflow:{root.tenant}:{workflow.id}"
+        elif reference == "automation" and isinstance(recipe.get("automation"), str):
+            from loamz.server.agents.features.automation.automations.service import automations
+
+            automation = await self._c.get(automations).store.by_id(
+                root.tenant, recipe["automation"]
+            )
+            if (
+                automation is None
+                or automation.workflow_id != workflow.id
+                or automation.user_id != workflow.user_id
+            ):
+                return None
+            sealed = automation.sealed_token
+            key = f"automation:{root.tenant}:{automation.id}"
+        else:
+            return None
+        if not sealed or _fingerprint(sealed) != recipe.get("authority_version"):
+            return None
+        return AsPrincipalToken(
+            self._c.sealer.open(key, "principal", sealed), self._c.settings.data.audience
+        )
+
+    async def _attach_owner(self, caller: Caller, run: Run, workflow: Workflow) -> bool:
+        if caller.kind != "user":
+            return False
+        rid = RunId(run.run_id)
+        runtime = self._c.runtime
+        record = await runtime.store.get_run(rid)
+        if record is None or record.tenant != caller.tenant_id or record.status in _FINAL:
+            return False
+        if (record.recipe or {}).get("authority") != "person":
+            return False
+        if caller.user_id not in (workflow.user_id, run.started_by):
+            return False
+        auth = (
+            caller.auth
+            if isinstance(caller.auth, AsUser)
+            else AsUser(caller.token)
+            if caller.token
+            else None
+        )
+        if auth is None:
+            return False
+        runtime.attach_authority(rid, auth)
+        return True
+
+    async def resume(self, caller: Caller, run_id: str) -> None:
+        run, workflow = await self._run_of(caller, run_id)
+        if not await self._attach_owner(caller, run, workflow):
+            raise NotFoundError("Run not found")
+        await self._c.runtime.store.wake_authority(caller.tenant_id, RunId(run_id))
 
     # ── views ───────────────────────────────────────────────────────────────
     @staticmethod
@@ -227,7 +297,13 @@ class WorkflowsService:
 
     # ── runs ────────────────────────────────────────────────────────────────
     async def start(
-        self, caller: Caller, workflow_id: str, body: WorkflowRunIn, *, cause: str = "manual"
+        self,
+        caller: Caller,
+        workflow_id: str,
+        body: WorkflowRunIn,
+        *,
+        cause: str = "manual",
+        automation_id: str | None = None,
     ) -> WorkflowRunOut:
         w = await self._owned(caller, workflow_id)
         if w.status in ("paused", "retired"):
@@ -252,6 +328,27 @@ class WorkflowsService:
             raise InvalidRequestError(
                 "There is no one to run as: sign in, or give the workflow a service principal."
             )
+        recipe = {"workflow": w.id, "authority": "person"}
+        if w.sealed_token:
+            recipe.update(authority="workflow", authority_version=_fingerprint(w.sealed_token))
+        elif automation_id is not None:
+            from loamz.server.agents.features.automation.automations.service import automations
+
+            automation = await self._c.get(automations).store.by_id(caller.tenant_id, automation_id)
+            if (
+                automation is None
+                or automation.workflow_id != w.id
+                or automation.user_id != w.user_id
+            ):
+                raise NotFoundError("Automation not found")
+            auth = self._c.get(automations).principal(automation)
+            recipe.update(
+                authority="automation",
+                automation=automation.id,
+                authority_version=_fingerprint(automation.sealed_token),
+            )
+        elif caller.kind != "user" or not isinstance(auth, AsUser):
+            raise InvalidRequestError("The run needs a person or a configured service principal.")
         if any(step.kind == "agent" for step in definition.steps):
             self._c.require_model()  # only an agent step needs a model
         actor = Actor(
@@ -269,11 +366,14 @@ class WorkflowsService:
                         "tenant": w.tenant_id,
                         "user": w.user_id,
                         "workspace": w.data_workspace or "",
+                        "require_authority": True,
                     },
                 }
             ),
         )
-        run_id = await self._c.runtime.submit(actor, message, tenant=caller.tenant_id, auth=auth)
+        run_id = await self._c.runtime.submit(
+            actor, message, tenant=caller.tenant_id, auth=auth, recipe=recipe
+        )
         now = time.time()
         await self.store.add_run(
             caller.tenant_id, Run(str(run_id), w.id, version, caller.user_id, cause, now)
@@ -297,6 +397,8 @@ class WorkflowsService:
             return "failed" if result and result.get("status") == "failed" else "succeeded"
         if record.status in _FINAL:
             return _FINAL[record.status]
+        if await self._c.runtime.store.authority_waiting(record.tenant, RunId(run_id)):
+            return "needs_owner"
         # Suspended is also how a run sits while an agent works or a timer runs: only an open approval needs a person.
         if record.status == RunStatus.SUSPENDED and await self._c.runtime.store.has_open_approval(
             RunId(run_id)
@@ -389,22 +491,23 @@ class WorkflowsService:
         """Answer an approval. Someone the definition does not name, or an approval that is not waiting, is 404: they are told nothing."""
         run = await self.store.run(caller.tenant_id, run_id)
         w = await self.store.by_id(caller.tenant_id, run.workflow_id) if run else None
-        if (
-            run is None
-            or w is None
-            or not await self._c.runtime.store.decide_approval(
-                caller.tenant_id,
-                RunId(run_id),
-                step,
-                _approval_subjects(caller),
-                {
-                    "approved": body.approved,
-                    "by": f"user:{caller.user_id}",
-                    "comment": body.comment,
-                },
-            )
+        if run is None or w is None:
+            raise NotFoundError("Approval not found")
+        attached = await self._attach_owner(caller, run, w)
+        if not await self._c.runtime.store.decide_approval(
+            caller.tenant_id,
+            RunId(run_id),
+            step,
+            _approval_subjects(caller),
+            {
+                "approved": body.approved,
+                "by": f"user:{caller.user_id}",
+                "comment": body.comment,
+            },
         ):
             raise NotFoundError("Approval not found")
+        if attached:
+            await self._c.runtime.store.wake_authority(caller.tenant_id, RunId(run_id))
 
     # ── erase ───────────────────────────────────────────────────────────────
     async def erase(self, tenant_id: str, user_id: str | None = None) -> int:

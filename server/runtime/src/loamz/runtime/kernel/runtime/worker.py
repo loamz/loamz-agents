@@ -68,6 +68,7 @@ from loamz.runtime.kernel.telemetry.tracing import span
 from loamz.runtime.kernel.types.error_info import ErrorInfo
 from loamz.runtime.kernel.types.run import RunMeta
 from loamz.runtime.kernel.types.run_log import RunLogKind
+from loamz.runtime.kernel.types.run_status import RunId
 
 if TYPE_CHECKING:
     from loamz.runtime.kernel.runtime.resolver import ActorResolver
@@ -281,6 +282,12 @@ class Worker:
         try:
             with span(semconv.SPAN_RUN, attributes=attributes, parent=lease.trace) as handle:
                 try:
+                    root_id = lease.supervision.run_id if lease.supervision else str(run_id)
+                    auth = self._auths.get(root_id) or self._auths.get(run_id)
+                    if auth is None and self._auths.resolver is not None:
+                        root = await self._store.get_run(RunId(root_id))
+                        if root is not None and root.tenant == lease.tenant:
+                            auth = await self._auths.resolver(root)
                     meta = RunMeta(
                         run_id=run_id,
                         cancellation=token,
@@ -288,7 +295,7 @@ class Worker:
                         deadline=self._deadline(lease),
                         trace=handle.context(),
                         tenant_id=lease.tenant,
-                        auth=self._auths.get(run_id),
+                        auth=auth,
                     )
                     version = str(getattr(agent, "version", "0"))
                     events = await self._store.read_events(run_id, durable_only=True)

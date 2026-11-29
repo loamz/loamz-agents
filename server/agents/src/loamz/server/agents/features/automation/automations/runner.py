@@ -107,7 +107,11 @@ async def _start_workflow(container: Container, a: Automation, cause: str, conte
     # Outside data reaches a step only through the `event` parameter, fenced, and only if the definition declares it.
     params = {"event": CONTEXT_FENCE.format(context=context[:4000])} if context else {}
     run = await container.get(workflows).start(
-        service.acting_caller(a), a.workflow_id, WorkflowRunIn(params=params), cause=cause
+        service.acting_caller(a),
+        a.workflow_id,
+        WorkflowRunIn(params=params),
+        cause=cause,
+        automation_id=a.id,
     )
     return f"Started workflow run {run.run_id}"
 
