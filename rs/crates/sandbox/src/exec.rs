@@ -234,7 +234,7 @@ fn limits_active(group: &Path, pid_path: &Path, limits: Limits) -> bool {
         });
     same("memory.max", limits.memory_bytes)
         && same("memory.swap.max", 0)
-        && same("pids.max", limits.pids_max)
+        && same("pids.max", limits.host_tasks())
         && found_cpu
         && present
 }
@@ -459,7 +459,7 @@ mod tests {
             ("cpu.max", "100000 100000"),
             ("memory.max", "536870912"),
             ("memory.swap.max", "0"),
-            ("pids.max", "128"),
+            ("pids.max", "768"),
             ("cgroup.procs", "3311\n42\n"),
             ("pid", "42\n"),
         ];

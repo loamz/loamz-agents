@@ -53,8 +53,17 @@ fn rlimits(process: &Value, resources: &Value) -> bool {
             value["type"] == name && value["hard"] == *expected && value["soft"] == *expected
         })
     };
-    get("RLIMIT_AS", &resources["memory"]["limit"])
-        && get("RLIMIT_NPROC", &resources["pids"]["limit"])
+    // The guest's own process limit must be there and below the host's backstop.
+    let guest_processes = limits.iter().find(|value| value["type"] == "RLIMIT_NPROC");
+    guest_processes.is_some_and(|value| {
+        value["hard"] == value["soft"]
+            && value["hard"].as_u64().is_some_and(|n| {
+                n > 0
+                    && resources["pids"]["limit"]
+                        .as_u64()
+                        .is_some_and(|host| n < host)
+            })
+    }) && get("RLIMIT_AS", &resources["memory"]["limit"])
         && get("RLIMIT_CPU", &json!(300))
         && get("RLIMIT_FSIZE", &json!(268_435_456))
         && get("RLIMIT_CORE", &json!(0))
@@ -127,6 +136,7 @@ mod tests {
         for (path, bad) in [
             ("/linux/resources/memory/limit", json!(0)),
             ("/linux/resources/pids/limit", json!(0)),
+            ("/linux/resources/pids/limit", json!(8)),
             ("/linux/resources/cpu/quota", json!(0)),
             ("/linux/cgroupsPath", Value::Null),
             ("/root/readonly", json!(false)),

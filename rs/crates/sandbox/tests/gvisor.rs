@@ -106,7 +106,6 @@ async fn http_sessions_reuse_python_and_keep_host_access_narrow() {
     }
     let scratch = Scratch::new();
     let config = fixture(&scratch);
-    let production = !config.development;
     let (service, client, server) = serve(&scratch, config).await;
     let mount = |target: &str, source: &str, read_only| Mount {
         target: target.into(),
@@ -180,9 +179,7 @@ async fn http_sessions_reuse_python_and_keep_host_access_narrow() {
 
     let memory = run(&client, "main", "try:\n bytearray(768 << 20)\nexcept MemoryError:\n print('memory bounded')\nelse:\n raise AssertionError('unbounded allocation')").await;
     assert_eq!(memory.stdout.trim(), "memory bounded");
-    if production {
-        check_process_budget(&client).await;
-    }
+    check_process_budget(&client).await;
 
     check_lifecycle(&client).await;
     service.shutdown().await;
@@ -428,40 +425,42 @@ async fn check_lifecycle(client: &HttpCodeRunner) {
 }
 
 async fn check_process_budget(client: &HttpCodeRunner) {
-    // A bounded probe, with explicit child cleanup. Run only with verified host cgroups.
+    // Ordinary parallel work fits; more is refused to the code itself, and the session goes on.
     client.open(session("pids", vec![])).await.unwrap();
-    let result = client
-        .exec(
-            "pids",
-            ExecRequest {
-                code: r"
+    let probe = r"
 import os, signal, time
-children = []
-limited = False
-try:
-    for _ in range(144):
-        try:
-            pid = os.fork()
-        except OSError:
-            limited = True
-            break
-        if pid == 0:
-            time.sleep(10)
-            os._exit(0)
-        children.append(pid)
-finally:
-    for pid in children:
-        os.kill(pid, signal.SIGKILL)
-    for pid in children:
-        os.waitpid(pid, 0)
-assert limited, len(children)
-"
-                .into(),
-                timeout_ms: 5000,
-            },
-        )
-        .await;
-    let reply = result.unwrap();
-    assert!(reply.ok, "{}", reply.stderr);
+def fork(wanted):
+    children = []
+    try:
+        for _ in range(wanted):
+            try:
+                pid = os.fork()
+            except OSError:
+                break
+            if pid == 0:
+                time.sleep(30)
+                os._exit(0)
+            children.append(pid)
+        return len(children)
+    finally:
+        for pid in children:
+            os.kill(pid, signal.SIGKILL)
+        for pid in children:
+            os.waitpid(pid, 0)
+assert fork(24) == 24, 'ordinary parallel work must fit'
+reached = fork(144)
+assert 24 < reached < 64, reached
+";
+    for (code, step) in [(probe, "fork probe"), ("print(1)", "the call after it")] {
+        let request = ExecRequest {
+            code: code.into(),
+            timeout_ms: 60_000,
+        };
+        let reply = client.exec("pids", request).await;
+        let reply = reply.unwrap_or_else(|error| {
+            panic!("{step}: the sandbox died ({error}): a host limit is tighter than the guest's")
+        });
+        assert!(reply.ok, "{step}: {}", reply.stderr);
+    }
     client.close("pids").await.unwrap();
 }

@@ -66,7 +66,7 @@ fn config() -> io::Result<Config> {
         uid: setting("LOAMZ_SANDBOX_UID", SANDBOX_UID)?,
         limits: Limits {
             memory_bytes: setting("LOAMZ_SANDBOX_MEMORY_BYTES", limits.memory_bytes)?,
-            pids_max: setting("LOAMZ_SANDBOX_PIDS", limits.pids_max)?,
+            processes: setting("LOAMZ_SANDBOX_PROCESSES", limits.processes)?,
             cpu_millis: setting("LOAMZ_SANDBOX_CPU_MILLIS", limits.cpu_millis)?,
             output_bytes: setting("LOAMZ_SANDBOX_OUTPUT_BYTES", limits.output_bytes)?,
         },
