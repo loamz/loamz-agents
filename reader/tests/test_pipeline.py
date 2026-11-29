@@ -1,4 +1,4 @@
-"""ExtractionPipeline — bbox-matching helpers (pure Python, no paddleocr
+"""PaddleClassicEngine — bbox-matching helpers (pure Python, no paddleocr
 import needed) plus a real end-to-end chart-detection test guarded by
 ``importorskip`` (paddleocr/paddlepaddle are the optional `loamz-reader`
 extra, not part of the default install — see pyproject.toml)."""
@@ -151,15 +151,13 @@ class _FakeResult(dict):
 
 
 def _pipeline_with_fake_result(blocks, *, boxes, markdown_texts=""):
-    """An ExtractionPipeline whose ``.extract()`` bbox/OCR logic runs for
+    """An PaddleClassicEngine whose ``.extract()`` bbox/OCR logic runs for
     real, but whose underlying paddlex ``.predict()`` call is faked — avoids
     constructing a real (heavy, model-loading) PPStructureV3 pipeline just to
     test the confidence-gating branch."""
-    from loamz.server.reader.pipeline import (
-        ExtractionPipeline,
-    )
+    from loamz.server.reader.engines.paddle_classic import PaddleClassicEngine
 
-    pipeline = object.__new__(ExtractionPipeline)
+    pipeline = object.__new__(PaddleClassicEngine)
     pipeline._max_pages_per_call = None
     fake_result = _FakeResult(
         page_index=0, boxes=boxes, blocks=blocks, markdown_texts=markdown_texts
@@ -236,11 +234,9 @@ pytest.importorskip("paddleocr")
 def test_extraction_pipeline_detects_chart_in_real_pdf():
     """Real, non-mocked chart detection — verifies the mkldnn workaround and
     the layout-model chart label end to end, not just unit-level plumbing."""
-    from loamz.server.reader.pipeline import (
-        ExtractionPipeline,
-    )
+    from loamz.server.reader.engines.paddle_classic import PaddleClassicEngine
 
-    pipeline = ExtractionPipeline(ocr_size="tiny")
+    pipeline = PaddleClassicEngine(ocr_size="tiny")
     result = pipeline.extract(_CHART_FIXTURE.read_bytes(), "chart_page.pdf")
     pages = result.pages
 
