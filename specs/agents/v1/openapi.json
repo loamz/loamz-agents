@@ -5663,6 +5663,19 @@
             "description": "Start the conversation with one of the caller's agents (its one conversation is opened, not added to).",
             "title": "Agent Id"
           },
+          "data_workspace": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Data workspace the conversation belongs to. Left out, it takes the workspace of its first run that names one.",
+            "title": "Data Workspace"
+          },
           "name": {
             "anyOf": [
               {
@@ -5708,6 +5721,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "data_workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Workspace"
           },
           "id": {
             "title": "Id",
@@ -14321,7 +14345,7 @@
     },
     "/api/v1/threads": {
       "get": {
-        "description": "The caller's threads, pinned first then newest first. `archived=true` lists the archive instead.",
+        "description": "The caller's threads, pinned first then newest first. `archived=true` lists the archive instead.\n`data_workspace` keeps only the conversations of that Data workspace.",
         "operationId": "list_threads_api_v1_threads_get",
         "parameters": [
           {
@@ -14360,6 +14384,23 @@
                 }
               ],
               "title": "Page Token"
+            }
+          },
+          {
+            "in": "query",
+            "name": "data_workspace",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Workspace"
             }
           }
         ],
@@ -14457,6 +14498,23 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "data_workspace",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Data Workspace"
             }
           }
         ],

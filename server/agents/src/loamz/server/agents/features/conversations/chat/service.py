@@ -53,6 +53,12 @@ def _data_context(profile, stated: DataContext | None) -> DataContext | None:
     return stated.model_copy(update={"only": list(getattr(profile, "data_catalogs", ()))})
 
 
+def _same_workspace(header, data: DataContext | None) -> None:
+    """A conversation of one workspace is never continued against another's data: its history would carry across."""
+    if data is not None and header.data_workspace and data.workspace != header.data_workspace:
+        raise ConflictError("This conversation belongs to another Data workspace.")
+
+
 class ChatService:
     def __init__(self, container: Container, threads_service: ThreadsService) -> None:
         self._c = container
@@ -109,6 +115,7 @@ class ChatService:
         )
         self._c.require_model(selected_model)
         data = _data_context(profile, req.data)
+        _same_workspace(header, data)
         if profile and req.model and req.model != profile.model:
             raise InvalidRequestError("The agent runs its published model.")
         if selected_model.startswith("loamz-data/") and (
@@ -184,6 +191,9 @@ class ChatService:
 
         profile = await self._profile(caller, agent_id)
         data = _data_context(profile, req.data)
+        _same_workspace(header, data)
+        if data is not None and not header.data_workspace:
+            await self._threads.headers.claim_workspace(caller.tenant_id, header.id, data.workspace)
         tools = self._tool_server_tools(profile)
         if (
             profile

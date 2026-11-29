@@ -81,7 +81,12 @@ class ThreadsService:
             if agent_thread is None:
                 raise NotFoundError("Agent not found")
             return await agent_thread(caller, body.agent_id)
-        return await self.create_for(caller.tenant_id, caller.user_id, name=body.name or "New Chat")
+        return await self.create_for(
+            caller.tenant_id,
+            caller.user_id,
+            name=body.name or "New Chat",
+            data_workspace=body.data_workspace or "",
+        )
 
     async def create_for(
         self,
@@ -92,6 +97,7 @@ class ThreadsService:
         tags: tuple[str, ...] = (),
         metadata: dict[str, object] | None = None,
         agent_id: str | None = None,
+        data_workspace: str = "",
     ) -> ThreadHeader:
         """A thread for `user_id`, from the server's own work (a schedule, a delegation) as well as from a request."""
         header = await self.headers.create(
@@ -102,6 +108,7 @@ class ThreadsService:
                 tags=tags,
                 metadata=metadata or {},
                 agent_id=agent_id,
+                data_workspace=data_workspace,
             )
         )
         await self._bus.publish(
@@ -112,7 +119,13 @@ class ThreadsService:
         return header
 
     async def list(
-        self, caller: Caller, *, archived: bool, page_size: int, page_token: str | None
+        self,
+        caller: Caller,
+        *,
+        archived: bool,
+        page_size: int,
+        page_token: str | None,
+        data_workspace: str | None = None,
     ) -> ThreadList:
         """Pinned first, then by latest activity. Scheduled-task threads and agent conversations stay out of
         Recents (an agent was only *asked* to do something in a delegated one, which stays listed)."""
@@ -124,6 +137,7 @@ class ThreadsService:
                 caller.user_id,
                 archived=archived,
                 without_tag=SCHEDULED_TAG,
+                data_workspace=data_workspace,
                 page_size=page_size,
                 page_token=token,
             )
@@ -152,6 +166,7 @@ class ThreadsService:
             pinned_at=header.pinned_at,
             archived_at=header.archived_at,
             agent_id=header.agent_id,
+            data_workspace=header.data_workspace or None,
         )
 
     async def get(self, caller: Caller, thread_id: str) -> ThreadOut:
@@ -216,9 +231,13 @@ class ThreadsService:
         await self.require(caller, thread_id)
         return await self.journal.inspect(thread_id)
 
-    async def search(self, caller: Caller, query: str, limit: int) -> SearchResults:
+    async def search(
+        self, caller: Caller, query: str, limit: int, data_workspace: str | None = None
+    ) -> SearchResults:
         """Messages containing `query` in the caller's own conversations (archived included), newest first."""
-        ids = await self.headers.owned_ids(caller.tenant_id, caller.user_id)
+        ids = await self.headers.owned_ids(
+            caller.tenant_id, caller.user_id, data_workspace=data_workspace
+        )
         hits = await self.journal.search(caller.tenant_id, ids, query, limit)
         names: dict[str, str | None] = {}
         for hit in hits:

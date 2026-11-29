@@ -16,6 +16,11 @@ class ThreadCreate(BaseModel):
         default=None,
         description="Start the conversation with one of the caller's agents (its one conversation is opened, not added to).",
     )
+    data_workspace: str | None = Field(
+        default=None,
+        max_length=64,
+        description="The Data workspace the conversation belongs to. Left out, it takes the workspace of its first run that names one.",
+    )
 
 
 class ThreadUpdate(BaseModel):
@@ -42,6 +47,7 @@ class ThreadOut(BaseModel):
     pinned_at: datetime | None = None
     archived_at: datetime | None = None
     agent_id: str | None = None
+    data_workspace: str | None = None
 
 
 class ThreadList(BaseModel):

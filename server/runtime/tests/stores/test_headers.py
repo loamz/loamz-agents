@@ -138,3 +138,19 @@ async def test_erasing_a_tenant_leaves_other_tenants_alone(store) -> None:
     erased = await store.tenant("acme").erase()
     assert erased.thread_headers == 1 and erased.task_boards == 1
     assert await store.thread_headers.get("globex", kept.id) is not None
+
+
+async def test_a_conversation_belongs_to_one_data_workspace(store) -> None:
+    here = await store.thread_headers.create(header(data_workspace="w1"))
+    there = await store.thread_headers.create(header(data_workspace="w2"))
+    nowhere = await store.thread_headers.create(header())
+    assert [
+        h.id for h in (await store.thread_headers.list("acme", "ann", data_workspace="w1")).items
+    ] == [here.id]
+    assert await store.thread_headers.owned_ids("acme", "ann", data_workspace="w2") == [there.id]
+    assert len((await store.thread_headers.list("acme", "ann")).items) == 3
+    # The first workspace to use it keeps it; a later one does not take it over.
+    await store.thread_headers.claim_workspace("acme", nowhere.id, "w1")
+    await store.thread_headers.claim_workspace("acme", nowhere.id, "w2")
+    claimed = await store.thread_headers.get("acme", nowhere.id)
+    assert claimed is not None and claimed.data_workspace == "w1"

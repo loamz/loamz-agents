@@ -468,6 +468,7 @@ class AgentsService:
                 user_id=caller.user_id,
                 name=profile.name,
                 agent_id=agent_id,
+                data_workspace=profile.data_workspace or "",
             )
         )
 

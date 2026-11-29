@@ -58,12 +58,13 @@ CREATE TABLE IF NOT EXISTS thread_header_tags (
     tag TEXT NOT NULL,
     PRIMARY KEY (tenant_id, thread_id, tag)
 );
-"""
+""",
+    "ALTER TABLE thread_headers ADD COLUMN data_workspace TEXT NOT NULL DEFAULT '';",
 ]
 
 _COLUMNS = (
     "tenant_id, id, user_id, name, metadata_json, agent_id, pin_rank, archived_at, locked_at, "
-    "locked_reason, deleted_at, created_at, updated_at"
+    "locked_reason, deleted_at, created_at, updated_at, data_workspace"
 )
 _UNSET: Any = object()
 
@@ -82,6 +83,8 @@ class ThreadHeader(KernelModel):
     tags: tuple[str, ...] = ()
     metadata: JsonObject = Field(default_factory=dict)
     agent_id: str | None = None
+    data_workspace: str = ""
+    """The Data workspace the conversation belongs to; empty for one that never touched a workspace."""
     pinned_at: datetime | None = None
     archived_at: datetime | None = None
     locked_at: datetime | None = None
@@ -105,6 +108,7 @@ def _header(row: Row, tags: Sequence[str]) -> ThreadHeader:
         tags=tuple(tags),
         metadata=json.loads(row["metadata_json"]),
         agent_id=row["agent_id"],
+        data_workspace=row["data_workspace"],
         pinned_at=_ts(row["pin_rank"] or None),
         archived_at=_ts(row["archived_at"]),
         locked_at=_ts(row["locked_at"]),
@@ -184,7 +188,7 @@ class ThreadHeaders:
 
         async def op(tx: Tx) -> ThreadHeader:
             await tx.execute(
-                f"INSERT INTO thread_headers ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                f"INSERT INTO thread_headers ({_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT DO NOTHING",
                 header.tenant_id,
                 header.id,
@@ -199,6 +203,7 @@ class ThreadHeaders:
                 None,
                 header.created_at.timestamp(),
                 header.updated_at.timestamp(),
+                header.data_workspace,
             )
             existing = await self._read(tx, header.tenant_id, header.id)
             assert existing is not None
@@ -222,6 +227,19 @@ class ThreadHeaders:
 
         return await self._run(op)
 
+    async def claim_workspace(self, tenant_id: str, thread_id: str, data_workspace: str) -> None:
+        """Make a conversation that belongs to no workspace this one's. One that already belongs somewhere stays there."""
+
+        async def op(tx: Tx) -> None:
+            await tx.execute(
+                "UPDATE thread_headers SET data_workspace = ? WHERE tenant_id = ? AND id = ? AND data_workspace = ''",
+                data_workspace,
+                tenant_id,
+                thread_id,
+            )
+
+        await self._run(op)
+
     async def get_owned(self, tenant_id: str, user_id: str, thread_id: str) -> ThreadHeader | None:
         """The caller's own live thread, or ``None`` (absent, deleted and someone else's look the same)."""
         header = await self.get(tenant_id, thread_id)
@@ -235,6 +253,7 @@ class ThreadHeaders:
         archived: bool = False,
         agent_id: str | None = _UNSET,
         without_tag: str | None = None,
+        data_workspace: str | None = None,
         page_size: int = 50,
         page_token: str | None = None,
     ) -> ThreadPage:
@@ -252,6 +271,9 @@ class ThreadHeaders:
                 "h.archived_at IS NOT NULL" if archived else "h.archived_at IS NULL",
             ]
             params: list[Any] = [tenant_id, user_id]
+            if data_workspace is not None:
+                where.append("h.data_workspace = ?")
+                params.append(data_workspace)
             if agent_id is None:
                 where.append("h.agent_id IS NULL")
             elif agent_id is not _UNSET:
@@ -292,18 +314,21 @@ class ThreadHeaders:
         limit: int | None = 500,
         include_deleted: bool = False,
         agent_id: str | None = None,
+        data_workspace: str | None = None,
     ) -> list[str]:
         """Ids of the person's threads (archived ones included; deleted ones only if asked), latest activity first."""
 
         async def op(tx: Tx) -> list[str]:
             live = "" if include_deleted else " AND deleted_at IS NULL"
             agent = "" if agent_id is None else " AND agent_id = ?"
+            place = "" if data_workspace is None else " AND data_workspace = ?"
             rows = await tx.fetchall(
-                f"SELECT id FROM thread_headers WHERE tenant_id = ? AND user_id = ?{live}{agent} "
+                f"SELECT id FROM thread_headers WHERE tenant_id = ? AND user_id = ?{live}{agent}{place} "
                 "ORDER BY updated_at DESC, id DESC" + ("" if limit is None else " LIMIT ?"),
                 tenant_id,
                 user_id,
                 *(() if agent_id is None else (agent_id,)),
+                *(() if data_workspace is None else (data_workspace,)),
                 *(() if limit is None else (limit,)),
             )
             return [r["id"] for r in rows]

@@ -43,9 +43,17 @@ async def list_threads(
     archived: bool = False,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
     page_token: str | None = None,
+    data_workspace: Annotated[str | None, Query(max_length=64)] = None,
 ) -> ThreadList:
-    """The caller's threads, pinned first then newest first. `archived=true` lists the archive instead."""
-    return await service.list(caller, archived=archived, page_size=page_size, page_token=page_token)
+    """The caller's threads, pinned first then newest first. `archived=true` lists the archive instead.
+    `data_workspace` keeps only the conversations of that Data workspace."""
+    return await service.list(
+        caller,
+        archived=archived,
+        page_size=page_size,
+        page_token=page_token,
+        data_workspace=data_workspace,
+    )
 
 
 @router.get("/search", response_model=SearchResults)
@@ -54,9 +62,10 @@ async def search_threads(
     service: Service,
     q: Annotated[str, Query(min_length=2, max_length=200)],
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    data_workspace: Annotated[str | None, Query(max_length=64)] = None,
 ) -> SearchResults:
     """Messages containing `q` in the caller's own conversations (archived included), newest first."""
-    return await service.search(caller, q, limit)
+    return await service.search(caller, q, limit, data_workspace)
 
 
 @router.get("/{thread_id}", response_model=ThreadOut)
