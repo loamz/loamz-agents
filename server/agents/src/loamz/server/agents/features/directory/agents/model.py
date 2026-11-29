@@ -16,6 +16,14 @@ MAX_TOOL_ACCESS_NAMES = 200
 ToolAccess = dict[str, dict[str, Literal["allow", "ask"]]]
 
 
+class AgentLimits(BaseModel):
+    """A run's ceilings. An agent may only reduce its workspace's limits."""
+
+    max_steps: int = Field(default=20, ge=1, le=1000)
+    max_cost_usd: float = Field(default=1.0, gt=0, le=10000, allow_inf_nan=False)
+    tool_risk: Literal["safe", "high", "critical"] = "high"
+
+
 class AgentIn(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_NAME_CHARS)
     role: str = Field(default="", max_length=160)
@@ -32,6 +40,8 @@ class AgentIn(BaseModel):
     look: Look | None = None
     """Its icon and colour, shown when it has no photo; `None`: its first letter."""
     data_workspace: str | None = Field(default=None, pattern=r"^[0-9a-f-]{8,64}$")
+    risk_tier: Literal["low", "medium", "high"] = "low"
+    limits: AgentLimits | None = None
     """The Loamz Data workspace this agent belongs to, set when it is made and never changed: its chats read that workspace's data
     and no other. `None`: an agent with no workspace of its own."""
 
@@ -50,6 +60,8 @@ class AgentPatch(BaseModel):
     """Likewise `model: null` leaves it as it is, so going back to the deployment's own needs a flag."""
     look: Look | None = None
     clear_look: bool = False
+    risk_tier: Literal["low", "medium", "high"] | None = None
+    limits: AgentLimits | None = None
     """Likewise `look: null` leaves it as it is, so going back to its first letter needs a flag."""
 
 
@@ -74,6 +86,10 @@ class AgentProfile(BaseModel):
     avatar_key: str | None = None
     look: Look | None = None
     data_workspace: str | None = None
+    status: Literal["draft", "published", "retired"] = "draft"
+    published_version: int | None = None
+    risk_tier: Literal["low", "medium", "high"] = "low"
+    limits: AgentLimits | None = None
     created_at: float = 0.0
 
     @property
@@ -92,6 +108,11 @@ class AgentOut(BaseModel):
     tool_access: dict[str, dict[str, str]] = Field(default_factory=dict)
     workspace_id: str
     data_workspace: str | None = None
+    owner: str = ""
+    status: Literal["draft", "published", "retired"] = "draft"
+    published_version: int | None = None
+    risk_tier: Literal["low", "medium", "high"] = "low"
+    limits: AgentLimits | None = None
     created_at: datetime
     thread_id: str | None = None
     """The agent's one conversation (absent until it is first opened)."""

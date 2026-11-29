@@ -224,6 +224,14 @@ class ToolInvoker:
             )
         else:
             tool_risk = tool.risk
+        cap = getattr(getattr(ctx, "agent", None), "tool_risk_cap", None)
+        if cap is not None and tool_risk > cap:
+            audit = getattr(getattr(ctx, "agent", None), "audit_denial", None)
+            if audit is not None:
+                await audit(run_id, tool_name)
+            return InvocationResult(
+                status="denied", text="This tool exceeds the agent's risk limit."
+            )
         max_allowed = policy.max_risk_unapproved
         if tool_risk > max_allowed:
             if self._approval is None:

@@ -418,11 +418,13 @@ async def test_a_message_posted_in_one_process_reaches_a_feed_in_another_through
 
 
 async def test_an_agent_in_a_group_has_what_it_has_alone_except_what_would_need_asking(messenger):
+    from loamz.runtime.testing.scripted import ScriptedModel
     from loamz.server.agents.features.directory.agents.model import AgentIn
     from loamz.server.agents.features.directory.agents.service import agents
     from loamz.server.agents.features.messaging.chats.member import build_member
 
     container, _, client = messenger
+    container.chat_model = lambda name=None: ScriptedModel("ok")  # no provider key in a test
     profile = await container.get(agents).create(
         ALICE,
         AgentIn(
