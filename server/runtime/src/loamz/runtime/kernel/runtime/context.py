@@ -21,12 +21,14 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+import math
 import time
 from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
+from loamz.runtime.kernel.types.supervision import ExecutionBudget
 from loamz.runtime.kernel.errors import BudgetExhaustedError, ControlSignal, SuspendInterrupt
 from loamz.runtime.kernel.models.protocols import (
     ChatModel,
@@ -263,6 +265,23 @@ class RunContext:
         if client is None:
             raise RuntimeError("no LLM client: set agent.model before registering the agent")
 
+        caps = client.capabilities
+        output_limit = options.max_tokens or caps.max_output_tokens
+        input_price = max(
+            caps.input_cost_per_mtok,
+            caps.cached_input_cost_per_mtok or 0,
+            caps.cache_write_cost_per_mtok or 0,
+        )
+        spend_bound_known = bool(
+            caps.context_window and output_limit and input_price > 0 and caps.output_cost_per_mtok > 0
+        )
+        dollar_cap = min(
+            (budget.max_cost_usd for budget in self._budgets() if budget.max_cost_usd is not None),
+            default=None,
+        )
+        reserved = dollar_cap is not None and spend_bound_known
+        active_cap = dollar_cap if reserved else None
+
         async def run() -> JsonObject:
             # Checked only when the call is really about to be made: a replay serves the recorded
             # response, and that call is already part of the total it would be checked against.
@@ -280,6 +299,25 @@ class RunContext:
                         if audit is not None:
                             await audit(self.run_id, tool.name)
                         raise BudgetExhaustedError("A hosted tool exceeds the agent's risk limit.")
+            await self._commit([NewEntry(
+                kind="llm.limits", payload={"max_cost_usd": active_cap},
+                dedup_key=f"llm.limits:{current_idempotency_key()}",
+            )])
+            if active_cap is not None and output_limit is not None and caps.context_window is not None:
+                effect_id = current_idempotency_key()
+                assert effect_id is not None
+                # Use the provider's whole input window: token estimates can undercount tool
+                # schemas, cached prefixes and multimodal inputs. Prices are per million tokens.
+                worst_case = math.ceil(
+                    caps.context_window * input_price + output_limit * caps.output_cost_per_mtok
+                )
+                if not await self._store.reserve_spend(
+                    RunId(self.run_id), effect_id, worst_case, math.floor(active_cap * 1_000_000)
+                ):
+                    raise BudgetExhaustedError("The model call would exceed the reserved spending limit.")
+                return _serialize(await self._generate(
+                    client, messages, replace(options, max_tokens=output_limit)
+                ))
             return _serialize(await self._generate(client, messages, options))
 
         outcome = await self._journal.effect(
@@ -315,6 +353,7 @@ class RunContext:
                     "finish_reason": response.finish_reason.value,
                 },
                 dedup_key=f"llm.call:{outcome.effect_id}",
+                spend_reservation=outcome.effect_id,
                 spend=Spend(
                     tokens=response.usage.total_tokens,
                     cost_usd=response.cost_usd or 0.0,
@@ -326,23 +365,18 @@ class RunContext:
         await self._enforce_budget(strict=True)
         return response
 
-    async def _enforce_budget(self, *, strict: bool) -> None:
-        """Stop when the execution tree has spent its budget.
+    def _budgets(self) -> list[ExecutionBudget]:
+        own = getattr(self.agent, "execution_budget", None)
+        supervision = self._meta.supervision
+        inherited = supervision.execution_budget if supervision else None
+        return [budget for budget in (own, inherited) if budget is not None]
 
-        The budget is the run's inherited ``Supervision.execution_budget`` or, for a root run,
-        its agent's own. Spend is the whole tree's — parent, siblings and every descendant — so
-        spawning more agents cannot be a way around the cap. Checked before each model call
-        (``>=``: no new call once the cap is reached) and after it (``>``: a call that took the
-        tree over fails the run), so total spend can exceed the cap only by calls already in
-        flight when it was reached.
-        """
+    async def _enforce_budget(self, *, strict: bool) -> None:
+        """Check token and step limits against the entire execution tree."""
         account = await self._store.run_accounts_exhausted(RunId(self.run_id), strict=strict)
         if account is not None:
             raise BudgetExhaustedError(f"Budget account {account} is exhausted")
-        supervision = self._meta.supervision
-        budgets = [getattr(self.agent, "execution_budget", None)]
-        if supervision:
-            budgets.append(supervision.execution_budget)
+        budgets = self._budgets()
         for budget in budgets:
             if budget is None or (
                 budget.max_tokens is None
@@ -358,10 +392,6 @@ class RunContext:
             if over(spent.tokens, budget.max_tokens):
                 raise BudgetExhaustedError(
                     f"Token budget exceeded: {spent.tokens} {'>' if strict else '>='} {budget.max_tokens}"
-                )
-            if over(spent.cost_usd, budget.max_cost_usd):
-                raise BudgetExhaustedError(
-                    f"Cost budget exceeded: ${spent.cost_usd:.4f} {'>' if strict else '>='} ${budget.max_cost_usd:.4f}"
                 )
             if over(spent.turns, budget.max_turns):
                 raise BudgetExhaustedError(

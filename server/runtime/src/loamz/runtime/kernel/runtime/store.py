@@ -178,6 +178,7 @@ class NewEntry(KernelModel):
     dedup_key: str | None = None
     ephemeral: bool = False
     spend: Spend | None = None
+    spend_reservation: str | None = None
 
 
 class Nack(KernelModel):
@@ -447,6 +448,10 @@ class RuntimeStore(ChannelStore, Protocol):
     # -- operations ----------------------------------------------------------
 
     async def stats(self) -> StoreStats: ...
+
+    async def reserve_spend(
+        self, run_id: RunId, effect_id: str, cost_micros: int, cap_micros: int
+    ) -> bool: ...
 
     async def tree_spend(self, run_id: RunId) -> Spend:
         """Everything spent so far by the execution tree ``run_id`` belongs to — that run, its

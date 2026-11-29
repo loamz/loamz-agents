@@ -230,6 +230,14 @@ class RuntimeStore(Channels, Accounts):
                 _schema_entry_data,
                 _schema_engagement,
                 _schema_chat,
+                """
+                CREATE TABLE rt_spend_reservations (
+                    run_id TEXT NOT NULL REFERENCES rt_runs(run_id) ON DELETE CASCADE,
+                    effect_id TEXT NOT NULL,
+                    cost_micros BIGINT NOT NULL,
+                    PRIMARY KEY (run_id, effect_id)
+                );
+                """,
             ],
         )
 
@@ -345,6 +353,14 @@ class RuntimeStore(Channels, Accounts):
             entry.dedup_key,
         )
         if entry.spend is not None:
+            tree = await tx.fetchone("SELECT tree_id FROM rt_runs WHERE run_id = ?", run_id)
+            if tree:
+                await tx.lock(f"runtime-spend:{tree['tree_id']}")
+            if entry.spend_reservation is not None:
+                await tx.execute(
+                    "DELETE FROM rt_spend_reservations WHERE run_id = ? AND effect_id = ?",
+                    run_id, entry.spend_reservation,
+                )
             await tx.execute(
                 "INSERT INTO rt_spend (tree_id, tokens, cost_micros, turns) "
                 "SELECT tree_id, ?, ?, ? FROM rt_runs WHERE run_id = ? "
@@ -1276,6 +1292,33 @@ class RuntimeStore(Channels, Accounts):
                 if oldest and oldest["s"] is not None
                 else 0.0,
             )
+
+        return await self._tx(do)
+
+    async def reserve_spend(
+        self, run_id: RunId, effect_id: str, cost_micros: int, cap_micros: int
+    ) -> bool:
+        async def do(tx: Tx) -> bool:
+            run = await tx.fetchone("SELECT tree_id FROM rt_runs WHERE run_id = ?", str(run_id))
+            if run is None:
+                return False
+            tree = run["tree_id"]
+            await tx.lock(f"runtime-spend:{tree}")
+            held = await tx.fetchone(
+                "SELECT COALESCE(SUM(s.cost_micros), 0) AS reserved "
+                "FROM rt_spend_reservations s JOIN rt_runs r ON r.run_id = s.run_id "
+                "WHERE r.tree_id = ?", tree,
+            )
+            spent = await tx.fetchone("SELECT cost_micros FROM rt_spend WHERE tree_id = ?", tree)
+            total = int(held["reserved"] if held else 0) + int(spent["cost_micros"] if spent else 0)
+            if total + cost_micros > cap_micros:
+                return False
+            # An orphaned call may have been billed. Do not dispatch it again.
+            return bool(await tx.execute(
+                "INSERT INTO rt_spend_reservations (run_id, effect_id, cost_micros) "
+                "VALUES (?, ?, ?) ON CONFLICT (run_id, effect_id) DO NOTHING",
+                str(run_id), effect_id, cost_micros,
+            ))
 
         return await self._tx(do)
 
