@@ -81,8 +81,7 @@ async fn serve() -> Result<(), String> {
         ..Limits::default()
     };
     // A run holds back the most it could write: every step at the longest answer.
-    let reserve =
-        i64::from(limits.max_output_tokens) * i64::try_from(limits.max_steps).unwrap_or(1);
+    let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
     let app = Arc::new(App {
         threads: Threads::new(db.clone()).reserving(reserve),
         budgets: Budgets::new(db.clone()),
