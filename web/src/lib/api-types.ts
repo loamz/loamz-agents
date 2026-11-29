@@ -674,16 +674,6 @@ export interface components {
             path: string;
             volume: string;
         };
-        Kind: {
-            agent_id: string;
-            /** @enum {string} */
-            kind: "agent";
-            prompt: string;
-        } | {
-            /** @enum {string} */
-            kind: "approval";
-            message: string;
-        };
         McpConnection: {
             /** Format: int64 */
             created_ms: number;
@@ -810,9 +800,21 @@ export interface components {
             /** @description What the prompts may use as `{{ input.x }}`. */
             input?: unknown;
         };
-        Step: components["schemas"]["Kind"] & {
+        Step: {
+            agent_id: string;
             /** @description Letters, digits, `_` and `-`; unique in the workflow. */
             id: string;
+            /** @enum {string} */
+            kind: "agent";
+            /** @description The ids of the steps that must have succeeded first. */
+            needs?: string[];
+            prompt: string;
+        } | {
+            /** @description Letters, digits, `_` and `-`; unique in the workflow. */
+            id: string;
+            /** @enum {string} */
+            kind: "approval";
+            message: string;
             /** @description The ids of the steps that must have succeeded first. */
             needs?: string[];
         };

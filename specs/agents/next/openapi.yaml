@@ -1906,35 +1906,6 @@ components:
         volume:
           type: string
       additionalProperties: false
-    Kind:
-      oneOf:
-      - type: object
-        description: An agent answers the prompt. The prompt may use `{{ input.x }}` and `{{ steps.<id>.output }}`.
-        required:
-        - agent_id
-        - prompt
-        - kind
-        properties:
-          agent_id:
-            type: string
-          kind:
-            type: string
-            enum:
-            - agent
-          prompt:
-            type: string
-      - type: object
-        description: A person decides before anything after it runs.
-        required:
-        - message
-        - kind
-        properties:
-          kind:
-            type: string
-            enum:
-            - approval
-          message:
-            type: string
     McpConnection:
       type: object
       required:
@@ -2218,15 +2189,47 @@ components:
         input:
           description: What the prompts may use as `{{ input.x }}`.
     Step:
-      allOf:
-      - $ref: '#/components/schemas/Kind'
+      oneOf:
       - type: object
+        description: An agent answers the prompt. The prompt may use `{{ input.x }}` and `{{ steps.<id>.output }}`.
         required:
         - id
+        - kind
+        - agent_id
+        - prompt
+        properties:
+          agent_id:
+            type: string
+          id:
+            type: string
+            description: Letters, digits, `_` and `-`; unique in the workflow.
+          kind:
+            type: string
+            enum:
+            - agent
+          needs:
+            type: array
+            items:
+              type: string
+            description: The ids of the steps that must have succeeded first.
+          prompt:
+            type: string
+      - type: object
+        description: A person decides before anything after it runs.
+        required:
+        - id
+        - kind
+        - message
         properties:
           id:
             type: string
             description: Letters, digits, `_` and `-`; unique in the workflow.
+          kind:
+            type: string
+            enum:
+            - approval
+          message:
+            type: string
           needs:
             type: array
             items:
