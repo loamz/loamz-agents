@@ -6,6 +6,7 @@ import hashlib
 import re
 
 from loamz.runtime.auth.types import AsUser
+from loamz.runtime.data.source import ONLY_HEADER, only_of
 from loamz.runtime.kernel.caller import Caller
 from loamz.runtime.kernel.types.run import scope_of
 from loamz.runtime.kernel.types.user import UserCtx
@@ -19,6 +20,11 @@ class DataTool(ProductTool):
     def __init__(self, endpoint, tool, broker, workspace: str):
         super().__init__(endpoint, tool, broker)
         self._workspace = workspace
+
+    def headers_for(self, user: UserCtx, token: str) -> dict[str, str]:
+        only = only_of(user)
+        base = super().headers_for(user, token)
+        return base if only is None else {**base, ONLY_HEADER: ",".join(only)}
 
     async def execute(self, *, ctx: object = None, **kwargs: object):
         user = scope_of(ctx).user

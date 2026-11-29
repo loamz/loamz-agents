@@ -44,6 +44,9 @@ class AgentIn(BaseModel):
     limits: AgentLimits | None = None
     """The Loamz Data workspace this agent belongs to, set when it is made and never changed: its chats read that workspace's data
     and no other. `None`: an agent with no workspace of its own."""
+    data_catalogs: list[str] = Field(default_factory=list, max_length=50)
+    """The catalogs (their ids) of that workspace the agent may reach, as the person using it and never beyond what they may read.
+    Empty: no data at all."""
 
 
 class AgentPatch(BaseModel):
@@ -56,6 +59,7 @@ class AgentPatch(BaseModel):
     abilities: list[str] | None = Field(default=None, max_length=50)
     tool_access: ToolAccess | None = None
     model: str | None = Field(default=None, max_length=120)
+    data_catalogs: list[str] | None = Field(default=None, max_length=50)
     default_model: bool = False
     """Likewise `model: null` leaves it as it is, so going back to the deployment's own needs a flag."""
     look: Look | None = None
@@ -86,6 +90,7 @@ class AgentProfile(BaseModel):
     avatar_key: str | None = None
     look: Look | None = None
     data_workspace: str | None = None
+    data_catalogs: tuple[str, ...] = ()
     status: Literal["draft", "published", "retired"] = "draft"
     published_version: int | None = None
     risk_tier: Literal["low", "medium", "high"] = "low"
@@ -108,6 +113,7 @@ class AgentOut(BaseModel):
     tool_access: dict[str, dict[str, str]] = Field(default_factory=dict)
     workspace_id: str
     data_workspace: str | None = None
+    data_catalogs: list[str] = Field(default_factory=list)
     owner: str = ""
     status: Literal["draft", "published", "retired"] = "draft"
     published_version: int | None = None

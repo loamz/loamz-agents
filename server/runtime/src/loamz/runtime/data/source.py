@@ -18,12 +18,17 @@ from loamz.runtime.data.relay import DEFAULT_BUDGET_BYTES, Channel, DataGateway
 from loamz.runtime.kernel.types.auth import Auth
 from loamz.runtime.kernel.types.data import DataGrant, DataMount
 from loamz.runtime.kernel.types.run import RunScope
+from loamz.runtime.kernel.types.user import UserCtx
 
 logger = logging.getLogger(__name__)
 
 WORKSPACE_ATTRIBUTE = "loamz.data/workspace"
 # The catalogs a conversation was narrowed to, comma separated; absent means every catalog the person may read.
 CATALOGS_ATTRIBUTE = "loamz.data/catalogs"
+# The only catalogs (by id) this run may reach, comma separated, or `none`. Absent: no limit beyond the person's own rights. The host sets
+# it for an agent's runs from what the agent's creator chose; Loamz Data enforces it (`ONLY_HEADER`), so the model cannot talk it away.
+ONLY_ATTRIBUTE = "loamz.data/only"
+ONLY_HEADER = "X-Loamz-Catalogs"
 WORKSPACE_ENV = "LOAMZ_DATA_WORKSPACE"
 MAX_TOKEN_SECONDS = 330
 
@@ -35,6 +40,14 @@ GUIDANCE = (
     "To report, save charts with matplotlib (`plt.savefig('chart.png')`) and spreadsheets with "
     "`df.write_excel('report.xlsx')` into the working directory, then link them."
 )
+
+
+def only_of(user: UserCtx | None) -> tuple[str, ...] | None:
+    """The catalog ids a run is limited to; empty: none at all; None: not limited."""
+    raw = user.attribute(ONLY_ATTRIBUTE) if user else None
+    if raw is None:
+        return None
+    return tuple(c.strip() for c in raw.split(",") if c.strip() and c.strip() != "none")
 
 
 class LoamzData:
@@ -73,6 +86,9 @@ class LoamzData:
         workspace = (user.attribute(WORKSPACE_ATTRIBUTE) if user else None) or self._workspace
         if not workspace:
             return None
+        only = only_of(user)
+        if only == ():
+            return None  # this run was given no catalog: code it runs reaches no data
         policy = WorkspaceReadPolicy(workspace)
         ttl = min(timeout_s + 30, MAX_TOKEN_SECONDS)
         broker, audience, scopes = self._broker, self._audience, self._scopes
@@ -87,6 +103,7 @@ class LoamzData:
             policy=policy,
             budget_bytes=self._budget_bytes,
             owner=self._socket_owner,
+            headers={ONLY_HEADER: ",".join(only)} if only else None,
         )
         directory = str(channel.directory)
         self._runs[directory] = (run_id, channel)

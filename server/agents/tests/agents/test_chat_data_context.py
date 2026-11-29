@@ -60,8 +60,9 @@ def test_an_agent_of_a_workspace_reads_only_that_one() -> None:
     other = "0b1c2d3e-0000-4000-8000-000000000000"
     agent = AgentProfile(id="a", tenant_id="acme", user_id="ana", name="Fares", data_workspace=WS)
     stated = DataContext(workspace=WS, catalogs=["nyc"])
-    assert _data_context(agent, stated) == stated
-    assert _data_context(agent, None) == DataContext(workspace=WS)
+    # An agent's run is always limited to the catalogs it was given: here none.
+    assert _data_context(agent, stated) == stated.model_copy(update={"only": []})
+    assert _data_context(agent, None) == DataContext(workspace=WS, only=[])
     with pytest.raises(ConflictError):
         _data_context(agent, DataContext(workspace=other))
     # An agent of no workspace, and the plain assistant, take what the request says.

@@ -19,6 +19,7 @@ from loamz.runtime.kernel.tools import ToolExecutionResult, ToolRisk
 from loamz.runtime.kernel.types.auth import Auth
 from loamz.runtime.kernel.types.content import TextBlock
 from loamz.runtime.kernel.types.run import scope_of
+from loamz.runtime.kernel.types.user import UserCtx
 from loamz.runtime.toolkit.mcp.client import MCPClient
 from loamz.runtime.toolkit.mcp.tool import MCPTool
 
@@ -115,6 +116,9 @@ class ProductTool(MCPTool):
             client_factory,
         )
 
+    def headers_for(self, user: UserCtx, token: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {token}"}
+
     async def execute(self, *, ctx: object = None, **kwargs: object) -> ToolExecutionResult:  # type: ignore[override]
         call_id = str(kwargs.pop("call_id", ""))
         user = scope_of(ctx).user
@@ -128,9 +132,7 @@ class ProductTool(MCPTool):
             token = await self.broker.credential(
                 user, auth, audience=self.endpoint.audience, scopes=frozenset(), ttl_s=120
             )
-            await client.connect_http(
-                self.endpoint.mcp_url, headers={"Authorization": f"Bearer {token}"}
-            )
+            await client.connect_http(self.endpoint.mcp_url, headers=self.headers_for(user, token))
             return self.to_result(call_id, await client.call_tool(self.remote_name, kwargs))
         except Exception:  # The remote error may contain a credential or input; do not expose it.
             return self._failed(call_id, "Tool execution failed.")

@@ -25,6 +25,8 @@ class DataContext(BaseModel):
 
     workspace: str = Field(pattern=r"^[0-9a-f-]{8,64}$")
     catalogs: list[str] = Field(default_factory=list, max_length=MAX_CATALOGS)
+    only: list[str] | None = Field(default=None, max_length=MAX_CATALOGS)
+    """Catalog ids the run is limited to, enforced by Data. For an agent the server sets it from the agent; empty is no data at all."""
 
     @field_validator("catalogs")
     @classmethod
@@ -41,6 +43,8 @@ class DataContext(BaseModel):
         out = {"loamz.data/workspace": self.workspace}
         if self.catalogs:
             out["loamz.data/catalogs"] = ",".join(self.catalogs)
+        if self.only is not None:
+            out["loamz.data/only"] = ",".join(self.only) or "none"
         return out
 
 

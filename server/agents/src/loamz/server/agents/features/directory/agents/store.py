@@ -56,9 +56,10 @@ SCRIPTS = [
     CREATE TABLE agent_workspace_limits (tenant_id TEXT NOT NULL, workspace_id TEXT NOT NULL, limits_json TEXT NOT NULL,
       PRIMARY KEY (tenant_id, workspace_id));
     """,
+    "ALTER TABLE directory_agents ADD COLUMN data_catalogs TEXT;",
 ]
 
-_COLUMNS = "id, tenant_id, user_id, name, role, instructions, allowed_tools, abilities, tool_access, model, avatar_key, look, data_workspace, status, published_version, risk_tier, limits_json, created_at"
+_COLUMNS = "id, tenant_id, user_id, name, role, instructions, allowed_tools, abilities, tool_access, model, avatar_key, look, data_workspace, status, published_version, risk_tier, limits_json, created_at, data_catalogs"
 
 
 def _profile(row: Row) -> AgentProfile:
@@ -82,6 +83,7 @@ def _profile(row: Row) -> AgentProfile:
         risk_tier=row["risk_tier"],
         limits=AgentLimits.model_validate_json(row["limits_json"]) if row["limits_json"] else None,
         created_at=row["created_at"],
+        data_catalogs=tuple(json.loads(row["data_catalogs"] or "[]")),
     )
 
 
@@ -110,7 +112,7 @@ class AgentsStore:
         async with await self._tx() as tx:
             await tx.execute(
                 f"INSERT INTO directory_agents ({_COLUMNS}, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 profile.id,
                 profile.tenant_id,
                 profile.user_id,
@@ -129,6 +131,7 @@ class AgentsStore:
                 profile.risk_tier,
                 profile.limits.model_dump_json() if profile.limits else None,
                 profile.created_at,
+                json.dumps(profile.data_catalogs),
                 profile.created_at,
             )
             await self.audit(
@@ -181,7 +184,7 @@ class AgentsStore:
             await tx.lock(f"agent:{profile.tenant_id}:{profile.id}")
             await tx.execute(
                 "UPDATE directory_agents SET name = ?, role = ?, instructions = ?, allowed_tools = ?, "
-                "abilities = ?, tool_access = ?, model = ?, avatar_key = ?, look = ?, risk_tier = ?, limits_json = ?, updated_at = ? WHERE tenant_id = ? AND user_id = ? AND id = ?",
+                "abilities = ?, tool_access = ?, model = ?, avatar_key = ?, look = ?, risk_tier = ?, limits_json = ?, data_catalogs = ?, updated_at = ? WHERE tenant_id = ? AND user_id = ? AND id = ?",
                 profile.name,
                 profile.role,
                 profile.instructions,
@@ -193,6 +196,7 @@ class AgentsStore:
                 None if profile.look is None else profile.look.model_dump_json(),
                 profile.risk_tier,
                 profile.limits.model_dump_json() if profile.limits else None,
+                json.dumps(profile.data_catalogs),
                 time.time(),
                 profile.tenant_id,
                 profile.user_id,

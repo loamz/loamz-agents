@@ -76,6 +76,8 @@ class Channel:
     policy: RequestPolicy = field(repr=False, default_factory=lambda: AllowAll())
     budget_bytes: int = DEFAULT_BUDGET_BYTES
     budget_requests: int = DEFAULT_BUDGET_REQUESTS
+    # Set by the host on every request, whatever the sandbox sends: the limit on what this run may reach.
+    headers: dict[str, str] = field(default_factory=dict)
     bytes_out: int = 0
     requests: int = 0
     refused: int = 0
@@ -142,9 +144,12 @@ class DataGateway:
         budget_bytes: int = DEFAULT_BUDGET_BYTES,
         budget_requests: int = DEFAULT_BUDGET_REQUESTS,
         owner: int | None = None,
+        headers: dict[str, str] | None = None,
     ) -> Channel:
         """A new socket in `directory` (created private to this process) that speaks for the identity `await token()` returns, and forwards only what `policy` allows."""
-        channel = Channel(directory, token, policy, budget_bytes, budget_requests)
+        channel = Channel(
+            directory, token, policy, budget_bytes, budget_requests, headers=headers or {}
+        )
         if len(str(channel.socket_path)) > UNIX_PATH_LIMIT:
             raise ValueError(f"Gateway path is too long for a Unix socket: {channel.socket_path}")
         directory.mkdir(parents=True, exist_ok=True)
@@ -240,6 +245,8 @@ class DataGateway:
             if k.decode("latin-1").lower() in FORWARDED_REQUEST_HEADERS
         }
         headers["accept-encoding"] = "identity"
+        for name, value in channel.headers.items():
+            headers[name.lower()] = value
         try:
             headers["authorization"] = f"Bearer {await channel.token()}"
         except Exception as exc:  # noqa: BLE001

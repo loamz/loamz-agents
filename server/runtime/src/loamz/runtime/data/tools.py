@@ -18,7 +18,12 @@ import httpx
 from loamz.core.exceptions import HttpResponseError
 from loamz.data import AsyncDataClient
 from loamz.runtime.auth.types import CredentialBroker
-from loamz.runtime.data.source import CATALOGS_ATTRIBUTE, WORKSPACE_ATTRIBUTE
+from loamz.runtime.data.source import (
+    CATALOGS_ATTRIBUTE,
+    ONLY_HEADER,
+    WORKSPACE_ATTRIBUTE,
+    only_of,
+)
 from loamz.runtime.kernel.tools import ToolExecutionResult, ToolRisk
 from loamz.runtime.kernel.types.auth import Auth
 from loamz.runtime.kernel.types.content import TextBlock
@@ -42,6 +47,23 @@ def _catalog(full_name: str) -> str:
 
 def _outside(catalog: str, scope: frozenset[str]) -> str:
     return f"catalog {catalog} is outside the catalogs chosen for this conversation ({', '.join(sorted(scope))})"
+
+
+class _Limited(httpx.AsyncBaseTransport):
+    """Adds the run's catalog limit to every request, whichever client call made it."""
+
+    def __init__(self, inner: httpx.AsyncBaseTransport | None, only: tuple[str, ...]) -> None:
+        self._inner = inner or httpx.AsyncHTTPTransport()
+        self._owned = inner is None
+        self._value = ",".join(only)
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        request.headers[ONLY_HEADER] = self._value
+        return await self._inner.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        if self._owned:
+            await self._inner.aclose()
 
 
 class DataConnection:
@@ -81,8 +103,10 @@ class DataConnection:
         credential = await self.broker.credential(
             user, auth, audience=self.audience, scopes=SCOPES, ttl_s=120
         )
+        only = only_of(user)
+        transport = self.transport if only is None else _Limited(self.transport, only)
         return AsyncDataClient(
-            self.url, credential, workspace=workspace, transport=self.transport, retry=None
+            self.url, credential, workspace=workspace, transport=transport, retry=None
         )
 
 
@@ -329,11 +353,12 @@ class DataSql(_DataTool):
     async def execute(
         self, *, ctx: object = None, call_id: str = "", **arguments: str | int
     ) -> ToolExecutionResult:
-        if self.connection.code_backend != "loamz-data":
-            return await super().execute(ctx=ctx, call_id=call_id, **arguments)
-
         run = scope_of(ctx)
         user = run.user
+        # A limited run takes the plain path: saving a result would write into a catalog outside what it was given.
+        if self.connection.code_backend != "loamz-data" or only_of(user) is not None:
+            return await super().execute(ctx=ctx, call_id=call_id, **arguments)
+
         auth: Auth | None = getattr(ctx, "auth", None)
         workspace = self.connection.workspace_of(user)
         if (

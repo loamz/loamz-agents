@@ -8,6 +8,7 @@ channel-member agent (`build_member`); groups checks ownership (`get_owned`).
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
@@ -496,6 +497,7 @@ class AgentsService:
             avatar=profile.avatar_key,
             look=profile.look,
             data_workspace=profile.data_workspace,
+            data_catalogs=list(profile.data_catalogs),
             owner=profile.user_id,
             status=profile.status,
             published_version=profile.published_version,
@@ -551,6 +553,7 @@ class AgentsService:
         await self._check_abilities(caller, body.abilities)
         access = self._check_tool_access(body.tool_access, body.abilities)
         await self._check_model(caller, body.model, body.data_workspace)
+        self._check_catalogs(body.data_catalogs, body.data_workspace)
         profile = AgentProfile(
             id=new_id(),
             tenant_id=caller.tenant_id,
@@ -564,12 +567,21 @@ class AgentsService:
             model=body.model or None,
             look=body.look,
             data_workspace=body.data_workspace,
+            data_catalogs=tuple(dict.fromkeys(body.data_catalogs)),
             risk_tier=body.risk_tier,
             limits=body.limits,
             created_at=time.time(),
         )
         await self._store.insert(profile)
         return self._out(profile, None)
+
+    @staticmethod
+    def _check_catalogs(catalogs: list[str], workspace: str | None) -> None:
+        """What may be chosen is a Data catalog id of the agent's own workspace. Who may actually read it is Data's to say, on every call."""
+        if catalogs and not workspace:
+            raise InvalidRequestError("An agent with data access belongs to a Data workspace.")
+        if any(not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", c) or c == "none" for c in catalogs):
+            raise InvalidRequestError("A catalog is named by its id.")
 
     async def patch(self, caller: Caller, agent_id: str, body: AgentPatch) -> AgentOut:
         profile = await self.get_owned(caller, agent_id)
@@ -579,6 +591,9 @@ class AgentsService:
             await self._check_abilities(caller, body.abilities)
         await self._check_model(caller, body.model, profile.data_workspace)
         change: dict[str, object] = {}
+        if body.data_catalogs is not None:
+            self._check_catalogs(body.data_catalogs, profile.data_workspace)
+            change["data_catalogs"] = tuple(dict.fromkeys(body.data_catalogs))
         if body.risk_tier is not None:
             change["risk_tier"] = body.risk_tier
         if body.limits is not None:

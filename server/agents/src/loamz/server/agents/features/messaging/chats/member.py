@@ -30,9 +30,8 @@ async def build_member(container: Container, actor: Actor):
     # everything else it has been given (built-ins, the code tool, the date and time, skills, connectors, memory) is added after it, because
     # the allow-list only ever speaks of tool-server tools. Nobody can be asked to approve a call from inside a group, so what asks first is left out.
     tools = list(container.tool_servers.tools(profile.allowed_tools or []))
-    for name in profile.allowed_tools or []:
-        if name in container.data_tool_set:
-            tools.append(container.data_tool_set[name])
+    if profile.data_catalogs:
+        tools.extend(container.data_tool_set.values())
     from loamz.runtime.kernel.tools import ToolRisk
     from loamz.server.agents.features.conversations.chat.builtin import current_time, tools_for
     from loamz.server.agents.features.people.connections.service import connections

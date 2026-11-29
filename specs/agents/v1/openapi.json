@@ -79,6 +79,14 @@
             ],
             "title": "Allowed Tools"
           },
+          "data_catalogs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Data Catalogs",
+            "type": "array"
+          },
           "data_workspace": {
             "anyOf": [
               {
@@ -257,6 +265,13 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "data_catalogs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Data Catalogs",
+            "type": "array"
           },
           "data_workspace": {
             "anyOf": [
@@ -480,6 +495,21 @@
             "default": false,
             "title": "Clear Look",
             "type": "boolean"
+          },
+          "data_catalogs": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Catalogs"
           },
           "default_model": {
             "default": false,
@@ -1654,6 +1684,21 @@
             "maxItems": 16,
             "title": "Catalogs",
             "type": "array"
+          },
+          "only": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Only"
           },
           "workspace": {
             "pattern": "^[0-9a-f-]{8,64}$",

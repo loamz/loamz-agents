@@ -43,13 +43,14 @@ def _data_context(profile, stated: DataContext | None) -> DataContext | None:
     """Which Data workspace this run reads. An agent that belongs to one reads that one only: a request naming another is refused,
     and one naming none reads the agent's."""
     own = getattr(profile, "data_workspace", None)
-    if own is None:
+    if own is not None:
+        if stated is not None and stated.workspace != own:
+            raise ConflictError("This agent belongs to another Data workspace.")
+        stated = stated or DataContext(workspace=own)
+    if profile is None or stated is None:
         return stated
-    if stated is None:
-        return DataContext(workspace=own)
-    if stated.workspace != own:
-        raise ConflictError("This agent belongs to another Data workspace.")
-    return stated
+    # An agent reaches only the catalogs its creator gave it, whatever the request says.
+    return stated.model_copy(update={"only": list(getattr(profile, "data_catalogs", ()))})
 
 
 class ChatService:
@@ -83,7 +84,8 @@ class ChatService:
             return []
         code = [self._c.code_tool] if self._c.code_tool else []
         named = profile.allowed_tools or ()
-        data = [self._c.data_tool_set[n] for n in named if n in self._c.data_tool_set]
+        # Choosing catalogs is giving data access: the data tools come with it, and without it none are offered.
+        data = list(self._c.data_tool_set.values()) if profile.data_catalogs else []
         return [*self._c.tool_servers.tools(list(named)), *data, *code]
 
     async def admit(self, caller: Caller, req: ChatRequest) -> None:
@@ -183,7 +185,13 @@ class ChatService:
         profile = await self._profile(caller, agent_id)
         data = _data_context(profile, req.data)
         tools = self._tool_server_tools(profile)
-        if profile and data and self._c.exchange_broker is not None and self._c.settings.data.url:
+        if (
+            profile
+            and profile.data_catalogs
+            and data
+            and self._c.exchange_broker is not None
+            and self._c.settings.data.url
+        ):
             from loamz.server.agents.bootstrap.data_mcp import tools_for_data
 
             tools += await tools_for_data(
@@ -311,7 +319,14 @@ class ChatService:
                 "groups": sorted(caller.groups),
                 "thread_id": req.thread_id,
                 # Where this person's data is for this conversation, as the application stated it (see `DataContext`).
-                **({"user_attributes": data.attributes()} if data else {}),
+                # An agent's run is limited even with no workspace named, so code it runs cannot reach data through a default one.
+                **(
+                    {"user_attributes": data.attributes()}
+                    if data
+                    else {"user_attributes": {"loamz.data/only": "none"}}
+                    if profile
+                    else {}
+                ),
             },
         )
         run_id = await self._rt.submit(
