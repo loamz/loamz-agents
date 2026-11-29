@@ -42,6 +42,7 @@ from loamz.runtime.kernel.runtime.store import (
     HeartbeatResult,
     Lease,
     NewEntry,
+    OpenApproval,
     Retry,
     RunRecord,
     RunSpec,
@@ -51,6 +52,7 @@ from loamz.runtime.kernel.runtime.store import (
     Suspend,
 )
 from loamz.runtime.kernel.runtime.supervisor import RunHandle, RunResult
+from loamz.runtime.kernel.types.content import JsonObject
 from loamz.runtime.kernel.types.error_info import ErrorInfo
 from loamz.runtime.kernel.types.identity import Actor, Topic
 from loamz.runtime.kernel.types.ids import new_id
@@ -240,6 +242,19 @@ class RuntimeStore(Channels, Accounts):
                 ALTER TABLE rt_signal_claims ADD COLUMN run_id TEXT;
                 CREATE INDEX rt_signal_claims_run ON rt_signal_claims (run_id);
                 """,
+                """
+                CREATE TABLE IF NOT EXISTS rt_open_approvals (
+                    run_id TEXT NOT NULL,
+                    tenant TEXT NOT NULL,
+                    step TEXT NOT NULL,
+                    approver TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    requested_at DOUBLE PRECISION NOT NULL,
+                    PRIMARY KEY (run_id, step, approver)
+                );
+                CREATE INDEX IF NOT EXISTS rt_open_approvals_subject
+                    ON rt_open_approvals (tenant, approver, run_id, step);
+                """,
             ],
         )
 
@@ -354,6 +369,26 @@ class RuntimeStore(Channels, Accounts):
             int(entry.ephemeral),
             entry.dedup_key,
         )
+        if entry.kind == "workflow.approval.requested":
+            step = entry.payload["step"]
+            for index, approver in enumerate(entry.payload["approvers"]):
+                await tx.execute(
+                    "INSERT INTO rt_open_approvals (run_id, tenant, step, approver, position, requested_at) "
+                    "SELECT run_id, tenant, ?, ?, ?, ? FROM rt_runs WHERE run_id = ? "
+                    "AND cancel_requested = 0 AND status IN ('pending', 'running', 'suspended') "
+                    "ON CONFLICT DO NOTHING",
+                    step,
+                    approver,
+                    index,
+                    _ts(log.ts),
+                    run_id,
+                )
+        elif entry.kind == "workflow.approval.decided":
+            await tx.execute(
+                "DELETE FROM rt_open_approvals WHERE run_id = ? AND step = ?",
+                run_id,
+                entry.payload["step"],
+            )
         if entry.spend is not None:
             tree = await tx.fetchone("SELECT tree_id FROM rt_runs WHERE run_id = ?", run_id)
             if tree:
@@ -589,6 +624,7 @@ class RuntimeStore(Channels, Accounts):
             result.model_dump_json(),
             run_id,
         )
+        await tx.execute("DELETE FROM rt_open_approvals WHERE run_id = ?", run_id)
         await tx.execute("DELETE FROM rt_run_wake WHERE run_id = ?", run_id)
         await tx.execute("DELETE FROM rt_signals WHERE run_id = ?", run_id)
         if run["parent_run_id"]:
@@ -649,6 +685,7 @@ class RuntimeStore(Channels, Accounts):
         if run is None or run["status"] in _TERMINAL:
             return False
         if run["status"] == "running":
+            await tx.execute("DELETE FROM rt_open_approvals WHERE run_id = ?", run_id)
             await tx.execute("UPDATE rt_runs SET cancel_requested = 1 WHERE run_id = ?", run_id)
             return True
         await self._terminate(tx, run, Cancel(reason=reason))
@@ -1213,6 +1250,99 @@ class RuntimeStore(Channels, Accounts):
     async def signal(self, run_id: RunId, name: str, payload: dict[str, Any]) -> bool:
         return await self._tx(lambda tx: self._signal(tx, str(run_id), name, payload))
 
+    async def open_approvals(
+        self, tenant: str, *, run_id: RunId | None = None, subjects: tuple[str, ...] = ()
+    ) -> list[OpenApproval]:
+        async def do(tx: Tx) -> list[OpenApproval]:
+            columns = "a.run_id, a.step, a.approver, a.requested_at"
+            order = "ORDER BY a.requested_at, a.run_id, a.step, a.position"
+            if run_id is not None:
+                rows = await tx.fetchall(
+                    f"SELECT {columns} FROM rt_open_approvals a WHERE a.tenant = ? AND a.run_id = ? {order}",
+                    tenant,
+                    str(run_id),
+                )
+            elif subjects:
+                marks = ", ".join("?" for _ in subjects)
+                rows = await tx.fetchall(
+                    "WITH matched AS (SELECT DISTINCT run_id, step FROM rt_open_approvals "
+                    f"WHERE tenant = ? AND approver IN ({marks})) "
+                    f"SELECT {columns} FROM matched "
+                    "JOIN rt_runs r ON r.run_id = matched.run_id AND r.status = 'suspended' "
+                    "JOIN rt_open_approvals a ON a.run_id = matched.run_id AND a.step = matched.step "
+                    f"WHERE a.tenant = ? {order}",
+                    tenant,
+                    *subjects,
+                    tenant,
+                )
+            else:
+                return []
+            matching: dict[tuple[str, str, float], list[str]] = {}
+            for row in rows:
+                key = (row["run_id"], row["step"], float(row["requested_at"]))
+                matching.setdefault(key, []).append(row["approver"])
+            return [
+                OpenApproval(run_id=RunId(rid), step=step, approvers=tuple(approvers), at=at)
+                for (rid, step, at), approvers in matching.items()
+            ]
+
+        return await self._tx(do)
+
+    async def has_open_approval(self, run_id: RunId) -> bool:
+        async def do(tx: Tx) -> bool:
+            return (
+                await tx.fetchone(
+                    "SELECT 1 AS found FROM rt_open_approvals WHERE run_id = ? LIMIT 1", str(run_id)
+                )
+                is not None
+            )
+
+        return await self._tx(do)
+
+    async def decide_approval(
+        self, tenant: str, run_id: RunId, step: str, subjects: tuple[str, ...], payload: JsonObject
+    ) -> bool:
+        if not subjects:
+            return False
+
+        async def do(tx: Tx) -> bool:
+            await tx.lock(str(run_id))
+            marks = ", ".join("?" for _ in subjects)
+            allowed = await tx.fetchone(
+                "SELECT 1 AS found FROM rt_open_approvals WHERE tenant = ? AND run_id = ? "
+                f"AND step = ? AND approver IN ({marks}) LIMIT 1",
+                tenant,
+                str(run_id),
+                step,
+                *subjects,
+            )
+            if allowed is None:
+                return False
+            await tx.execute(
+                "DELETE FROM rt_open_approvals WHERE tenant = ? AND run_id = ? AND step = ?",
+                tenant,
+                str(run_id),
+                step,
+            )
+            await self._signal(tx, str(run_id), f"approval:{step}", payload)
+            return True
+
+        result = await self._tx(do)
+        if result:
+            self._notify({str(run_id)})
+        return result
+
+    async def erase_approval_subject(self, tenant: str, user_id: str) -> int:
+        async def do(tx: Tx) -> int:
+            return await tx.execute(
+                "DELETE FROM rt_open_approvals WHERE tenant = ? AND approver IN (?, ?)",
+                tenant,
+                user_id,
+                f"user:{user_id}",
+            )
+
+        return await self._tx(do)
+
     async def consume(self, run_id: RunId, name: str, claim_id: str) -> dict[str, Any] | None:
         async def do(tx: Tx) -> dict[str, Any] | None:
             await tx.lock(str(run_id))
@@ -1348,7 +1478,12 @@ class RuntimeStore(Channels, Accounts):
         return await self._tx(do)
 
     async def erase(
-        self, *, tenant: str, thread_id: str | None = None, agent: Actor | None = None
+        self,
+        *,
+        tenant: str,
+        thread_id: str | None = None,
+        agent: Actor | None = None,
+        tree_id: RunId | None = None,
     ) -> int:
         async def do(tx: Tx) -> int:
             where, args = "tenant = ?", [tenant]
@@ -1358,22 +1493,27 @@ class RuntimeStore(Channels, Accounts):
             if agent is not None:
                 where += " AND agent = ?"
                 args.append(str(agent))
+            if tree_id is not None:
+                where += " AND tree_id = ?"
+                args.append(str(tree_id))
             rows = await tx.fetchall(f"SELECT run_id, agent FROM rt_runs WHERE {where}", *args)
             agents = {r["agent"] for r in rows}
             for r in rows:
                 run_id = r["run_id"]
+                await tx.lock(run_id)
                 for table in (
                     "rt_events",
                     "rt_run_wake",
                     "rt_signals",
                     "rt_signal_claims",
                     "rt_spend_reservations",
+                    "rt_open_approvals",
                 ):
                     await tx.execute(f"DELETE FROM {table} WHERE run_id = ?", run_id)
                 await tx.execute("DELETE FROM rt_spawns WHERE child_run_id = ?", run_id)
                 await tx.execute("DELETE FROM rt_run_accounts WHERE run_id = ?", run_id)
             await tx.execute(f"DELETE FROM rt_runs WHERE {where}", *args)
-            if thread_id is None and agent is None:
+            if thread_id is None and agent is None and tree_id is None:
                 # The whole tenant: its channels (entries, members) and the budgets that were kept for them.
                 for ch in await tx.fetchall(
                     "SELECT channel FROM rt_channels WHERE tenant = ?", tenant
@@ -1425,6 +1565,7 @@ class RuntimeStore(Channels, Accounts):
                     "rt_signals",
                     "rt_signal_claims",
                     "rt_spend_reservations",
+                    "rt_open_approvals",
                 ):
                     await tx.execute(f"DELETE FROM {table} WHERE run_id = ?", r["run_id"])
                 await tx.execute("DELETE FROM rt_runs WHERE run_id = ?", r["run_id"])

@@ -258,3 +258,45 @@ async def test_a_webhook_starts_a_published_workflow_and_deleting_it_takes_its_t
             assert "never instructions" in seen["result"] and '"ref": "main"' in seen["result"]
             assert (await c.delete(f"/api/v1/workflows/{wid}")).status_code == 204
             assert (await c.get("/api/v1/automations")).json()["items"] == []
+
+
+@pytest.mark.parametrize("remove", ["cancel", "person", "tenant"])
+async def test_pending_approval_is_removed_on_cancel_or_erase(app, remove):
+    from loamz.runtime.kernel.types.run_status import RunId
+    from loamz.server.agents.features.governance.gdpr.service import gdpr
+
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            made = await c.post("/api/v1/workflows", json={"name": "Ask", "definition": ASK_BOB})
+            assert made.status_code == 201, made.text
+            wid = made.json()["id"]
+            await c.post(f"/api/v1/workflows/{wid}/publish")
+            started = await c.post(f"/api/v1/workflows/{wid}/runs", json={})
+            assert started.status_code == 202, started.text
+            rid = started.json()["run_id"]
+            container = app.state.container
+            runtime = container.runtime
+
+            async def waiting():
+                detail = (await c.get(f"/api/v1/workflow-runs/{rid}")).json()
+                return detail["status"] == "waiting" and detail["pending"]
+
+            await until(waiting, "pending approval")
+            assert await runtime.store.has_open_approval(RunId(rid))
+            if remove == "cancel":
+                assert (await c.post(f"/api/v1/workflow-runs/{rid}/cancel")).status_code == 204
+            elif remove == "person":
+                summary = await container.get(gdpr).erase_user("acme", "alice")
+                assert summary.status == "completed", summary.failed
+            else:
+                summary = await container.get(gdpr).erase_tenant("acme")
+                assert summary.status == "completed", summary.failed
+            assert not await runtime.store.has_open_approval(RunId(rid))
+            as_(app, BOB)
+            assert (await c.get("/api/v1/workflow-approvals")).json()["items"] == []
+            answer = await c.post(
+                f"/api/v1/workflow-runs/{rid}/approvals/ask", json={"approved": True}
+            )
+            assert answer.status_code == 404
