@@ -67,7 +67,7 @@ class AutomationsService:
             raise NotFoundError("Automation not found")
         return found
 
-    async def _agent(self, caller: Caller, agent_id: str):  # noqa: ANN202
+    async def agent(self, caller: Caller, agent_id: str):  # noqa: ANN202
         from loamz.server.agents.features.directory.agents.service import agents
 
         return await self._c.get(agents).get_owned(caller, agent_id)
@@ -85,7 +85,7 @@ class AutomationsService:
             raise InvalidRequestError(
                 "The principal is a Loamz Data service principal token (it starts with lsp_)."
             )
-        agent = await self._agent(caller, body.agent_id)
+        agent = await self.agent(caller, body.agent_id)
         if not agent.data_workspace:
             raise InvalidRequestError(
                 "Pick an agent that belongs to a Data workspace: an automation acts in that workspace."
