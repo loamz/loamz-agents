@@ -371,11 +371,21 @@ html.framed.dark { --frame: #000000; }
   /* The same two widths and row size as the sidebar of the application around it. */
   html.framed .console-wrap-open { width: 11.5rem; }
   html.framed .console-rail { width: 3rem; padding: 0.25rem 0.5rem; }
-  html.framed .console-body { margin: 8px 8px 8px 4px; overflow: hidden; border-radius: 0.5rem; background: var(--background); }
+  html.framed .console-body { margin: 0 0 0 4px; overflow: hidden; border-radius: 0.5rem 0 0 0.5rem; background: var(--background); }
 }
 
 /* In the base layer: between two `!important` rules the earlier layer wins, and the buttons' own size is an important utility. */
 @layer base {
   html.framed .console-rail button { width: 2rem !important; height: 2rem !important; min-height: 0 !important; border-radius: 0.375rem; }
   html.framed .console-rail div { gap: 2px; }
+}
+
+/* Framed: the sidebar's header, rows and text are the host's (48px header, 32px rows, 14px names). */
+html.framed .console-side { --control-lg: 2rem; }
+@layer base {
+  html.framed .console-side > :first-child { height: 3rem; padding-block: 0; }
+  html.framed .console-side > :first-child button { width: 2rem !important; height: 2rem !important; }
+  html.framed .console-side p.text-base { font-size: 0.875rem; }
+  html.framed .console-side [class*="group relative flex"] button, html.framed .console-side [class*="group relative flex"] span { font-size: 0.875rem; }
+  html.framed .console-side .space-y-1 > * { height: 2rem; }
 }
