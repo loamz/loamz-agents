@@ -375,6 +375,9 @@ class RunContext:
                 kind=RunLogKind.LLM_CALL,
                 payload={
                     "model": client.model,
+                    "call_id": outcome.effect_id,
+                    "input_tokens": response.usage.input_tokens,
+                    "output_tokens": response.usage.output_tokens,
                     "tokens": response.usage.total_tokens,
                     "cost_usd": response.cost_usd,
                     "finish_reason": response.finish_reason.value,

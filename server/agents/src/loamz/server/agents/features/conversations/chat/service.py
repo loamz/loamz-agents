@@ -324,6 +324,11 @@ class ChatService:
             auth=caller.auth or (AsUser(caller.token) if caller.token else None),
         )
 
+        workspace = profile.data_workspace if profile else None
+        if workspace and workspace in self._c.settings.data.trace_experiments:
+            from loamz.server.agents.features.conversations.chat.traces import trace_exports
+
+            self._c.get(trace_exports).watch(caller, run_id, workspace)
         async for line in self._relay(run_id):
             yield line
         if profile and not req.helper:
