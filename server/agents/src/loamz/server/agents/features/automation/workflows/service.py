@@ -287,6 +287,10 @@ class WorkflowsService:
         record = await self._c.runtime.store.get_run(RunId(run_id))
         if record is None:
             return "unknown"
+        if record.status == RunStatus.COMPLETED:
+            # The interpreter ran to its end; whether the workflow did what it should is what it wrote as its result.
+            result = (await self._journal(run_id))[2]
+            return "failed" if result and result.get("status") == "failed" else "succeeded"
         if record.status in _FINAL:
             return _FINAL[record.status]
         # Suspended is also how a run sits while an agent works or a timer runs: only an open approval needs a person.

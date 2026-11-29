@@ -258,3 +258,37 @@ async def test_a_webhook_starts_a_published_workflow_and_deleting_it_takes_its_t
             assert "never instructions" in seen["result"] and '"ref": "main"' in seen["result"]
             assert (await c.delete(f"/api/v1/workflows/{wid}")).status_code == 204
             assert (await c.get("/api/v1/automations")).json()["items"] == []
+
+
+async def test_a_run_whose_step_failed_says_failed(app):
+    """The engine finishing is not the workflow succeeding."""
+    definition = {
+        "name": "reject",
+        "steps": [{"id": "ask", "kind": "approval", "approvers": ["user:alice"]}],
+    }
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            wid = (
+                await c.post("/api/v1/workflows", json={"name": "No", "definition": definition})
+            ).json()["id"]
+            await c.post(f"/api/v1/workflows/{wid}/publish")
+            rid = (await c.post(f"/api/v1/workflows/{wid}/runs", json={})).json()["run_id"]
+
+            async def asked():
+                return (await c.get(f"/api/v1/workflow-runs/{rid}")).json()["pending"]
+
+            await until(asked, "the approval to be asked")
+            assert (
+                await c.post(f"/api/v1/workflow-runs/{rid}/approvals/ask", json={"approved": False})
+            ).status_code == 204
+
+            async def ended():
+                d = (await c.get(f"/api/v1/workflow-runs/{rid}")).json()
+                return d if d["result"] else None
+
+            done = await until(ended, "the run to end")
+            assert done["status"] == "failed" and done["steps"]["ask"]["status"] == "rejected"
+            listed = (await c.get(f"/api/v1/workflows/{wid}/runs")).json()["items"]
+            assert listed[0]["status"] == "failed"
