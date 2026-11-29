@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Download, Loader2, Paperclip, X } from "lucide-react";
+import { Download, Loader2, Plus, X } from "lucide-react";
 import { Button, FilePicker, toast } from "@/src/design";
 import { formatProblem } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -18,7 +18,7 @@ function sizeOf(bytes: number): string {
 }
 
 /** The conversation's folder: what the person attaches is there for the agent's Python, and what that writes is here to take. */
-export function ConversationFiles({
+export function useConversationFiles({
   threadId,
   ensureThread,
   revision,
@@ -99,20 +99,38 @@ export function ConversationFiles({
     await load(threadId);
   };
 
+  return { files, uploading, attach, download, remove };
+}
+
+type Folder = ReturnType<typeof useConversationFiles>;
+
+/** The round "+" of the message box. */
+export function AttachButton({ folder }: { folder: Folder }) {
   return (
-    <div className="mx-auto mb-2 flex w-full max-w-[var(--chat-width)] flex-wrap items-center gap-1.5">
-      <FilePicker size="sm" variant="ghost" disabled={uploading} onFiles={(picked) => void attach(picked)}>
-        {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
-        <span>{uploading ? "Attaching…" : "Attach files"}</span>
-      </FilePicker>
-      {files.map((f) => (
+    <FilePicker
+      variant="ghost"
+      aria-label="Attach file"
+      disabled={folder.uploading}
+      onFiles={(picked) => void folder.attach(picked)}
+      className="size-9 shrink-0 rounded-full bg-card-hover px-0 text-muted"
+    >
+      {folder.uploading ? <Loader2 className="animate-spin" /> : <Plus />}
+    </FilePicker>
+  );
+}
+
+export function FileChips({ folder }: { folder: Folder }) {
+  if (folder.files.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 pb-1 pt-1">
+      {folder.files.map((f) => (
         <span key={f.path} className="flex h-8 items-center gap-1 rounded-md border border-border bg-card pl-2 text-xs">
           <span className="max-w-48 truncate font-mono text-foreground">{f.path}</span>
           <span className="text-2xs text-muted">{sizeOf(f.size)}</span>
-          <Button size="sm" variant="ghost" onClick={() => void download(f.path)} aria-label={`Download ${f.path}`}>
+          <Button size="sm" variant="ghost" onClick={() => void folder.download(f.path)} aria-label={`Download ${f.path}`}>
             <Download />
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => void remove(f.path)} aria-label={`Delete ${f.path}`}>
+          <Button size="sm" variant="ghost" onClick={() => void folder.remove(f.path)} aria-label={`Delete ${f.path}`}>
             <X />
           </Button>
         </span>

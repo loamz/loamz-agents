@@ -36,3 +36,17 @@ html.framed .console-body {
   border-radius: 0.5rem 0 0 0.5rem;
   background: var(--background);
 }
+
+@keyframes loamz-fade-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.loamz-fade-up {
+  animation: loamz-fade-up var(--duration-slow, 400ms) var(--ease-out-expo, ease-out) both;
+}
+.loamz-press {
+  transition: transform 120ms ease-in-out;
+}
+.loamz-press:active {
+  transform: scale(0.97);
+}

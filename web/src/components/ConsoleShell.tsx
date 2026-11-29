@@ -166,7 +166,8 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const subject = serverMe?.subject || me?.user || "";
   const displayName = serverMe?.name || me?.name || me?.email || "Account";
 
-  const hideSidebarInArea = framed && !pathname.startsWith("/chat");
+  // Framed, the host shows where to go; Chat brings its own sidebar of conversations.
+  const hideSidebarInArea = framed;
 
   // Screens are about one workspace, so they appear only once there is one.
   // The sign-in pages move on by themselves and need none.
@@ -356,7 +357,13 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         </aside>
         )}
 
-        <main className="console-body flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <main
+          className={cn(
+            "flex min-w-0 flex-1 flex-col overflow-hidden",
+            // Chat draws its own card beside its sidebar.
+            framed && pathname.startsWith("/chat") ? null : "console-body bg-background",
+          )}
+        >
           {screen}
         </main>
       </div>
