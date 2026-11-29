@@ -461,6 +461,7 @@ struct Setup {
     instructions: Option<String>,
     tool_names: Vec<String>,
     catalogs: Vec<String>,
+    knowledge: Vec<String>,
 }
 
 async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
@@ -470,6 +471,7 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
             instructions: None,
             tool_names: vec![],
             catalogs: vec![],
+            knowledge: vec![],
         });
     }
     let agent = app
@@ -500,6 +502,7 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
         instructions: Some(v.instructions),
         tool_names: v.tools,
         catalogs: v.catalogs,
+        knowledge: v.knowledge,
     })
 }
 
@@ -538,7 +541,18 @@ async fn send(
         vec![]
     } else {
         let token = app.data.token_for(&m.caller.token).await?;
-        data_tools(&app.data, &token, &m.ws, &setup.catalogs, &setup.tool_names)
+        let mut tools = data_tools(&app.data, &token, &m.ws, &setup.catalogs, &setup.tool_names);
+        if setup.tool_names.iter().any(|t| t == "search_knowledge") {
+            tools.push(Arc::new(crate::knowledge::SearchTool {
+                api: app.knowledge.clone(),
+                data: app.data.clone(),
+                token,
+                workspace: m.ws.clone(),
+                catalogs: setup.catalogs,
+                collections: setup.knowledge,
+            }));
+        }
+        tools
     };
     let start = match app
         .threads

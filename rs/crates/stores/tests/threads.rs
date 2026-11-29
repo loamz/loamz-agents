@@ -209,6 +209,7 @@ fn definition<'a>(
         instructions,
         tools,
         catalogs,
+        knowledge: &[],
     }
 }
 

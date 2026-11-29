@@ -23,6 +23,7 @@ sqlite = ["loamz-agents-stores/sqlite"]
 postgres = ["loamz-agents-stores/postgres"]
 
 [dependencies]
+loamz-agents-knowledge = { path = "../knowledge" }
 loamz-agents-kernel = { path = "../kernel" }
 loamz-agents-providers = { path = "../providers" }
 loamz-agents-stores = { path = "../stores", default-features = false }

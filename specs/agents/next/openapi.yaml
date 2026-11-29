@@ -437,6 +437,225 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/collections:
+    get:
+      tags:
+      - knowledge
+      operationId: collections_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Collections by name.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CollectionView'
+        '404':
+          description: Workspace not found.
+    post:
+      tags:
+      - knowledge
+      operationId: collections_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewCollection'
+        required: true
+      responses:
+        '201':
+          description: The collection.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CollectionView'
+        '404':
+          description: Workspace not found.
+        '409':
+          description: Name already in use.
+  /api/v1/workspaces/{ws}/collections/{id}:
+    delete:
+      tags:
+      - knowledge
+      operationId: collections_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted.
+        '404':
+          description: Collection not found.
+  /api/v1/workspaces/{ws}/collections/{id}/documents:
+    get:
+      tags:
+      - knowledge
+      operationId: collections_list_documents
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Visible documents.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DocumentView'
+        '404':
+          description: Collection not found.
+    post:
+      tags:
+      - knowledge
+      operationId: collections_add_document
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewDocument'
+        required: true
+      responses:
+        '201':
+          description: The indexed document.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentView'
+        '404':
+          description: Collection not found.
+  /api/v1/workspaces/{ws}/collections/{id}/documents/{doc}:
+    delete:
+      tags:
+      - knowledge
+      operationId: collections_delete_document
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: doc
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted.
+        '404':
+          description: Document not found.
+  /api/v1/workspaces/{ws}/collections/{id}/import:
+    post:
+      tags:
+      - knowledge
+      operationId: collections_import
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Import'
+        required: true
+      responses:
+        '201':
+          description: Indexed files.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/DocumentView'
+        '404':
+          description: Collection or volume not found.
+  /api/v1/workspaces/{ws}/collections/{id}/search:
+    post:
+      tags:
+      - knowledge
+      operationId: collections_search
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Question'
+        required: true
+      responses:
+        '200':
+          description: Ranked passages.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PassageView'
+        '404':
+          description: Collection not found.
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -1265,6 +1484,23 @@ components:
         window_days:
           type: integer
           format: int64
+    CollectionView:
+      type: object
+      required:
+      - id
+      - name
+      - owner
+      - created_ms
+      properties:
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        name:
+          type: string
+        owner:
+          type: string
     Decision:
       type: object
       required:
@@ -1288,11 +1524,33 @@ components:
         instructions:
           type: string
           description: What the agent is for and how it behaves.
+        knowledge:
+          type: array
+          items:
+            type: string
+          description: The workspace collections the agent may search.
         tools:
           type: array
           items:
             type: string
           description: The names of the tools it may use (see the tools list).
+    DocumentView:
+      type: object
+      required:
+      - id
+      - source
+      - content_hash
+      - created_ms
+      properties:
+        content_hash:
+          type: string
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        source:
+          type: string
     EntryList:
       type: object
       required:
@@ -1337,6 +1595,17 @@ components:
         target:
           type: string
           description: What it was done to (an id).
+    Import:
+      type: object
+      required:
+      - volume
+      - path
+      properties:
+        path:
+          type: string
+        volume:
+          type: string
+      additionalProperties: false
     Kind:
       oneOf:
       - type: object
@@ -1415,6 +1684,25 @@ components:
           - 'null'
           format: int64
           description: The most tokens the workspace may use in 30 days; null takes the limit away.
+    NewCollection:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
+      additionalProperties: false
+    NewDocument:
+      type: object
+      required:
+      - source
+      - text
+      properties:
+        source:
+          type: string
+        text:
+          type: string
+      additionalProperties: false
     NewMessage:
       type: object
       description: What the person says.
@@ -1455,6 +1743,20 @@ components:
         name:
           type: string
           description: Unique in the workspace.
+    PassageView:
+      type: object
+      required:
+      - source
+      - text
+      - score
+      properties:
+        score:
+          type: number
+          format: double
+        source:
+          type: string
+        text:
+          type: string
     Problem:
       type: object
       description: 'An RFC 9457 problem document: how every refusal and failure is answered.'
@@ -1484,6 +1786,19 @@ components:
           type: integer
           format: int64
           description: The version to publish, or 0 to take the agent back from the workspace.
+    Question:
+      type: object
+      required:
+      - question
+      properties:
+        limit:
+          type:
+          - integer
+          - 'null'
+          minimum: 0
+        question:
+          type: string
+      additionalProperties: false
     RunList:
       type: object
       required:
@@ -1797,6 +2112,7 @@ components:
       - instructions
       - tools
       - catalogs
+      - knowledge
       - created_by
       - created_ms
       properties:
@@ -1812,6 +2128,10 @@ components:
           format: int64
         instructions:
           type: string
+        knowledge:
+          type: array
+          items:
+            type: string
         tools:
           type: array
           items:

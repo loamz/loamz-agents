@@ -6,6 +6,7 @@ mod audit;
 mod budgets;
 mod clock;
 mod db;
+mod knowledge;
 mod threads;
 mod workflows;
 
@@ -13,6 +14,7 @@ pub use agents::{Agent, AgentVersion, Agents, NewVersion, Saved};
 pub use audit::{Audit, Entry};
 pub use budgets::{Budgets, Usage as BudgetUsage, WINDOW_MS};
 pub use db::{Db, DbError};
+pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use threads::{
     Busy, Event, Finished, RunAgent, RunStart, StoredMessage, TERMINAL, Thread, Threads,
 };

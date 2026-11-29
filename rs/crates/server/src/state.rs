@@ -11,6 +11,7 @@ use crate::{auth::Verifier, data::Data};
 pub struct App {
     pub threads: Threads,
     pub agents: Agents,
+    pub knowledge: crate::knowledge::KnowledgeApi,
     pub audit: Audit,
     pub budgets: Budgets,
     pub workflows: Workflows,

@@ -1,14 +1,15 @@
 use std::{process::ExitCode, sync::Arc, time::Duration};
 
 use loamz_agents_kernel::Limits;
-use loamz_agents_providers::OpenAi;
+use loamz_agents_providers::{OpenAi, OpenAiEmbedder};
 use loamz_agents_server::{
     auth::Verifier,
     data::{Data, Exchange},
+    knowledge::KnowledgeApi,
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Budgets, Db, Threads, Workflows};
+use loamz_agents_stores::{Agents, Audit, Budgets, Db, Knowledge, Threads, Workflows};
 use tracing_subscriber::EnvFilter;
 
 fn setting(name: &str) -> Option<String> {
@@ -82,7 +83,13 @@ async fn serve() -> Result<(), String> {
     };
     // A run holds back the most it could write: every step at the longest answer.
     let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
+    let embedding_model =
+        setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
     let app = Arc::new(App {
+        knowledge: KnowledgeApi {
+            store: Knowledge::new(db.clone()),
+            embedder: Arc::new(OpenAiEmbedder::new(&base, key.clone(), &embedding_model)),
+        },
         threads: Threads::new(db.clone()).reserving(reserve),
         budgets: Budgets::new(db.clone()),
         agents: Agents::new(db.clone()),

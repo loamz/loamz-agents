@@ -1,0 +1,8 @@
+# Agents knowledge bases
+
+- Workspace members can see collections. A member who owns a collection can change it. Plain text and Markdown are chunked and embedded in batches before any writes. Replacing or deleting a document commits its chunks and audit entry together.
+- A volume import uses the person's exchanged Data token. The index records the volume and file path. Listing and searching recheck the current source list and filter before ranking. An agent sends its own catalog restriction too. Direct uploads are shared with workspace members.
+- Search uses the existing BM25 and vector engines through `PassageIndex` and the existing rank fusion. Saved agent versions name the collections they may search. The tool returns the source and text.
+- The volume index holds a snapshot. Edits at the same path are picked up by reimporting. A deleted file or revoked volume grant hides its indexed copy. The in-memory adapter is for small collections. PDF and Word readers, background refresh, PostgreSQL vector search and SQLite FTS are follow-ups.
+- No new third-party dependency. The pure crate keeps its small chunker and BM25 implementation. The brief compared `text-splitter` and `bm25` and excluded both under the dependency rule.
+- SQLite workspace tests, the fake Data volume and scripted model run, format, Clippy, the generated API contract, the dependency inventory and the production graph's offline `cargo deny check` passed. Live Data and the real embedding provider were outside this run. Offline `cargo audit --no-fetch` reported two findings already in the base lockfile: `libsqlite3-sys` 0.30.1 (RUSTSEC-2026-0459) in the SQLite build and test-only `rsa` 0.9.10 (RUSTSEC-2023-0071).

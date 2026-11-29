@@ -83,6 +83,7 @@ struct VersionView {
     tools: Vec<String>,
     /// The catalogs of Loamz Data it may read (ids). With none, it reads nothing.
     catalogs: Vec<String>,
+    knowledge: Vec<String>,
     created_by: String,
     created_ms: i64,
 }
@@ -93,6 +94,7 @@ fn version_view(v: AgentVersion) -> VersionView {
         instructions: v.instructions,
         tools: v.tools,
         catalogs: v.catalogs,
+        knowledge: v.knowledge,
         created_by: v.created_by,
         created_ms: v.created_ms,
     }
@@ -117,6 +119,9 @@ struct Definition {
     /// The catalogs of Loamz Data it may read, by id.
     #[serde(default)]
     catalogs: Vec<String>,
+    /// The workspace collections the agent may search.
+    #[serde(default)]
+    knowledge: Vec<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -155,7 +160,7 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
 }
 
-fn check(definition: &Definition) -> Result<()> {
+async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> {
     if definition.instructions.trim().is_empty()
         || definition.instructions.chars().count() > MAX_INSTRUCTIONS
     {
@@ -179,6 +184,14 @@ fn check(definition: &Definition) -> Result<()> {
         return Err(Error::Invalid(format!(
             "catalogs are at most {MAX_CATALOGS} ids"
         )));
+    }
+    if definition.knowledge.len() > 16 {
+        return Err(Error::Invalid("select at most 16 collections".into()));
+    }
+    for id in &definition.knowledge {
+        if app.knowledge.store.get(&m.ws, id).await?.is_none() {
+            return Err(Error::NotFound);
+        }
     }
     Ok(())
 }
@@ -210,6 +223,10 @@ fn may_change(agent: &Agent, m: &Member) -> Result<()> {
 )]
 async fn tools(_m: Member) -> Json<ToolList> {
     let items = [
+        (
+            "search_knowledge",
+            "Finds relevant passages in the agent’s collections.",
+        ),
         ("list_tables", "Lists the tables the agent may read."),
         (
             "describe_table",
@@ -271,11 +288,12 @@ async fn create(
             "a name is 1 to {MAX_NAME} characters"
         )));
     }
-    check(&req.definition)?;
+    check(&app, &m, &req.definition).await?;
     let first = NewVersion {
         instructions: &req.definition.instructions,
         tools: &req.definition.tools,
         catalogs: &req.definition.catalogs,
+        knowledge: &req.definition.knowledge,
     };
     match app
         .agents
@@ -334,11 +352,12 @@ async fn save_version(
     let agent = visible(&app, &m, &id).await?;
     may_change(&agent, &m)?;
     let definition: Definition = parse(&body)?;
-    check(&definition)?;
+    check(&app, &m, &definition).await?;
     let v = NewVersion {
         instructions: &definition.instructions,
         tools: &definition.tools,
         catalogs: &definition.catalogs,
+        knowledge: &definition.knowledge,
     };
     let version = app
         .agents

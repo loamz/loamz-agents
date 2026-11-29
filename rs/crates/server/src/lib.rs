@@ -8,6 +8,7 @@ pub mod data;
 pub mod engine;
 pub mod error;
 pub mod http;
+pub mod knowledge;
 pub mod member;
 pub mod openapi;
 pub mod state;
@@ -27,6 +28,7 @@ pub fn routes() -> Routes {
         .merge(workflows::routes())
         .merge(audit::routes())
         .merge(budget::routes())
+        .merge(knowledge::routes())
 }
 
 /// The router, with the state it serves.
