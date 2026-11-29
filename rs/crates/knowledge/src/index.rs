@@ -1,5 +1,5 @@
-//! Finding passages is one capability with several engines behind it: the contract is here, the engines are adapters. PostgreSQL ranks words
-//! with `tsvector` and meaning with pgvector, SQLite with FTS5, a small collection can be scored in memory; to a caller they are all "search
+//! Finding passages is one capability with several engines behind it: the contract is here, the engines are adapters. `PostgreSQL` ranks words
+//! with `tsvector` and meaning with `pgvector`, `SQLite` with `FTS5`, a small collection can be scored in memory; to a caller they are all "search
 //! these passages". Fusing the two answers into one ranking is written once, above the contract, so no engine has to know about it.
 
 use std::collections::HashMap;
