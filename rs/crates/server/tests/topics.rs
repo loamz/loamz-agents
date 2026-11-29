@@ -1,6 +1,6 @@
 //! Topics through the API: a message published to a topic starts a run of every workflow that listens to it, and only the right people
 //! may publish or set what a workflow listens to.
-#![allow(clippy::expect_used, clippy::too_many_lines)]
+#![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
 mod common;
 
