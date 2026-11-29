@@ -20,6 +20,9 @@ pub enum Error {
     Conflict(String),
     #[error("{0}")]
     Unavailable(String),
+    /// What the workspace may spend is spent.
+    #[error("{0}")]
+    Exhausted(String),
     /// Something failed that the caller cannot fix; the cause is logged, never shown.
     #[error("the server could not do that")]
     Internal,
@@ -42,6 +45,7 @@ impl IntoResponse for Error {
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Unavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Exhausted(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         };
         let body = json!({

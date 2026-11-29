@@ -4,7 +4,7 @@ use loamz_agents_kernel::{Message, Role, ToolCall, Usage};
 use sqlx::Row;
 
 use crate::{
-    Db, DbError, audit,
+    Db, DbError, audit, budgets,
     clock::{new_id, now_ms},
 };
 
@@ -62,6 +62,8 @@ pub enum Busy {
     NoSuchThread,
     /// An earlier run of the thread has not finished.
     Running,
+    /// The workspace has used what its budget allows.
+    OverBudget,
 }
 
 /// A run whose server has not said it is alive for this long was lost with it; it no longer holds its thread.
@@ -81,6 +83,8 @@ pub const TERMINAL: [&str; 2] = ["run.completed", "run.failed"];
 #[derive(Clone)]
 pub struct Threads {
     db: Db,
+    /// What a run holds back from the workspace's budget while it runs (tokens).
+    reserve: i64,
 }
 
 fn thread_of(r: &sqlx::any::AnyRow) -> Result<Thread, DbError> {
@@ -103,7 +107,14 @@ fn parse_calls(text: &str) -> Vec<ToolCall> {
 impl Threads {
     #[must_use]
     pub fn new(db: Db) -> Self {
-        Self { db }
+        Self { db, reserve: 0 }
+    }
+
+    /// Runs hold back this many tokens of the workspace's budget while they go, and settle to what they used.
+    #[must_use]
+    pub fn reserving(mut self, tokens: i64) -> Self {
+        self.reserve = tokens;
+        self
     }
 
     /// A new, empty thread of `owner` in `workspace`, with `agent_id` (empty for the plain assistant).
@@ -227,14 +238,18 @@ impl Threads {
         if running > 0 {
             return Ok(Err(Busy::Running));
         }
+        if budgets::over(&mut tx, workspace, now, self.reserve).await? {
+            return Ok(Err(Busy::OverBudget));
+        }
         let run_id = new_id();
-        sqlx::query("INSERT INTO runs (id, thread_id, state, model, input_tokens, output_tokens, failure, started_ms, finished_ms, agent_id, agent_version, heartbeat_ms) VALUES ($1, $2, 'running', $3, 0, 0, '', $4, 0, $5, $6, $4)")
+        sqlx::query("INSERT INTO runs (id, thread_id, state, model, input_tokens, output_tokens, failure, started_ms, finished_ms, agent_id, agent_version, heartbeat_ms, reserved_tokens) VALUES ($1, $2, 'running', $3, 0, 0, '', $4, 0, $5, $6, $4, $7)")
             .bind(&run_id)
             .bind(thread)
             .bind(model)
             .bind(now)
             .bind(&agent.id)
             .bind(agent.version)
+            .bind(self.reserve)
             .execute(&mut *tx)
             .await?;
         let detail = format!(

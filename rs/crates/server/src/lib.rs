@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod audit;
 pub mod auth;
+pub mod budget;
 pub mod data;
 pub mod engine;
 pub mod error;
@@ -25,6 +26,7 @@ pub fn routes() -> Routes {
         .merge(agents::routes())
         .merge(workflows::routes())
         .merge(audit::routes())
+        .merge(budget::routes())
 }
 
 /// The router, with the state it serves.

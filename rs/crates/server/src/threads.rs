@@ -512,7 +512,8 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The thread is still answering the last message, or its agent is gone or not published.", body = Problem, content_type = "application/problem+json")
+        (status = 409, description = "The thread is still answering the last message, or its agent is gone or not published.", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "The workspace has used what its budget allows.", body = Problem, content_type = "application/problem+json")
     )
 )]
 async fn send(
@@ -553,6 +554,11 @@ async fn send(
     {
         Ok(start) => start,
         Err(Busy::NoSuchThread) => return Err(Error::NotFound),
+        Err(Busy::OverBudget) => {
+            return Err(Error::Exhausted(
+                "the workspace has used what its budget allows".into(),
+            ));
+        }
         Err(Busy::Running) => {
             return Err(Error::Conflict(
                 "the thread is still answering the last message".into(),

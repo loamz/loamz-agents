@@ -8,7 +8,7 @@ use loamz_agents_server::{
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Db, Threads, Workflows};
+use loamz_agents_stores::{Agents, Audit, Budgets, Db, Threads, Workflows};
 use tracing_subscriber::EnvFilter;
 
 fn setting(name: &str) -> Option<String> {
@@ -76,8 +76,16 @@ async fn serve() -> Result<(), String> {
         .refresh()
         .await
         .map_err(|e| format!("the realm's keys: {e}"))?;
+    let limits = Limits {
+        timeout: Duration::from_mins(2),
+        ..Limits::default()
+    };
+    // A run holds back the most it could write: every step at the longest answer.
+    let reserve =
+        i64::from(limits.max_output_tokens) * i64::try_from(limits.max_steps).unwrap_or(1);
     let app = Arc::new(App {
-        threads: Threads::new(db.clone()),
+        threads: Threads::new(db.clone()).reserving(reserve),
+        budgets: Budgets::new(db.clone()),
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
@@ -96,10 +104,7 @@ async fn serve() -> Result<(), String> {
         )),
         model: Arc::new(OpenAi::new(&base, key, &model)),
         verifier,
-        limits: Limits {
-            timeout: Duration::from_mins(2),
-            ..Limits::default()
-        },
+        limits,
         wake: tokio::sync::broadcast::channel(256).0,
     });
     loamz_agents_server::engine::spawn(app.clone(), Duration::from_millis(500));

@@ -364,6 +364,79 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/budget:
+    get:
+      tags:
+      - governance
+      summary: What the workspace may spend and what it has spent.
+      operationId: budget_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The budget.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetView'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+      - governance
+      summary: Sets or takes away the workspace's limit. Admins only.
+      operationId: budget_set
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewBudget'
+        required: true
+      responses:
+        '200':
+          description: The budget now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetView'
+        '400':
+          description: The limit is not a positive number.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person administers.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -527,6 +600,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '409':
           description: The thread is still answering the last message, or its agent is gone or not published.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: The workspace has used what its budget allows.
           content:
             application/problem+json:
               schema:
@@ -1167,6 +1246,25 @@ components:
         updated_ms:
           type: integer
           format: int64
+    BudgetView:
+      type: object
+      required:
+      - used_tokens
+      - window_days
+      properties:
+        limit_tokens:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: The most tokens the workspace may use in the window; absent when it is not limited.
+        used_tokens:
+          type: integer
+          format: int64
+          description: Tokens used in the window, with what runs that are going hold back.
+        window_days:
+          type: integer
+          format: int64
     Decision:
       type: object
       required:
@@ -1308,6 +1406,15 @@ components:
           name:
             type: string
             description: Unique in the workspace.
+    NewBudget:
+      type: object
+      properties:
+        limit_tokens:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: The most tokens the workspace may use in 30 days; null takes the limit away.
     NewMessage:
       type: object
       description: What the person says.
