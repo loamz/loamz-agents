@@ -361,7 +361,8 @@ class RuntimeStore(Channels, Accounts):
             if entry.spend_reservation is not None:
                 await tx.execute(
                     "DELETE FROM rt_spend_reservations WHERE run_id = ? AND effect_id = ?",
-                    run_id, entry.spend_reservation,
+                    run_id,
+                    entry.spend_reservation,
                 )
             await tx.execute(
                 "INSERT INTO rt_spend (tree_id, tokens, cost_micros, turns) "
@@ -1310,18 +1311,23 @@ class RuntimeStore(Channels, Accounts):
             held = await tx.fetchone(
                 "SELECT COALESCE(SUM(s.cost_micros), 0) AS reserved "
                 "FROM rt_spend_reservations s JOIN rt_runs r ON r.run_id = s.run_id "
-                "WHERE r.tree_id = ?", tree,
+                "WHERE r.tree_id = ?",
+                tree,
             )
             spent = await tx.fetchone("SELECT cost_micros FROM rt_spend WHERE tree_id = ?", tree)
             total = int(held["reserved"] if held else 0) + int(spent["cost_micros"] if spent else 0)
             if total + cost_micros > cap_micros:
                 return False
             # An orphaned call may have been billed. Do not dispatch it again.
-            return bool(await tx.execute(
-                "INSERT INTO rt_spend_reservations (run_id, effect_id, cost_micros) "
-                "VALUES (?, ?, ?) ON CONFLICT (run_id, effect_id) DO NOTHING",
-                str(run_id), effect_id, cost_micros,
-            ))
+            return bool(
+                await tx.execute(
+                    "INSERT INTO rt_spend_reservations (run_id, effect_id, cost_micros) "
+                    "VALUES (?, ?, ?) ON CONFLICT (run_id, effect_id) DO NOTHING",
+                    str(run_id),
+                    effect_id,
+                    cost_micros,
+                )
+            )
 
         return await self._tx(do)
 

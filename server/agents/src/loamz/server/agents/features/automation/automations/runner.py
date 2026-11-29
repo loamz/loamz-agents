@@ -103,7 +103,7 @@ async def _execute(container: Container, a: Automation, cause: str, context: str
 
     service = container.get(automations)
     caller = service.acting_caller(a)
-    await service.agent(caller, a.agent_id) - it must still exist
+    await service.agent(caller, a.agent_id)
     container.require_model()
     current = await service.store.by_id(a.tenant_id, a.id)
     if current is None or current.status != "active":

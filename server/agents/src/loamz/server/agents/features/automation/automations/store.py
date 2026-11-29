@@ -247,14 +247,17 @@ class AutomationsStore:
             await tx.lock(f"automation-workspace:{a.tenant_id}:{workspace}")
             current = await tx.fetchone(
                 "SELECT status, max_runs_per_day FROM automations WHERE tenant_id = ? AND id = ?",
-                a.tenant_id, a.id,
+                a.tenant_id,
+                a.id,
             )
             if current is None or current["status"] != "active":
                 return False
             now = time.time()
             seen = await tx.fetchone(
                 "SELECT id FROM automation_firings WHERE tenant_id = ? AND automation_id = ? AND key = ?",
-                a.tenant_id, a.id, key,
+                a.tenant_id,
+                a.id,
+                key,
             )
             if seen:
                 return False
@@ -263,7 +266,10 @@ class AutomationsStore:
                 "SUM(CASE WHEN automation_id = ? THEN 1 ELSE 0 END) AS own "
                 "FROM automation_firings WHERE tenant_id = ? AND workspace_id = ? "
                 "AND status = 'running' AND lease_until > ?",
-                a.id, a.tenant_id, workspace, now,
+                a.id,
+                a.tenant_id,
+                workspace,
+                now,
             )
             if counts and (counts["total"] >= MAX_WORKSPACE_RUNNING or counts["own"]):
                 return False
@@ -272,7 +278,11 @@ class AutomationsStore:
                 "SUM(CASE WHEN started_at >= ? AND key LIKE 'event:%' THEN 1 ELSE 0 END) AS events, "
                 "SUM(CASE WHEN started_at >= ? THEN 1 ELSE 0 END) AS daily FROM automation_firings WHERE tenant_id = ? AND automation_id = ? "
                 "AND started_at >= ? AND status != 'skipped'",
-                now - 3600, now - EVENT_WINDOW_S, now - now % 86400, a.tenant_id, a.id,
+                now - 3600,
+                now - EVENT_WINDOW_S,
+                now - now % 86400,
+                a.tenant_id,
+                a.id,
                 min(now - 3600, now - now % 86400),
             )
             blocked = recent is not None and (
@@ -285,25 +295,47 @@ class AutomationsStore:
                 "INSERT INTO automation_firings (tenant_id, id, automation_id, key, cause, status, "
                 "started_at, finished_at, workspace_id, lease_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (tenant_id, automation_id, key) DO NOTHING",
-                a.tenant_id, firing_id, a.id, key, cause[:300], status, now,
-                now if blocked else None, workspace, None if blocked else now + FIRING_LEASE_S,
+                a.tenant_id,
+                firing_id,
+                a.id,
+                key,
+                cause[:300],
+                status,
+                now,
+                now if blocked else None,
+                workspace,
+                None if blocked else now + FIRING_LEASE_S,
             )
             if inserted:
-                await AgentsStore.audit(tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.agent_id)
+                await AgentsStore.audit(
+                    tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.agent_id
+                )
             return bool(inserted and not blocked)
 
     async def finish_firing(
-        self, a: Automation, workspace: str, firing_id: str, status: str,
-        summary: str = "", error: str | None = None,
+        self,
+        a: Automation,
+        workspace: str,
+        firing_id: str,
+        status: str,
+        summary: str = "",
+        error: str | None = None,
     ) -> None:
         async with await self._tx() as tx:
             updated = await tx.execute(
                 "UPDATE automation_firings SET status = ?, finished_at = ?, summary = ?, error = ?, "
                 "lease_until = NULL WHERE tenant_id = ? AND id = ? AND status = 'running'",
-                status, time.time(), summary[:2000], error, a.tenant_id, firing_id,
+                status,
+                time.time(),
+                summary[:2000],
+                error,
+                a.tenant_id,
+                firing_id,
             )
             if updated:
-                await AgentsStore.audit(tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.agent_id)
+                await AgentsStore.audit(
+                    tx, a.tenant_id, workspace, a.user_id, f"automation.{status}", a.agent_id
+                )
 
     async def firings(self, tenant: str, automation_id: str, limit: int = 50) -> list[Firing]:
         async with await self._tx() as tx:

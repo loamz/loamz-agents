@@ -429,7 +429,8 @@ class ThreadHeaders:
         async def op(tx: Tx) -> int:
             await tx.execute(
                 "DELETE FROM thread_header_tags WHERE tenant_id = ? AND thread_id = ?",
-                tenant_id, thread_id,
+                tenant_id,
+                thread_id,
             )
             return await tx.execute(
                 "DELETE FROM thread_headers WHERE tenant_id = ? AND id = ?", tenant_id, thread_id

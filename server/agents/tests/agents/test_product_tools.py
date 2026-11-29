@@ -120,7 +120,9 @@ async def test_tools_come_from_the_manifest_and_a_call_uses_the_exchanged_creden
     broker = Broker()
     seen: list[str] = []
     mcp = FastMCP(
-        "echo", stateless_http=True, json_response=True,
+        "echo",
+        stateless_http=True,
+        json_response=True,
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
 

@@ -203,7 +203,9 @@ async def test_erasure_leaves_no_owned_rows_in_any_table(db, tmp_path):
         await c.get(agents).publish(caller, profile.id)
         await c.get(agents).delete(caller, profile.id)
         assert not await RuntimeStore(db).find_runs(thread_id=session, active_only=False)
-        assert (await c.get(gdpr).erase_user(caller.tenant_id, caller.user_id)).status == "completed"
+        assert (
+            await c.get(gdpr).erase_user(caller.tenant_id, caller.user_id)
+        ).status == "completed"
 
         async with db.transaction() as tx:
             query = (
@@ -217,7 +219,10 @@ async def test_erasure_leaves_no_owned_rows_in_any_table(db, tmp_path):
                 quoted = '"' + name.replace('"', '""') + '"'
                 for row in await tx.fetchall(f"SELECT * FROM {quoted}"):
                     for marker in (caller.user_id, profile.id, session):
-                        assert all(marker not in str(value) for value in row.values()), name
+                        assert all(
+                            marker not in str(value)
+                            for value in (row[column] for column in row.keys())
+                        ), name
     finally:
         # The database fixture owns its connection and closes it itself.
         await c.aclose()

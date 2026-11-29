@@ -152,7 +152,9 @@ class GdprService:
                 removed["runs"] = await RuntimeStore(self._c.database).erase(tenant=tenant_id)
             if await store.has("thread_headers"):
                 async with self._c.database.transaction() as tx:
-                    rows = await tx.fetchall("SELECT id FROM thread_headers WHERE tenant_id = ?", tenant_id)
+                    rows = await tx.fetchall(
+                        "SELECT id FROM thread_headers WHERE tenant_id = ?", tenant_id
+                    )
                 for row in rows:
                     await self._erase_session(tenant_id, row["id"])
             removed["threads"] = (await store.tenant(tenant_id).erase()).thread_headers

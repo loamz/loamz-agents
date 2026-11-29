@@ -75,3 +75,38 @@ async def test_the_audit_log_is_not_found_unless_data_says_the_caller_administer
             await service.require_admin(caller, "0123456789ab")
         with pytest.raises(NotFoundError):  # not a workspace id at all
             await service.require_admin(caller, "../x")
+
+
+async def test_spend_reservations_serialize_across_a_run_tree(db):
+    import asyncio
+
+    from loamz.runtime.kernel.runtime.persistence.store import RuntimeStore
+    from loamz.runtime.kernel.runtime.store import NewEntry, RunSpec, Spend
+    from loamz.runtime.kernel.types.identity import Actor
+    from loamz.runtime.kernel.types.supervision import Supervision
+
+    store = RuntimeStore(db)
+    await store.start()
+    root = await store.create_run(RunSpec(agent=Actor("agent", "root")))
+    child = await store.create_run(
+        RunSpec(
+            agent=Actor("agent", "child"),
+            parent_run_id=root.run_id,
+            supervision=Supervision(
+                run_id=str(root.run_id), session_id="session", root_id=root.agent
+            ),
+        )
+    )
+    admitted = await asyncio.gather(
+        store.reserve_spend(root.run_id, "first", 75, 100),
+        store.reserve_spend(child.run_id, "second", 75, 100),
+    )
+    assert admitted.count(True) == 1
+    assert not await store.reserve_spend(root.run_id, "third", 26, 100)
+    assert await store.reserve_spend(root.run_id, "fits", 25, 100)
+    owner, effect = (root, "first") if admitted[0] else (child, "second")
+    await store.annotate(
+        owner.run_id,
+        [NewEntry(kind="llm.call", spend_reservation=effect, spend=Spend(cost_usd=0.000020))],
+    )
+    assert await store.reserve_spend(root.run_id, "after-settlement", 55, 100)

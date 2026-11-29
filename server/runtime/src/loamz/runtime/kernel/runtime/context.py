@@ -28,7 +28,6 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
-from loamz.runtime.kernel.types.supervision import ExecutionBudget
 from loamz.runtime.kernel.errors import BudgetExhaustedError, ControlSignal, SuspendInterrupt
 from loamz.runtime.kernel.models.protocols import (
     ChatModel,
@@ -75,7 +74,7 @@ from loamz.runtime.kernel.types.run_log import RunLogKind
 from loamz.runtime.kernel.types.run_status import RunId, RunStatus
 from loamz.runtime.kernel.types.scope import Scope
 from loamz.runtime.kernel.types.stream import CompletionEvent, ReasoningDelta, TextDelta
-from loamz.runtime.kernel.types.supervision import Supervision
+from loamz.runtime.kernel.types.supervision import ExecutionBudget, Supervision
 from loamz.runtime.kernel.types.trace import TraceContext
 from loamz.runtime.kernel.types.usage import Usage
 from loamz.runtime.kernel.types.wakeup import Wakeup
@@ -273,7 +272,10 @@ class RunContext:
             caps.cache_write_cost_per_mtok or 0,
         )
         spend_bound_known = bool(
-            caps.context_window and output_limit and input_price > 0 and caps.output_cost_per_mtok > 0
+            caps.context_window
+            and output_limit
+            and input_price > 0
+            and caps.output_cost_per_mtok > 0
         )
         dollar_cap = min(
             (budget.max_cost_usd for budget in self._budgets() if budget.max_cost_usd is not None),
@@ -299,11 +301,20 @@ class RunContext:
                         if audit is not None:
                             await audit(self.run_id, tool.name)
                         raise BudgetExhaustedError("A hosted tool exceeds the agent's risk limit.")
-            await self._commit([NewEntry(
-                kind="llm.limits", payload={"max_cost_usd": active_cap},
-                dedup_key=f"llm.limits:{current_idempotency_key()}",
-            )])
-            if active_cap is not None and output_limit is not None and caps.context_window is not None:
+            await self._commit(
+                [
+                    NewEntry(
+                        kind="llm.limits",
+                        payload={"max_cost_usd": active_cap},
+                        dedup_key=f"llm.limits:{current_idempotency_key()}",
+                    )
+                ]
+            )
+            if (
+                active_cap is not None
+                and output_limit is not None
+                and caps.context_window is not None
+            ):
                 effect_id = current_idempotency_key()
                 assert effect_id is not None
                 # Use the provider's whole input window: token estimates can undercount tool
@@ -314,10 +325,14 @@ class RunContext:
                 if not await self._store.reserve_spend(
                     RunId(self.run_id), effect_id, worst_case, math.floor(active_cap * 1_000_000)
                 ):
-                    raise BudgetExhaustedError("The model call would exceed the reserved spending limit.")
-                return _serialize(await self._generate(
-                    client, messages, replace(options, max_tokens=output_limit)
-                ))
+                    raise BudgetExhaustedError(
+                        "The model call would exceed the reserved spending limit."
+                    )
+                return _serialize(
+                    await self._generate(
+                        client, messages, replace(options, max_tokens=output_limit)
+                    )
+                )
             return _serialize(await self._generate(client, messages, options))
 
         outcome = await self._journal.effect(
