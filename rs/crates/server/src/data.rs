@@ -61,6 +61,9 @@ pub struct Data {
 struct Workspace {
     #[serde(default)]
     role: String,
+    /// Whether the person is an admin, whatever the agent may do for them (the role above is what both may do together).
+    #[serde(default)]
+    person_admin: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -191,6 +194,7 @@ impl Data {
                     Error::Unavailable("Loamz Data answered something unreadable".into())
                 })?;
                 Some(match w.role.as_str() {
+                    _ if w.person_admin == Some(true) => Standing::Admin,
                     "admin" => Standing::Admin,
                     "viewer" => Standing::Viewer,
                     _ => Standing::Member,

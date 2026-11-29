@@ -298,7 +298,7 @@ async fn fake_world(
                 note(&d, "/workspace", &headers);
                 let token = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer dt:")).unwrap_or_default().to_owned();
                 match spaces_of(&subject_of(&token)).as_array().and_then(|a| a.iter().find(|w| w["id"] == ws.as_str()).cloned()) {
-                    Some(w) => (axum::http::StatusCode::OK, Json(json!({"id": ws, "role": w["role"]}))),
+                    Some(w) => (axum::http::StatusCode::OK, Json(json!({"id": ws, "role": acting_role(&w["role"]), "person_admin": w["role"] == "admin"}))),
                     None => (axum::http::StatusCode::NOT_FOUND, Json(json!({"detail": "not found"}))),
                 }
             }),
@@ -552,4 +552,13 @@ fn volume_read(headers: &HeaderMap) -> bool {
         .and_then(|v| v.strip_prefix("Bearer dt:"))
         .unwrap_or_default();
     subject_of(token) == "ana" && headers.get("x-loamz-catalogs").is_none_or(|v| v == "c1")
+}
+
+/// What Data says of an agent acting for a person: the pair gets what both may do, and the agent is a plain member, so never an admin.
+fn acting_role(person: &Value) -> &str {
+    if person == "admin" {
+        "user"
+    } else {
+        person.as_str().unwrap_or("user")
+    }
 }
