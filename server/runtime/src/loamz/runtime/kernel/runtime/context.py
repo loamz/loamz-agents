@@ -267,6 +267,19 @@ class RunContext:
             # Checked only when the call is really about to be made: a replay serves the recorded
             # response, and that call is already part of the total it would be checked against.
             await self._enforce_budget(strict=False)
+            # Provider-hosted tools execute outside our invoker. Do not send one above the cap.
+            from loamz.runtime.kernel.tools.protocols import is_hosted_tool
+
+            cap = getattr(self.agent, "tool_risk_cap", None)
+            if cap is not None:
+                for tool in options.tools or []:
+                    if is_hosted_tool(tool) and (
+                        getattr(tool, "risk", None) is None or tool.risk > cap
+                    ):
+                        audit = getattr(self.agent, "audit_denial", None)
+                        if audit is not None:
+                            await audit(self.run_id, tool.name)
+                        raise BudgetExhaustedError("A hosted tool exceeds the agent's risk limit.")
             return _serialize(await self._generate(client, messages, options))
 
         outcome = await self._journal.effect(
@@ -327,32 +340,33 @@ class RunContext:
         if account is not None:
             raise BudgetExhaustedError(f"Budget account {account} is exhausted")
         supervision = self._meta.supervision
-        budget = (
-            supervision.execution_budget
-            if supervision
-            else getattr(self.agent, "execution_budget", None)
-        )
-        if budget is None or (
-            budget.max_tokens is None and budget.max_cost_usd is None and budget.max_turns is None
-        ):
-            return
-        spent = await self._store.tree_spend(RunId(self.run_id))
+        budgets = [getattr(self.agent, "execution_budget", None)]
+        if supervision:
+            budgets.append(supervision.execution_budget)
+        for budget in budgets:
+            if budget is None or (
+                budget.max_tokens is None
+                and budget.max_cost_usd is None
+                and budget.max_turns is None
+            ):
+                continue
+            spent = await self._store.tree_spend(RunId(self.run_id))
 
-        def over(used: float, cap: float | None) -> bool:
-            return cap is not None and (used > cap if strict else used >= cap)
+            def over(used: float, cap: float | None) -> bool:
+                return cap is not None and (used > cap if strict else used >= cap)
 
-        if over(spent.tokens, budget.max_tokens):
-            raise BudgetExhaustedError(
-                f"Token budget exceeded: {spent.tokens} {'>' if strict else '>='} {budget.max_tokens}"
-            )
-        if over(spent.cost_usd, budget.max_cost_usd):
-            raise BudgetExhaustedError(
-                f"Cost budget exceeded: ${spent.cost_usd:.4f} {'>' if strict else '>='} ${budget.max_cost_usd:.4f}"
-            )
-        if over(spent.turns, budget.max_turns):
-            raise BudgetExhaustedError(
-                f"Turn limit exceeded: {spent.turns} {'>' if strict else '>='} {budget.max_turns}"
-            )
+            if over(spent.tokens, budget.max_tokens):
+                raise BudgetExhaustedError(
+                    f"Token budget exceeded: {spent.tokens} {'>' if strict else '>='} {budget.max_tokens}"
+                )
+            if over(spent.cost_usd, budget.max_cost_usd):
+                raise BudgetExhaustedError(
+                    f"Cost budget exceeded: ${spent.cost_usd:.4f} {'>' if strict else '>='} ${budget.max_cost_usd:.4f}"
+                )
+            if over(spent.turns, budget.max_turns):
+                raise BudgetExhaustedError(
+                    f"Turn limit exceeded: {spent.turns} {'>' if strict else '>='} {budget.max_turns}"
+                )
 
     async def _generate(
         self, client: ChatModel, messages: list[ChatMessage], options: GenerationOptions

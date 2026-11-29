@@ -6,6 +6,7 @@ from loamz.server.agents.features.feature import Feature, feature
 
 FEATURES: tuple[Feature, ...] = (
     feature("governance.admin", "admin"),
+    feature("governance.audit", "gateway", "admin"),
     feature("governance.connector_tokens", "admin", "gateway"),
     feature("governance.entitlements", "gateway"),
     feature("governance.gdpr", "admin"),

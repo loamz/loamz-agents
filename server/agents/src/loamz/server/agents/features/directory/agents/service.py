@@ -39,6 +39,7 @@ from loamz.server.agents.features.directory.agents.draft import AgentDraft
 from loamz.server.agents.features.directory.agents.model import (
     MAX_AGENTS_PER_USER,
     AgentIn,
+    AgentLimits,
     AgentList,
     AgentOut,
     AgentPatch,
@@ -349,6 +350,80 @@ class AgentsService:
             raise NotFoundError("Agent not found")
         return profile
 
+    async def _check_limits(
+        self, tenant: str, workspace: str | None, requested: AgentLimits | None
+    ) -> None:
+        if requested is None:
+            return
+        from loamz.runtime.kernel.tools import ToolRisk
+
+        ceiling = await self._store.workspace_limits(tenant, workspace or "")
+        if (
+            requested.max_steps > ceiling.max_steps
+            or requested.max_cost_usd > ceiling.max_cost_usd
+            or ToolRisk(requested.tool_risk) > ToolRisk(ceiling.tool_risk)
+        ):
+            raise InvalidRequestError("An agent's limits cannot exceed its workspace limits.")
+
+    async def effective_limits(self, profile: AgentProfile) -> AgentLimits:
+        from loamz.runtime.kernel.tools import ToolRisk
+
+        ceiling = await self._store.workspace_limits(
+            profile.tenant_id, profile.data_workspace or ""
+        )
+        own = profile.limits or ceiling
+        risk = min(ToolRisk(own.tool_risk), ToolRisk(ceiling.tool_risk))
+        return AgentLimits(
+            max_steps=min(own.max_steps, ceiling.max_steps),
+            max_cost_usd=min(own.max_cost_usd, ceiling.max_cost_usd),
+            tool_risk=risk.value,
+        )
+
+    def runtime_options(self, profile: AgentProfile) -> dict[str, object]:
+        from loamz.runtime.kernel.tools import ToolRisk
+        from loamz.runtime.kernel.types.supervision import ExecutionBudget
+
+        limits = profile.limits or AgentLimits()
+
+        async def denied(run_id: str, tool_name: str) -> None:
+            await self._store.audit_denial(
+                profile.tenant_id, profile.data_workspace or "", profile.user_id, profile.id, run_id
+            )
+
+        return {
+            "execution_budget": ExecutionBudget(
+                max_turns=limits.max_steps, max_cost_usd=limits.max_cost_usd
+            ),
+            "tool_risk_cap": ToolRisk(limits.tool_risk),
+            "audit_denial": denied,
+            "version": f"registry/{profile.id}/{profile.published_version or 'draft'}",
+        }
+
+    async def runnable(self, caller: Caller, agent_id: str) -> AgentProfile:
+        """The immutable published definition runs; an agent never published runs as its owner's draft, to try it."""
+        profile = await self._store.published(caller.tenant_id, caller.user_id, agent_id)
+        if profile is None:
+            # An agent never published is a draft: its owner can run it to try it out (a retired one cannot run at all).
+            draft = await self._store.get(caller.tenant_id, caller.user_id, agent_id)
+            if draft is None or draft.status != "draft":
+                raise NotFoundError("Published agent not found")
+            profile = draft
+        return profile.model_copy(update={"limits": await self.effective_limits(profile)})
+
+    async def publish(self, caller: Caller, agent_id: str, source: int | None = None) -> AgentOut:
+        if await self._store.publish(caller.tenant_id, caller.user_id, agent_id, source) is None:
+            raise NotFoundError("Agent or version not found")
+        return await self.get(caller, agent_id)
+
+    async def retire(self, caller: Caller, agent_id: str) -> AgentOut:
+        if not await self._store.retire(caller.tenant_id, caller.user_id, agent_id):
+            raise NotFoundError("Agent not found")
+        return await self.get(caller, agent_id)
+
+    async def versions(self, caller: Caller, agent_id: str) -> list[dict[str, object]]:
+        await self.get_owned(caller, agent_id)
+        return await self._store.versions(caller.tenant_id, caller.user_id, agent_id)
+
     async def list_profiles(self, caller: Caller) -> list[AgentProfile]:
         return await self._store.list(caller.tenant_id, caller.user_id)
 
@@ -421,6 +496,11 @@ class AgentsService:
             avatar=profile.avatar_key,
             look=profile.look,
             data_workspace=profile.data_workspace,
+            owner=profile.user_id,
+            status=profile.status,
+            published_version=profile.published_version,
+            risk_tier=profile.risk_tier,
+            limits=profile.limits,
             pinned_at=pinned,
             model=profile.model,
             sees=None if not profile.model else model_supports_vision(profile.model),
@@ -466,6 +546,7 @@ class AgentsService:
             raise ConflictError(
                 f"You can have {MAX_AGENTS_PER_USER} agents. Delete one to add another."
             )
+        await self._check_limits(caller.tenant_id, body.data_workspace, body.limits)
         await self._check_tools(caller, body.allowed_tools, body.data_workspace)
         await self._check_abilities(caller, body.abilities)
         access = self._check_tool_access(body.tool_access, body.abilities)
@@ -483,6 +564,8 @@ class AgentsService:
             model=body.model or None,
             look=body.look,
             data_workspace=body.data_workspace,
+            risk_tier=body.risk_tier,
+            limits=body.limits,
             created_at=time.time(),
         )
         await self._store.insert(profile)
@@ -490,11 +573,16 @@ class AgentsService:
 
     async def patch(self, caller: Caller, agent_id: str, body: AgentPatch) -> AgentOut:
         profile = await self.get_owned(caller, agent_id)
+        await self._check_limits(caller.tenant_id, profile.data_workspace, body.limits)
         await self._check_tools(caller, body.allowed_tools, profile.data_workspace)
         if body.abilities is not None:
             await self._check_abilities(caller, body.abilities)
         await self._check_model(caller, body.model, profile.data_workspace)
         change: dict[str, object] = {}
+        if body.risk_tier is not None:
+            change["risk_tier"] = body.risk_tier
+        if body.limits is not None:
+            change["limits"] = body.limits
         if body.name is not None:
             change["name"] = body.name.strip()
         if body.role is not None:
@@ -646,7 +734,12 @@ class AgentsService:
         as their pair. `name_of` is accepted for symmetry with `narrow_tools` and unused: the tool names itself."""
 
         async def resolve(agent_id: str) -> AgentProfile | None:
-            return await self._store.get(caller.tenant_id, caller.user_id, agent_id)
+            profile = await self._store.published(caller.tenant_id, caller.user_id, agent_id)
+            return (
+                profile.model_copy(update={"limits": await self.effective_limits(profile)})
+                if profile
+                else None
+            )
 
         async def record(
             target: str,
@@ -722,6 +815,7 @@ class AgentsService:
             name=name,
             session_id=session_id,
             channel=channel,
+            **self.runtime_options(profile),
             **options,
         )
 

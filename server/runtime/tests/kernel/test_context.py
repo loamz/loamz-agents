@@ -158,7 +158,7 @@ async def test_summarization_incremental_update():
 
 @pytest.mark.asyncio
 async def test_summarization_graceful_on_llm_failure():
-    """LLM failure → placeholder summary injected, no exception raised."""
+    """LLM failure → the history is kept as it was (nothing is replaced by a placeholder), no exception raised."""
 
     class _FailingModel:
         async def generate(
@@ -178,8 +178,7 @@ async def test_summarization_graceful_on_llm_failure():
     msgs = [_make_msg("user", "c" * 100) for _ in range(6)]
     result = await strategy.compact(msgs)
 
-    assert result[0].role == "system"
-    assert "Summary unavailable" in result[0].content[0].text
+    assert result == msgs
 
 
 # ---------------------------------------------------------------------------

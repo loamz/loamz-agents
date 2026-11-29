@@ -168,12 +168,22 @@ class GdprService:
         except Exception:
             pass
 
+        removed: dict[str, int] = {}
+        for name, provider in _erasers():
+            try:
+                removed[name] = int(await self._c.get(provider).erase(tenant_id) or 0)  # type: ignore[attr-defined]
+            except Exception:
+                logger.exception("Erasing tenant data in %s failed", name)
+                removed[name] = -1
+        failed = sorted(name for name, count in removed.items() if count < 0)
         return ErasureSummary(
             tenant_id=tenant_id,
+            removed=removed,
+            failed=failed,
             conversations_deleted=0,
             objects_deleted=deleted_count,
             memories_deleted=0,
-            status="completed",
+            status="incomplete" if failed else "completed",
         )
 
 
