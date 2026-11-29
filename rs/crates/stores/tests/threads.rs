@@ -17,6 +17,9 @@ use loamz_agents_stores::{
 use serde_json::json;
 
 async fn db() -> Db {
+    if let Ok(url) = std::env::var("LOAMZ_TEST_POSTGRES") {
+        return Db::connect_scratch(&url).await.expect("connect");
+    }
     let dir = std::env::temp_dir().join(format!("loamz-agents-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let nanos = std::time::SystemTime::now()

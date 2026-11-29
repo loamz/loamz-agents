@@ -348,9 +348,12 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
             .expect("time")
             .as_nanos()
     ));
-    let db = Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
-        .await
-        .expect("db");
+    let db = match std::env::var("LOAMZ_TEST_POSTGRES") {
+        Ok(url) => Db::connect_scratch(&url).await.expect("db"),
+        Err(_) => Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
+            .await
+            .expect("db"),
+    };
     let verifier = Verifier::new(ISSUER, AUDIENCE);
     verifier.set_keys(&keys().jwks).expect("keys");
     let seen = Arc::new(Mutex::new(vec![]));

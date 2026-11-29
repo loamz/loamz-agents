@@ -45,6 +45,18 @@ impl Db {
         Ok(Self { pool })
     }
 
+    /// For tests against a real `PostgreSQL`: a schema of its own in the database at `url`, so tests side by side do not meet. The
+    /// schema is left behind; point the tests at a throw-away database.
+    pub async fn connect_scratch(url: &str) -> Result<Self, DbError> {
+        let schema = format!("t{}", uuid::Uuid::new_v4().simple());
+        let admin = Self::connect(url).await?;
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+            .execute(admin.pool())
+            .await?;
+        let sep = if url.contains('?') { '&' } else { '?' };
+        Self::connect(&format!("{url}{sep}options=-csearch_path%3D{schema}")).await
+    }
+
     #[must_use]
     pub fn pool(&self) -> &AnyPool {
         &self.pool
