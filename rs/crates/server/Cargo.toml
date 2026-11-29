@@ -21,6 +21,7 @@ loamz-agents-kernel = { path = "../kernel" }
 loamz-agents-providers = { path = "../providers" }
 loamz-agents-stores = { path = "../stores" }
 axum = "0.8"
+async-stream = "0.3"
 async-trait = "0.1"
 futures-util = "0.3"
 jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
@@ -31,7 +32,6 @@ sha2 = "0.10"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 tokio-stream = "0.1"
-tokio-util = "0.7"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 utoipa = { version = "6", features = ["yaml"] }

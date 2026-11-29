@@ -418,6 +418,57 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/threads/{id}/runs/{run}/events:
+    get:
+      tags:
+      - threads
+      summary: 'A run''s events again, or the rest of them: the stream a message gave, from where a client stopped.'
+      description: The same server-sent events as the stream a message gives, read from what was written down; it ends with the event that ends the run. Pass `after` (or the `Last-Event-ID` header) to carry on from the last event seen.
+      operationId: threads_run_events
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The thread's id.
+        required: true
+        schema:
+          type: string
+      - name: run
+        in: path
+        description: The run's id (the first event of the stream, `run.started`, says it).
+        required: true
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: Only events after this number; each event's `id` is its number. Left out, from the start.
+        required: false
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: The stream of the run.
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/StreamEvent'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads/{id}/stop:
     post:
       tags:

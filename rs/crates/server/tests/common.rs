@@ -40,7 +40,7 @@ use loamz_agents_server::{
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Db, Threads};
+use loamz_agents_stores::{Agents, Audit, Db, Threads};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -358,7 +358,8 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
     let (keycloak, data) = fake_world(seen.clone(), exchanges.clone()).await;
     let app = Arc::new(App {
         threads: Threads::new(db.clone()),
-        agents: Agents::new(db),
+        agents: Agents::new(db.clone()),
+        audit: Audit::new(db),
         model: Arc::new(Scripted {
             gate,
             mode,
@@ -378,7 +379,7 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
             timeout: Duration::from_secs(20),
             ..Limits::default()
         },
-        running: Mutex::new(HashMap::new()),
+        wake: tokio::sync::broadcast::channel(256).0,
     });
     Server {
         router: router(app),

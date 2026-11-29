@@ -1,8 +1,4 @@
-use std::{
-    process::ExitCode,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{process::ExitCode, sync::Arc, time::Duration};
 
 use loamz_agents_kernel::Limits;
 use loamz_agents_providers::OpenAi;
@@ -12,7 +8,7 @@ use loamz_agents_server::{
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Db, Threads};
+use loamz_agents_stores::{Agents, Audit, Db, Threads};
 use tracing_subscriber::EnvFilter;
 
 fn setting(name: &str) -> Option<String> {
@@ -82,7 +78,8 @@ async fn serve() -> Result<(), String> {
         .map_err(|e| format!("the realm's keys: {e}"))?;
     let app = Arc::new(App {
         threads: Threads::new(db.clone()),
-        agents: Agents::new(db),
+        agents: Agents::new(db.clone()),
+        audit: Audit::new(db),
         data: Arc::new(Data::new(
             &data_url,
             &data_audience,
@@ -101,7 +98,7 @@ async fn serve() -> Result<(), String> {
             timeout: Duration::from_mins(2),
             ..Limits::default()
         },
-        running: Mutex::new(std::collections::HashMap::new()),
+        wake: tokio::sync::broadcast::channel(256).0,
     });
     let listener = tokio::net::TcpListener::bind(&listen)
         .await

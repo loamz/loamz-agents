@@ -4,7 +4,7 @@ use loamz_agents_kernel::{Message, Role, ToolCall, Usage};
 use sqlx::Row;
 
 use crate::{
-    Db, DbError,
+    Db, DbError, audit,
     clock::{new_id, now_ms},
 };
 
@@ -64,8 +64,19 @@ pub enum Busy {
     Running,
 }
 
-/// A run still marked running after this long was lost with its server; it no longer holds its thread.
-const STALE_MS: i64 = 10 * 60 * 1000;
+/// A run whose server has not said it is alive for this long was lost with it; it no longer holds its thread.
+const STALE_MS: i64 = 90 * 1000;
+
+/// One thing a run did, as it was written down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub seq: i64,
+    pub kind: String,
+    pub data: String,
+}
+
+/// The events that end a run.
+pub const TERMINAL: [&str; 2] = ["run.completed", "run.failed"];
 
 #[derive(Clone)]
 pub struct Threads {
@@ -200,7 +211,7 @@ impl Threads {
         let now = now_ms();
         let mut tx = self.db.pool().begin().await?;
         // Runs lost with their server stop holding the thread.
-        sqlx::query("UPDATE runs SET state = 'failed', failure = 'the server stopped before it finished', finished_ms = $1 WHERE thread_id = $2 AND state = 'running' AND started_ms < $3")
+        sqlx::query("UPDATE runs SET state = 'failed', failure = 'the server stopped before it finished', finished_ms = $1 WHERE thread_id = $2 AND state = 'running' AND heartbeat_ms < $3")
             .bind(now)
             .bind(thread)
             .bind(now - STALE_MS)
@@ -217,7 +228,7 @@ impl Threads {
             return Ok(Err(Busy::Running));
         }
         let run_id = new_id();
-        sqlx::query("INSERT INTO runs (id, thread_id, state, model, input_tokens, output_tokens, failure, started_ms, finished_ms, agent_id, agent_version) VALUES ($1, $2, 'running', $3, 0, 0, '', $4, 0, $5, $6)")
+        sqlx::query("INSERT INTO runs (id, thread_id, state, model, input_tokens, output_tokens, failure, started_ms, finished_ms, agent_id, agent_version, heartbeat_ms) VALUES ($1, $2, 'running', $3, 0, 0, '', $4, 0, $5, $6, $4)")
             .bind(&run_id)
             .bind(thread)
             .bind(model)
@@ -226,6 +237,20 @@ impl Threads {
             .bind(agent.version)
             .execute(&mut *tx)
             .await?;
+        let detail = format!(
+            "thread {thread}, agent {} version {}",
+            agent.id, agent.version
+        );
+        audit::record(
+            &mut tx,
+            workspace,
+            now,
+            owner,
+            "run.start",
+            &run_id,
+            &detail,
+        )
+        .await?;
         insert_message(
             &mut tx,
             thread,
@@ -268,16 +293,20 @@ impl Threads {
         Ok(Ok(RunStart { run_id, history }))
     }
 
-    /// Closes a run: a completed one keeps everything it added to the conversation.
+    /// Closes a run in one transaction: what it added to the conversation (when it completed), how it ended, the event that says so
+    /// (`terminal`, the data of `run.completed` or `run.failed`) and the audit entry.
     pub async fn finish_run(
         &self,
+        workspace: &str,
+        owner: &str,
         thread: &str,
         run_id: &str,
         how: Finished<'_>,
+        terminal: &str,
     ) -> Result<(), DbError> {
         let now = now_ms();
         let mut tx = self.db.pool().begin().await?;
-        match how {
+        let (kind, action) = match how {
             Finished::Completed { transcript, usage } => {
                 for m in transcript {
                     insert_message(&mut tx, thread, run_id, m, now).await?;
@@ -289,6 +318,7 @@ impl Threads {
                     .bind(run_id)
                     .execute(&mut *tx)
                     .await?;
+                ("run.completed", "run.complete")
             }
             Finished::Failed { reason } => {
                 sqlx::query("UPDATE runs SET state = 'failed', failure = $1, finished_ms = $2 WHERE id = $3")
@@ -297,8 +327,11 @@ impl Threads {
                     .bind(run_id)
                     .execute(&mut *tx)
                     .await?;
+                ("run.failed", "run.fail")
             }
-        }
+        };
+        append(&mut tx, run_id, kind, terminal, now).await?;
+        audit::record(&mut tx, workspace, now, owner, action, run_id, thread).await?;
         sqlx::query("UPDATE threads SET updated_ms = $1 WHERE id = $2")
             .bind(now)
             .bind(thread)
@@ -307,6 +340,139 @@ impl Threads {
         tx.commit().await?;
         Ok(())
     }
+
+    /// Writes one thing a run did.
+    pub async fn append_event(&self, run_id: &str, kind: &str, data: &str) -> Result<(), DbError> {
+        let mut tx = self.db.pool().begin().await?;
+        append(&mut tx, run_id, kind, data, now_ms()).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// A run's events after `after`, oldest first; `None` when the thread is not the person's or the run is not its.
+    pub async fn events_after(
+        &self,
+        workspace: &str,
+        owner: &str,
+        thread: &str,
+        run_id: &str,
+        after: i64,
+    ) -> Result<Option<Vec<Event>>, DbError> {
+        let found = sqlx::query("SELECT COUNT(*) AS n FROM runs r JOIN threads t ON t.id = r.thread_id WHERE r.id = $1 AND t.id = $2 AND t.workspace = $3 AND t.owner = $4")
+            .bind(run_id)
+            .bind(thread)
+            .bind(workspace)
+            .bind(owner)
+            .fetch_one(self.db.pool())
+            .await?
+            .try_get::<i64, _>("n")?;
+        if found == 0 {
+            return Ok(None);
+        }
+        let rows = sqlx::query(
+            "SELECT seq, kind, data FROM run_events WHERE run_id = $1 AND seq > $2 ORDER BY seq",
+        )
+        .bind(run_id)
+        .bind(after)
+        .fetch_all(self.db.pool())
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in &rows {
+            out.push(Event {
+                seq: r.try_get("seq")?,
+                kind: r.try_get("kind")?,
+                data: r.try_get("data")?,
+            });
+        }
+        Ok(Some(out))
+    }
+
+    /// The run of the thread that is going now, if any.
+    pub async fn running_run(
+        &self,
+        workspace: &str,
+        owner: &str,
+        thread: &str,
+    ) -> Result<Option<String>, DbError> {
+        let row = sqlx::query("SELECT r.id FROM runs r JOIN threads t ON t.id = r.thread_id WHERE t.id = $1 AND t.workspace = $2 AND t.owner = $3 AND r.state = 'running' ORDER BY r.started_ms DESC LIMIT 1")
+            .bind(thread)
+            .bind(workspace)
+            .bind(owner)
+            .fetch_optional(self.db.pool())
+            .await?;
+        row.map(|r| r.try_get("id").map_err(DbError::from))
+            .transpose()
+    }
+
+    /// Asks for the running run of the person's thread to stop, whichever server is working on it. `false` when none is going.
+    pub async fn request_stop(
+        &self,
+        workspace: &str,
+        owner: &str,
+        thread: &str,
+    ) -> Result<bool, DbError> {
+        let Some(run) = self.running_run(workspace, owner, thread).await? else {
+            return Ok(false);
+        };
+        let mut tx = self.db.pool().begin().await?;
+        sqlx::query("UPDATE runs SET cancel_requested = 1 WHERE id = $1 AND state = 'running'")
+            .bind(&run)
+            .execute(&mut *tx)
+            .await?;
+        audit::record(
+            &mut tx,
+            workspace,
+            now_ms(),
+            owner,
+            "run.stop",
+            &run,
+            thread,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Says the server working on a run is alive, and whether the run has been asked to stop.
+    pub async fn heartbeat(&self, run_id: &str) -> Result<bool, DbError> {
+        sqlx::query("UPDATE runs SET heartbeat_ms = $1 WHERE id = $2")
+            .bind(now_ms())
+            .bind(run_id)
+            .execute(self.db.pool())
+            .await?;
+        let stop: i64 = sqlx::query("SELECT cancel_requested FROM runs WHERE id = $1")
+            .bind(run_id)
+            .fetch_one(self.db.pool())
+            .await?
+            .try_get("cancel_requested")?;
+        Ok(stop != 0)
+    }
+}
+
+async fn append(
+    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    run_id: &str,
+    kind: &str,
+    data: &str,
+    now: i64,
+) -> Result<(), DbError> {
+    let next: i64 =
+        sqlx::query("SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM run_events WHERE run_id = $1")
+            .bind(run_id)
+            .fetch_one(&mut **tx)
+            .await?
+            .try_get("n")?;
+    sqlx::query(
+        "INSERT INTO run_events (run_id, seq, kind, data, created_ms) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(run_id)
+    .bind(next)
+    .bind(kind)
+    .bind(data)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 async fn insert_message(

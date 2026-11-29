@@ -3,7 +3,7 @@
 use sqlx::Row;
 
 use crate::{
-    Db, DbError,
+    Db, DbError, audit,
     clock::{new_id, now_ms},
 };
 
@@ -110,6 +110,7 @@ impl Agents {
             .execute(&mut *tx)
             .await?;
         insert_version(&mut tx, &id, 1, first, owner, now).await?;
+        audit::record(&mut tx, workspace, now, owner, "agent.create", &id, name).await?;
         tx.commit().await?;
         Ok(Saved::Done(
             self.get(workspace, &id)
@@ -176,26 +177,66 @@ impl Agents {
             .bind(&agent.id)
             .execute(&mut *tx)
             .await?;
+        audit::record(
+            &mut tx,
+            &agent.workspace,
+            now,
+            by,
+            "agent.version",
+            &agent.id,
+            &next.to_string(),
+        )
+        .await?;
         tx.commit().await?;
         Ok(next)
     }
 
     /// Publishes a version, or with 0 takes the agent back from the workspace.
-    pub async fn publish(&self, agent_id: &str, version: i64) -> Result<(), DbError> {
+    pub async fn publish(&self, agent: &Agent, version: i64, by: &str) -> Result<(), DbError> {
+        let now = now_ms();
+        let mut tx = self.db.pool().begin().await?;
         sqlx::query("UPDATE agents SET published_version = $1, updated_ms = $2 WHERE id = $3")
             .bind(version)
-            .bind(now_ms())
-            .bind(agent_id)
-            .execute(self.db.pool())
+            .bind(now)
+            .bind(&agent.id)
+            .execute(&mut *tx)
             .await?;
+        let action = if version == 0 {
+            "agent.unpublish"
+        } else {
+            "agent.publish"
+        };
+        audit::record(
+            &mut tx,
+            &agent.workspace,
+            now,
+            by,
+            action,
+            &agent.id,
+            &version.to_string(),
+        )
+        .await?;
+        tx.commit().await?;
         Ok(())
     }
 
-    pub async fn delete(&self, agent_id: &str) -> Result<(), DbError> {
+    pub async fn delete(&self, agent: &Agent, by: &str) -> Result<(), DbError> {
+        let mut tx = self.db.pool().begin().await?;
         sqlx::query("DELETE FROM agents WHERE id = $1")
-            .bind(agent_id)
-            .execute(self.db.pool())
+            .bind(&agent.id)
+            .execute(&mut *tx)
             .await?;
+        audit::record(
+            &mut tx,
+            &agent.workspace,
+            now_ms(),
+            by,
+            "agent.delete",
+            &agent.id,
+            &agent.name,
+        )
+        .await?;
+        tx.commit().await?;
         Ok(())
     }
 }

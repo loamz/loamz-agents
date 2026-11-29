@@ -11,11 +11,9 @@ use axum::{
 };
 use futures_util::{Stream, StreamExt, pin_mut};
 use loamz_agents_kernel::{Message, Role, RunEvent, Tool, run};
-use loamz_agents_stores::{Busy, Finished, RunAgent, StoredMessage, Thread};
+use loamz_agents_stores::{Busy, Finished, RunAgent, StoredMessage, TERMINAL, Thread};
 use serde::{Deserialize, Serialize};
-use tokio::sync::mpsc;
-use tokio_stream::wrappers::ReceiverStream;
-use tokio_util::sync::CancellationToken;
+use std::time::Duration;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
@@ -271,7 +269,8 @@ async fn get(
     }))
 }
 
-fn sse(event: &RunEvent, run_id: &str) -> Event {
+/// What a run's event is called and what it carries, as it is written in the journal and sent to a stream.
+fn journal(event: &RunEvent, run_id: &str) -> (&'static str, String) {
     let (name, data) = match event {
         RunEvent::Started { model } => (
             "run.started",
@@ -307,61 +306,152 @@ fn sse(event: &RunEvent, run_id: &str) -> Event {
             serde_json::json!({"type": "run.failed", "reason": reason}),
         ),
     };
-    Event::default().event(name).data(data.to_string())
+    (name, data.to_string())
 }
 
-/// Drives one run to its end whether or not anyone is still listening, so an answer is kept even when the client goes away.
-async fn drive(
-    app: Shared,
+/// Written down at least this often, and no larger than this: pieces of an answer go to the journal in batches, not one row a word.
+const FLUSH_EVERY: Duration = Duration::from_millis(400);
+const FLUSH_CHARS: usize = 240;
+
+struct Who {
+    ws: String,
+    owner: String,
     thread: String,
     run_id: String,
-    history: Vec<Message>,
-    tools: Vec<Arc<dyn Tool>>,
-    cancel: CancellationToken,
-    tx: mpsc::Sender<Event>,
-) {
+}
+
+async fn write(app: &Shared, who: &Who, kind: &str, data: &str) {
+    if let Err(e) = app.threads.append_event(&who.run_id, kind, data).await {
+        tracing::error!(error = %e, run = %who.run_id, "could not write a run's event");
+    }
+    let _ = app.wake.send(who.run_id.clone());
+}
+
+/// Drives one run to its end, writing everything it does into the database as it happens. Nobody has to be listening: the answer is
+/// kept, a stream can be opened or re-opened from any server, and a stop is a flag in the database that this loop looks for.
+async fn drive(app: Shared, who: Who, history: Vec<Message>, tools: Vec<Arc<dyn Tool>>) {
     let events = run(app.model.clone(), tools, history, app.limits);
     pin_mut!(events);
+    let mut beat = tokio::time::interval(FLUSH_EVERY);
+    beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut pending = String::new();
     loop {
         let next = tokio::select! {
-            () = cancel.cancelled() => Some(RunEvent::Failed { reason: "stopped".into() }),
+            _ = beat.tick() => {
+                if !pending.is_empty() {
+                    let text = std::mem::take(&mut pending);
+                    write(&app, &who, "message.delta", &serde_json::json!({"type": "message.delta", "text": text}).to_string()).await;
+                }
+                match app.threads.heartbeat(&who.run_id).await {
+                    Ok(true) => Some(RunEvent::Failed { reason: "stopped".into() }),
+                    Ok(false) => continue,
+                    Err(e) => {
+                        tracing::error!(error = %e, run = %who.run_id, "could not tell the database a run is alive");
+                        continue;
+                    }
+                }
+            }
             e = events.next() => e,
         };
         let Some(event) = next else { break };
+        if let RunEvent::Delta { text } = &event {
+            pending.push_str(text);
+            if pending.chars().count() >= FLUSH_CHARS {
+                let text = std::mem::take(&mut pending);
+                write(
+                    &app,
+                    &who,
+                    "message.delta",
+                    &serde_json::json!({"type": "message.delta", "text": text}).to_string(),
+                )
+                .await;
+            }
+            continue;
+        }
+        if !pending.is_empty() {
+            let text = std::mem::take(&mut pending);
+            write(
+                &app,
+                &who,
+                "message.delta",
+                &serde_json::json!({"type": "message.delta", "text": text}).to_string(),
+            )
+            .await;
+        }
+        let (kind, data) = journal(&event, &who.run_id);
         let finished = match &event {
             RunEvent::Completed {
                 transcript, usage, ..
             } => Some(
                 app.threads
                     .finish_run(
-                        &thread,
-                        &run_id,
+                        &who.ws,
+                        &who.owner,
+                        &who.thread,
+                        &who.run_id,
                         Finished::Completed {
                             transcript,
                             usage: *usage,
                         },
+                        &data,
                     )
                     .await,
             ),
             RunEvent::Failed { reason } => Some(
                 app.threads
-                    .finish_run(&thread, &run_id, Finished::Failed { reason })
+                    .finish_run(
+                        &who.ws,
+                        &who.owner,
+                        &who.thread,
+                        &who.run_id,
+                        Finished::Failed { reason },
+                        &data,
+                    )
                     .await,
             ),
             _ => None,
         };
-        if let Some(Err(e)) = &finished {
-            tracing::error!(error = %e, "could not record how a run ended");
-        }
-        // A client that has gone is not an error: the run goes on and its answer is kept.
-        let _ = tx.send(sse(&event, &run_id)).await;
-        if finished.is_some() {
-            break;
+        match finished {
+            Some(result) => {
+                if let Err(e) = result {
+                    tracing::error!(error = %e, run = %who.run_id, "could not record how a run ended");
+                }
+                let _ = app.wake.send(who.run_id.clone());
+                break;
+            }
+            None => write(&app, &who, kind, &data).await,
         }
     }
-    if let Ok(mut running) = app.running.lock() {
-        running.remove(&thread);
-    }
+}
+
+/// A run's events from `after`, as they are written, until the one that ends it. Read from the database, so any server can serve it,
+/// and a client that was cut off can ask again from the last event it saw.
+fn tail(
+    app: Shared,
+    who: Who,
+    after: i64,
+) -> Sse<impl Stream<Item = std::result::Result<Event, Infallible>>> {
+    let stream = async_stream::stream! {
+        let mut cursor = after;
+        let mut wake = app.wake.subscribe();
+        loop {
+            let Ok(Some(batch)) = app.threads.events_after(&who.ws, &who.owner, &who.thread, &who.run_id, cursor).await else { break };
+            let mut ended = false;
+            for e in batch {
+                cursor = e.seq;
+                ended |= TERMINAL.contains(&e.kind.as_str());
+                yield Ok(Event::default().id(e.seq.to_string()).event(e.kind).data(e.data));
+            }
+            if ended {
+                break;
+            }
+            tokio::select! {
+                _ = wake.recv() => {}
+                () = tokio::time::sleep(Duration::from_millis(250)) => {}
+            }
+        }
+    };
+    Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
 /// What the thread's agent says: its instructions, the tools it has and the catalogs it may read; the version it runs as. The plain
@@ -473,13 +563,80 @@ async fn send(
     if let Some(instructions) = setup.instructions {
         history.insert(0, Message::new(Role::System, instructions));
     }
-    let cancel = CancellationToken::new();
-    if let Ok(mut running) = app.running.lock() {
-        running.insert(id.clone(), cancel.clone());
-    }
-    let (tx, rx) = mpsc::channel(64);
-    tokio::spawn(drive(app, id, start.run_id, history, tools, cancel, tx));
-    Ok(Sse::new(ReceiverStream::new(rx).map(Ok)).keep_alive(KeepAlive::default()))
+    let who = Who {
+        ws: m.ws.clone(),
+        owner: m.caller.subject.clone(),
+        thread: id,
+        run_id: start.run_id,
+    };
+    let watch = Who {
+        ws: who.ws.clone(),
+        owner: who.owner.clone(),
+        thread: who.thread.clone(),
+        run_id: who.run_id.clone(),
+    };
+    tokio::spawn(drive(app.clone(), who, history, tools));
+    Ok(tail(app, watch, 0))
+}
+
+#[derive(IntoParams)]
+#[into_params(parameter_in = Path)]
+#[allow(dead_code)]
+struct RunPath {
+    ws: String,
+    /// The thread's id.
+    id: String,
+    /// The run's id (the first event of the stream, `run.started`, says it).
+    run: String,
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct After {
+    /// Only events after this number; each event's `id` is its number. Left out, from the start.
+    after: Option<i64>,
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{ws}/threads/{id}/runs/{run}/events", operation_id = "threads_run_events", tag = "threads", params(RunPath, After),
+    summary = "A run's events again, or the rest of them: the stream a message gave, from where a client stopped.",
+    description = "The same server-sent events as the stream a message gives, read from what was written down; it ends with the event that ends the run. Pass `after` (or the `Last-Event-ID` header) to carry on from the last event seen.",
+    responses(
+        (status = 200, description = "The stream of the run.", body = StreamEvent, content_type = "text/event-stream"),
+        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json")
+    )
+)]
+async fn run_events(
+    State(app): State<Shared>,
+    m: Member,
+    Path((_, id, run)): Path<(String, String, String)>,
+    axum::extract::Query(q): axum::extract::Query<After>,
+    headers: axum::http::HeaderMap,
+) -> Result<Sse<impl Stream<Item = std::result::Result<Event, Infallible>>>> {
+    let after = q
+        .after
+        .or_else(|| {
+            headers
+                .get("last-event-id")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse().ok())
+        })
+        .unwrap_or(0);
+    app.threads
+        .events_after(&m.ws, &m.caller.subject, &id, &run, after)
+        .await?
+        .ok_or(Error::NotFound)?;
+    Ok(tail(
+        app,
+        Who {
+            ws: m.ws,
+            owner: m.caller.subject,
+            thread: id,
+            run_id: run,
+        },
+        after,
+    ))
 }
 
 #[utoipa::path(
@@ -501,11 +658,15 @@ async fn stop(
         .get(&m.ws, &m.caller.subject, &id)
         .await?
         .ok_or(Error::NotFound)?;
-    let token = app.running.lock().ok().and_then(|r| r.get(&id).cloned());
-    token
-        .ok_or_else(|| Error::Conflict("nothing is being answered".into()))?
-        .cancel();
-    Ok(StatusCode::NO_CONTENT)
+    if app
+        .threads
+        .request_stop(&m.ws, &m.caller.subject, &id)
+        .await?
+    {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(Error::Conflict("nothing is being answered".into()))
+    }
 }
 
 #[must_use]
@@ -515,13 +676,17 @@ pub fn routes() -> Routes {
         .post("/api/v1/workspaces/{ws}/threads", create)
         .get("/api/v1/workspaces/{ws}/threads/{id}", get)
         .post("/api/v1/workspaces/{ws}/threads/{id}/messages", send)
+        .get(
+            "/api/v1/workspaces/{ws}/threads/{id}/runs/{run}/events",
+            run_events,
+        )
         .post("/api/v1/workspaces/{ws}/threads/{id}/stop", stop)
 }
 
 /// This area's part of the `OpenAPI` document.
 #[derive(OpenApi)]
 #[openapi(
-    paths(create, list, get, send, stop),
+    paths(create, list, get, send, run_events, stop),
     components(schemas(StreamEvent, Problem))
 )]
 pub struct Doc;

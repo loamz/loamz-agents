@@ -376,7 +376,9 @@ async fn publish(
             req.version
         )));
     }
-    app.agents.publish(&agent.id, req.version).await?;
+    app.agents
+        .publish(&agent, req.version, &m.caller.subject)
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -401,7 +403,7 @@ async fn delete(
             "only the person who made an agent, or a workspace admin, deletes it".into(),
         ));
     }
-    app.agents.delete(&agent.id).await?;
+    app.agents.delete(&agent, &m.caller.subject).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

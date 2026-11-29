@@ -929,6 +929,7 @@ dependencies = [
 name = "loamz-agents-server"
 version = "0.1.0"
 dependencies = [
+ "async-stream",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -947,7 +948,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-stream",
- "tokio-util",
  "tower",
  "tracing",
  "tracing-subscriber",
@@ -961,6 +961,7 @@ version = "0.1.0"
 dependencies = [
  "loamz-agents-kernel",
  "serde_json",
+ "sha2",
  "sqlx",
  "thiserror",
  "tokio",

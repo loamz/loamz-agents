@@ -1,23 +1,23 @@
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 
 use loamz_agents_kernel::{Limits, Model};
-use loamz_agents_stores::{Agents, Threads};
-use tokio_util::sync::CancellationToken;
+use loamz_agents_stores::{Agents, Audit, Threads};
+use tokio::sync::broadcast;
 
 use crate::{auth::Verifier, data::Data};
 
+/// Nothing a person could lose is held here: runs, their events, stops and the audit are in the database. What is here is how to reach
+/// the database, Data and the model, and a nudge for streams that are waiting (the database is read again on a timer either way).
 pub struct App {
     pub threads: Threads,
     pub agents: Agents,
+    pub audit: Audit,
     pub model: Arc<dyn Model>,
     pub verifier: Verifier,
     pub data: Arc<Data>,
     pub limits: Limits,
-    /// The runs going now, by thread, so that one can be stopped.
-    pub running: Mutex<HashMap<String, CancellationToken>>,
+    /// The id of a run that has new events, so a stream that waits wakes at once.
+    pub wake: broadcast::Sender<String>,
 }
 
 pub type Shared = Arc<App>;

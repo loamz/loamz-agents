@@ -11,7 +11,9 @@
 )]
 
 use loamz_agents_kernel::{Message, Role, ToolCall, Usage};
-use loamz_agents_stores::{Agents, Busy, Db, Finished, NewVersion, RunAgent, Saved, Threads};
+use loamz_agents_stores::{
+    Agents, Audit, Busy, Db, Finished, NewVersion, RunAgent, Saved, Threads,
+};
 use serde_json::json;
 
 async fn db() -> Db {
@@ -50,6 +52,8 @@ async fn a_run_keeps_what_was_asked_and_what_was_answered() {
         .expect("opened");
     assert_eq!(start.history.len(), 1);
     t.finish_run(
+        "w1",
+        "ana",
         &thread.id,
         &start.run_id,
         Finished::Completed {
@@ -59,6 +63,7 @@ async fn a_run_keeps_what_was_asked_and_what_was_answered() {
                 output_tokens: 1,
             },
         },
+        "{}",
     )
     .await
     .expect("finish");
@@ -114,12 +119,15 @@ async fn tool_calls_and_their_answers_are_kept_in_order_and_given_back_to_the_mo
         Message::assistant("It is 3.", vec![]),
     ];
     t.finish_run(
+        "w1",
+        "ana",
         &thread.id,
         &start.run_id,
         Finished::Completed {
             transcript: &transcript,
             usage: Usage::default(),
         },
+        "{}",
     )
     .await
     .expect("finish");
@@ -171,9 +179,16 @@ async fn a_thread_takes_one_run_at_a_time() {
             .expect_err("busy"),
         Busy::Running
     );
-    t.finish_run(&thread.id, &first.run_id, Finished::Failed { reason: "no" })
-        .await
-        .expect("finish");
+    t.finish_run(
+        "w1",
+        "ana",
+        &thread.id,
+        &first.run_id,
+        Finished::Failed { reason: "no" },
+        "{}",
+    )
+    .await
+    .expect("finish");
     assert!(
         t.begin_run("w1", "ana", &thread.id, "two", "m", &plain())
             .await
@@ -215,7 +230,7 @@ async fn an_agent_has_versions_that_never_change_and_one_is_published() {
         .await
         .expect("v2");
     assert_eq!(v2, 2);
-    agents.publish(&agent.id, 1).await.expect("publish");
+    agents.publish(&agent, 1, "ana").await.expect("publish");
     assert_eq!(
         agents.list("w1", "bob").await.expect("list").len(),
         1,
@@ -240,7 +255,7 @@ async fn an_agent_has_versions_that_never_change_and_one_is_published() {
         tools
     );
     assert_eq!(agents.versions(&agent.id).await.expect("vs").len(), 2);
-    agents.publish(&agent.id, 0).await.expect("unpublish");
+    agents.publish(&agent, 0, "ana").await.expect("unpublish");
     assert!(agents.list("w1", "bob").await.expect("list").is_empty());
 }
 
@@ -271,4 +286,156 @@ async fn a_name_is_taken_once_per_workspace_and_agents_do_not_cross_workspaces()
         agents.get("w1", &other.id).await.expect("get").is_none(),
         "a workspace cannot reach another's agent by id"
     );
+}
+
+#[tokio::test]
+async fn a_run_writes_its_events_in_order_and_only_its_person_can_read_them() {
+    let t = threads().await;
+    let thread = t.create("w1", "ana", "", "").await.expect("create");
+    let run = t
+        .begin_run("w1", "ana", &thread.id, "hi", "m", &plain())
+        .await
+        .expect("db")
+        .expect("opened");
+    t.append_event(&run.run_id, "run.started", "{\"a\":1}")
+        .await
+        .expect("append");
+    t.append_event(&run.run_id, "message.delta", "{\"text\":\"x\"}")
+        .await
+        .expect("append");
+    t.finish_run(
+        "w1",
+        "ana",
+        &thread.id,
+        &run.run_id,
+        Finished::Failed { reason: "no" },
+        "{\"reason\":\"no\"}",
+    )
+    .await
+    .expect("finish");
+    let all = t
+        .events_after("w1", "ana", &thread.id, &run.run_id, 0)
+        .await
+        .expect("db")
+        .expect("theirs");
+    assert_eq!(
+        all.iter()
+            .map(|e| (e.seq, e.kind.as_str()))
+            .collect::<Vec<_>>(),
+        vec![(1, "run.started"), (2, "message.delta"), (3, "run.failed")],
+        "the end of the run is written with its state"
+    );
+    let rest = t
+        .events_after("w1", "ana", &thread.id, &run.run_id, 2)
+        .await
+        .expect("db")
+        .expect("theirs");
+    assert_eq!(rest.len(), 1);
+    assert!(
+        t.events_after("w1", "bob", &thread.id, &run.run_id, 0)
+            .await
+            .expect("db")
+            .is_none()
+    );
+    assert!(
+        t.events_after("w2", "ana", &thread.id, &run.run_id, 0)
+            .await
+            .expect("db")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_stop_is_a_flag_in_the_database_that_the_server_working_on_the_run_sees() {
+    let t = threads().await;
+    let thread = t.create("w1", "ana", "", "").await.expect("create");
+    assert!(
+        !t.request_stop("w1", "ana", &thread.id).await.expect("db"),
+        "nothing is running"
+    );
+    let run = t
+        .begin_run("w1", "ana", &thread.id, "hi", "m", &plain())
+        .await
+        .expect("db")
+        .expect("opened");
+    assert!(!t.heartbeat(&run.run_id).await.expect("db"));
+    assert!(
+        !t.request_stop("w1", "bob", &thread.id).await.expect("db"),
+        "not bob's"
+    );
+    assert!(t.request_stop("w1", "ana", &thread.id).await.expect("db"));
+    assert!(
+        t.heartbeat(&run.run_id).await.expect("db"),
+        "the flag is seen"
+    );
+}
+
+#[tokio::test]
+async fn every_change_is_in_the_audit_chain_and_a_changed_entry_shows() {
+    let database = db().await;
+    let (agents, threads, audit) = (
+        Agents::new(database.clone()),
+        Threads::new(database.clone()),
+        Audit::new(database.clone()),
+    );
+    let none: Vec<String> = vec![];
+    let Saved::Done(agent) = agents
+        .create("w1", "ana", "a", &definition("x", &none, &none))
+        .await
+        .expect("create")
+    else {
+        panic!("taken")
+    };
+    agents
+        .add_version(&agent, &definition("y", &none, &none), "ana")
+        .await
+        .expect("v2");
+    agents.publish(&agent, 2, "ana").await.expect("publish");
+    let thread = threads
+        .create("w1", "ana", "", &agent.id)
+        .await
+        .expect("thread");
+    let run = threads
+        .begin_run("w1", "ana", &thread.id, "hi", "m", &plain())
+        .await
+        .expect("db")
+        .expect("opened");
+    threads
+        .finish_run(
+            "w1",
+            "ana",
+            &thread.id,
+            &run.run_id,
+            Finished::Failed { reason: "x" },
+            "{}",
+        )
+        .await
+        .expect("finish");
+    agents.delete(&agent, "ana").await.expect("delete");
+    let entries = audit.list("w1", 0, 100).await.expect("list");
+    assert_eq!(
+        entries
+            .iter()
+            .map(|e| e.action.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "agent.create",
+            "agent.version",
+            "agent.publish",
+            "run.start",
+            "run.fail",
+            "agent.delete"
+        ]
+    );
+    assert!(entries.iter().all(|e| e.actor == "ana"));
+    assert_eq!(audit.verify("w1").await.expect("verify"), None);
+    assert!(
+        audit.list("w2", 0, 100).await.expect("list").is_empty(),
+        "another workspace has its own chain"
+    );
+    sqlx::query("UPDATE audit SET actor = 'mallory' WHERE workspace = 'w1' AND seq = 3")
+        .execute(database.pool())
+        .await
+        .expect("tamper");
+    assert_eq!(audit.verify("w1").await.expect("verify"), Some(3));
 }

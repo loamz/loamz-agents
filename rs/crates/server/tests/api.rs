@@ -597,3 +597,80 @@ async fn an_unpublished_agent_can_be_tried_by_its_maker_only_and_a_deleted_one_e
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT);
 }
+
+#[tokio::test]
+async fn a_runs_events_can_be_read_again_or_carried_on_from_the_last_one_seen_and_only_by_its_person()
+ {
+    let s = server(None).await;
+    let ana = token("ana");
+    let id = s.call("POST", W, Some(&ana), None).await.json()["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let sent = s
+        .call(
+            "POST",
+            &format!("{W}/{id}/messages"),
+            Some(&ana),
+            Some(json!({"text": "hello"})),
+        )
+        .await;
+    let run = sent.events()[0].1["run_id"]
+        .as_str()
+        .expect("run id")
+        .to_owned();
+    let path = format!("{W}/{id}/runs/{run}/events");
+    let again = s.call("GET", &path, Some(&ana), None).await;
+    assert_eq!(again.status, StatusCode::OK);
+    assert_eq!(
+        again
+            .events()
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect::<Vec<_>>(),
+        ["run.started", "message.delta", "run.completed"]
+    );
+    assert_eq!(
+        again.events().pop().expect("last").1["text"],
+        "you gave 1 messages"
+    );
+    // Carried on from where a client was cut off: by number, or by the header a browser sends.
+    let rest = s
+        .call("GET", &format!("{path}?after=1"), Some(&ana), None)
+        .await;
+    assert_eq!(
+        rest.events()
+            .into_iter()
+            .map(|(n, _)| n)
+            .collect::<Vec<_>>(),
+        ["message.delta", "run.completed"]
+    );
+    assert!(rest.body.contains("id: 2"), "{}", rest.body);
+    // Not another person's, not another workspace's, not another thread's.
+    assert_eq!(
+        s.call("GET", &path, Some(&token("bob")), None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        s.call(
+            "GET",
+            &format!("/api/v1/workspaces/w2/threads/{id}/runs/{run}/events"),
+            Some(&ana),
+            None
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        s.call(
+            "GET",
+            &format!("{W}/{id}/runs/nope/events"),
+            Some(&ana),
+            None
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+}
