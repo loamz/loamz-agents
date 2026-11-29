@@ -8,7 +8,7 @@ remote sglang/vLLM deployment) to serve the vision-language model.
 
 Layout detection inside this pipeline is STILL classic Paddle models — only
 the text/OCR recognition step is handed off to the VL model over HTTP (via
-whatever :class:`~loamz.engine.models.llama.types.PoolWorker` the
+whatever :class:`~loamz.server.reader.llama.types.PoolWorker` the
 pool hands this engine).
 That's why this module still needs ``_disable_mkldnn()``/
 ``_parallelize_crop_image_regions()`` from ``paddle_classic.py``, and why
@@ -32,16 +32,16 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from loamz.engine.documents import ExtractionResult
-from loamz.engine.models.llama.types import (
-    InferencePool,
-    PoolWorker,
-)
+from loamz.server.reader.documents import ExtractionResult
 from loamz.server.reader.engines.paddle_classic import (
     _disable_mkldnn,
     _finalize_markdown_for_pipeline,
     _pages_from_results_for_pipeline,
     _parallelize_crop_image_regions,
+)
+from loamz.server.reader.llama.types import (
+    InferencePool,
+    PoolWorker,
 )
 
 logger = logging.getLogger(__name__)

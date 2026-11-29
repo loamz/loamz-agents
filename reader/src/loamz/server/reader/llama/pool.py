@@ -1,6 +1,5 @@
-"""``LocalLlamaServerPool`` / ``RemoteInferencePool``: the two :class:`~loamz.engine.models.llama.types.InferencePool`
-implementations every consumer (the reader's PaddleOCR-VL engine, the data server's ``inference`` role in local
-mode) dispatches inference through.
+"""``LocalLlamaServerPool`` / ``RemoteInferencePool``: the two :class:`~loamz.server.reader.llama.types.InferencePool`
+implementations the reader's PaddleOCR-VL engine uses to dispatch inference.
 
 ``LocalLlamaServerPool`` spawns and supervises N real ``llama-server``
 subprocess children (one per GPU, or one CPU child) via
@@ -24,8 +23,9 @@ import os
 import signal
 from dataclasses import dataclass, field
 
-from loamz.engine.models.http import answers
-from loamz.engine.models.llama.types import InferenceEndpoint, PoolWorker
+import httpx
+
+from loamz.server.reader.llama.types import InferenceEndpoint, PoolWorker
 
 logger = logging.getLogger(__name__)
 
@@ -205,10 +205,15 @@ class LocalLlamaServerPool:
     async def _wait_healthy(self, port: int) -> bool:
         deadline = asyncio.get_event_loop().time() + self._startup_timeout_s
         url = f"http://127.0.0.1:{port}/health"
-        while asyncio.get_event_loop().time() < deadline:
-            if await answers(url, timeout=5.0):
-                return True
-            await asyncio.sleep(_HEALTH_POLL_INTERVAL_S)
+        async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
+            while asyncio.get_event_loop().time() < deadline:
+                try:
+                    async with client.stream("GET", url) as response:
+                        if response.is_success:
+                            return True
+                except httpx.RequestError:
+                    pass
+                await asyncio.sleep(_HEALTH_POLL_INTERVAL_S)
         return False
 
     async def _start_worker(self, index: int, device: str) -> None:

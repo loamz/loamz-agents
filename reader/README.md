@@ -1,7 +1,7 @@
 # loamz-reader
 
 The document reader of Loamz: reads an upload (PDF, Office, OpenDocument, HTML, text, images) into an `ExtractionResult`
-(`loamz.engine.documents`) over HTTP: `POST /v1/extract`, `GET /v1/health`. The main engine for scans and complex pages is
+(`loamz.server.reader.documents`) over HTTP: `POST /v1/extract`, `GET /v1/health`. The main engine for scans and complex pages is
 **PaddleOCR-VL-1.6** (official GGUF from `PaddlePaddle/PaddleOCR-VL-1.6-GGUF`, served by llama.cpp's `llama-server`) with Paddle's
 layout models; PDFs with a text layer and Office files are read by the built-in reader without it. Paddle publishes no Rust way to run
 the pipeline, so this stays a Python service.

@@ -14,11 +14,11 @@ from pathlib import Path
 
 import pytest
 
-from loamz.engine.models.llama.pool import (
+from loamz.server.reader.llama.pool import (
     LocalLlamaServerPool,
     RemoteInferencePool,
 )
-from loamz.engine.models.llama.types import InferenceEndpoint, PoolWorker
+from loamz.server.reader.llama.types import InferenceEndpoint, PoolWorker
 
 _STUB = str(Path(__file__).parent / "_stub_llama_server.py")
 

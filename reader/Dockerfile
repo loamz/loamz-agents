@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # loamz-reader: the document reader (PaddleOCR-VL and the built-in PDF/Office reading) over HTTP.
 #
-# Build from the repository root (the reader depends on server/engine):
+# Build from the repository root:
 #   docker build -f reader/Dockerfile -t loamz-reader .
 #
 # Default image is the raw-text engine (no Paddle, no models): small, CPU-only, and enough for text-layer
@@ -10,10 +10,7 @@ FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS build
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 
-# The reader is outside the uv workspace and depends on the engine by path (`../server/engine` from /app).
-# The engine is an editable path dependency, so its source must be present before the first resolve.
 COPY reader/pyproject.toml reader/uv.lock reader/README.md ./
-COPY server/engine /server/engine
 
 # Resolve and install the locked dependencies (no Paddle extras: raw_text only).
 RUN --mount=type=cache,target=/root/.cache/uv \

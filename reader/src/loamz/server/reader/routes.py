@@ -14,7 +14,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
-from loamz.engine.documents import ExtractionResult
+from loamz.server.reader.documents import ExtractionResult
 
 from . import dispatch
 from .engines.base import ExtractionEngine

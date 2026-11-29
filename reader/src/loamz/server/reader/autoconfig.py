@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from loamz.engine.models.llama.hardware import HardwareProfile
+from loamz.server.reader.llama.hardware import HardwareProfile
 
 # GPU eligibility threshold (MiB). NOT 3500 -- Paddle's own allocator showed
 # real run-to-run variance of a few hundred MB in this session's testing;

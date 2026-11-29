@@ -3,10 +3,10 @@ name: Reader
 # The document reader (`reader/`, Python 3.13: PaddlePaddle). The Paddle models are not downloaded here; their tests are skipped.
 on:
   pull_request:
-    paths: ["reader/**", "server/engine/**", ".github/workflows/reader.yml"]
+    paths: ["reader/**", ".github/workflows/reader.yml"]
   push:
     branches: [main]
-    paths: ["reader/**", "server/engine/**", ".github/workflows/reader.yml"]
+    paths: ["reader/**", ".github/workflows/reader.yml"]
 
 concurrency:
   group: reader-${{ github.event.pull_request.number || github.ref }}

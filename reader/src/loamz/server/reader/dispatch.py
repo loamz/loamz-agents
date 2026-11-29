@@ -13,8 +13,8 @@ from __future__ import annotations
 import logging
 from pathlib import PurePath
 
-from loamz.engine.documents import ExtractionResult, Strategy
-from loamz.engine.documents.reading.sniff import Format, sniff
+from loamz.server.reader.documents import ExtractionResult, Strategy
+from loamz.server.reader.documents.reading.sniff import Format, sniff
 
 from . import convert
 from .engines.base import ExtractionEngine

@@ -163,7 +163,7 @@ class _FakeHardwareProfile:
 
 
 def _mock_hardware_detect(monkeypatch: pytest.MonkeyPatch, *, free_mib: int) -> None:
-    import loamz.engine.models.llama.hardware as hardware_mod
+    import loamz.server.reader.llama.hardware as hardware_mod
 
     profile = _FakeHardwareProfile(gpus=[_FakeGpu(free_mib=free_mib)])
     monkeypatch.setattr(hardware_mod, "detect", lambda: profile)
@@ -241,7 +241,7 @@ async def test_vl_cpu_mode_never_calls_hardware_detect(
     """No GPU device in layout_device_for_worker -> _admit_gpu_workers'
     early-return path -- hardware.detect() (real subprocess/pynvml calls on
     a real deployment) must not run at all for a pure-CPU worker."""
-    import loamz.engine.models.llama.hardware as hardware_mod
+    import loamz.server.reader.llama.hardware as hardware_mod
 
     def _fail_if_called():
         raise AssertionError("hardware.detect() must not be called for a CPU worker")
@@ -265,7 +265,7 @@ async def test_remote_endpoint_skips_vram_admission_entirely(
 ) -> None:
     """A remote pool's VRAM is someone else's process to arbitrate --
     admission must not run (or matter) for the remote-endpoint path."""
-    import loamz.engine.models.llama.hardware as hardware_mod
+    import loamz.server.reader.llama.hardware as hardware_mod
 
     def _fail_if_called():
         raise AssertionError("hardware.detect() must not be called for a remote endpoint")

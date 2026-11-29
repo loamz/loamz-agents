@@ -1,6 +1,6 @@
 """``ExtractionEngine`` — the layout engines a pod can serve (PaddleOCR-VL, PP-StructureV3) and the built-in reader, behind one method.
 
-Every engine answers with the library's own ``ExtractionResult`` (``loamz.engine.documents``): that type *is* the wire format of
+Every engine answers with the library's own ``ExtractionResult`` (``loamz.server.reader.documents``): that type *is* the wire format of
 ``POST /v1/extract``. The service reads Office, HTML, text and the like with the built-in reader whatever the engine is
 (``dispatch.py``); an engine here is asked only about PDFs and images, where layout, tables, charts and recognition matter.
 
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 
-from loamz.engine.documents import ExtractionResult
+from loamz.server.reader.documents import ExtractionResult
 
 
 @runtime_checkable

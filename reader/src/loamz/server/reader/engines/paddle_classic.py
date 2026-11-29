@@ -33,7 +33,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from loamz.engine.documents import ExtractedImage, ExtractedPage, ExtractionResult
+from loamz.server.reader.documents import ExtractedImage, ExtractedPage, ExtractionResult
 
 # Layout regions extracted as discrete image crops
 _IMAGE_LABELS = {"chart", "table", "figure", "image"}
