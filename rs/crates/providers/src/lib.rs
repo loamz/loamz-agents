@@ -1,6 +1,7 @@
-//! The model vendors. One adapter over the `genai` library (`OpenAI`, `Anthropic`, `Gemini` and others behind one client) gives each of them as
-//! a `Model` of the kernel and an `Embedder` of the knowledge crate; nothing else in the server names a vendor.
+//! The model vendors. Each is a thin client over the vendor's own REST API (`reqwest`, `serde`: nothing else touches a key or a prompt),
+//! given as a `Model` of the kernel and an `Embedder` of the knowledge crate. Nothing else in the server names a vendor. A client that sees
+//! every secret and every question is code we read and test ourselves, not a dependency we hope is safe.
 
-pub mod genai_adapter;
+pub mod openai;
 
-pub use genai_adapter::{GenAi, GenAiEmbedder};
+pub use openai::{OpenAi, OpenAiEmbedder};

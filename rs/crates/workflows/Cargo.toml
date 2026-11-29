@@ -4,6 +4,7 @@ description = "Loamz Agents: what a workflow is and what runs next. Pure: no dat
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 rust-version.workspace = true
 
 [lints]

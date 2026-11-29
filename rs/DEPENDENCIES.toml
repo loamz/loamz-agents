@@ -1,0 +1,81 @@
+# Every direct dependency of this workspace, and who stands behind it. The rule (owner, 2026-11-29): a library is official or backed by a
+# popular community team; anything else is written here, not imported, because a dependency runs inside the process that holds the keys
+# and a library nobody else reads is a supply-chain risk we cannot review later. `scripts/check-deps.py` fails when a direct dependency
+# is missing from this file or has no `backed_by`; `cargo deny check` covers advisories, licences and sources.
+# To add one: add its entry here in the same change, saying who backs it and why we need it. Prefer ten lines of our own code to a crate.
+
+[async-stream]
+backed_by = "tokio-rs (the Tokio project)"
+why = "streams written as plain async code"
+[async-trait]
+backed_by = "dtolnay (the author of serde and thiserror)"
+why = "async methods in traits we hold as objects"
+[axum]
+backed_by = "tokio-rs (the Tokio project)"
+why = "the HTTP server"
+[base64]
+backed_by = "marshallpierce, a top-20 crate maintained for a decade"
+why = "test keys only (dev)"
+[futures-util]
+backed_by = "rust-lang (futures-rs)"
+why = "stream adapters"
+[http-body-util]
+backed_by = "hyperium (the hyper project)"
+why = "reading response bodies in tests (dev)"
+[jsonwebtoken]
+backed_by = "de facto standard for JWTs in Rust (260M downloads), one maintainer: accepted, the use is 40 lines in auth.rs"
+why = "checking a Keycloak token against the realm's keys"
+[minijinja]
+backed_by = "mitsuhiko (author of Jinja and Flask), used by Sentry and Hugging Face"
+why = "filling a workflow step's prompt from input and earlier answers"
+[petgraph]
+backed_by = "the petgraph organisation (release team), 640M downloads"
+why = "checking that a workflow's steps have no cycle"
+[rand]
+backed_by = "rust-random (the Rust Random project)"
+why = "test keys only (dev)"
+[reqwest]
+backed_by = "hyperium ecosystem, maintained by the author of hyper"
+why = "every outgoing HTTP call: the model, Keycloak, Loamz Data"
+[rsa]
+backed_by = "RustCrypto"
+why = "test keys only (dev); not in any shipped binary"
+[serde]
+backed_by = "serde-rs"
+why = "reading and writing JSON"
+[serde_json]
+backed_by = "serde-rs"
+why = "JSON"
+[sha2]
+backed_by = "RustCrypto"
+why = "the audit chain's hashes and the token cache's keys"
+[sqlx]
+backed_by = "launchbadge, used by most Rust services with a database"
+why = "SQLite and PostgreSQL with the same SQL"
+[thiserror]
+backed_by = "dtolnay"
+why = "error types"
+[tokio]
+backed_by = "tokio-rs (the Tokio project)"
+why = "the async runtime"
+[tokio-stream]
+backed_by = "tokio-rs (the Tokio project)"
+why = "turning a channel into a stream"
+[tower]
+backed_by = "tower-rs, part of the Tokio ecosystem"
+why = "calling the router in tests (dev)"
+[tracing]
+backed_by = "tokio-rs (the Tokio project)"
+why = "logs"
+[tracing-subscriber]
+backed_by = "tokio-rs (the Tokio project)"
+why = "log output"
+[utoipa]
+backed_by = "the de facto OpenAPI generator for Rust (69M downloads), one maintainer: accepted, the document is a build output a test checks, so it can be replaced"
+why = "the API document made from the handlers"
+[uuid]
+backed_by = "uuid-rs"
+why = "ids"
+[yaml_serde]
+backed_by = "the YAML organisation (github.com/yaml/yaml-serde), the maintained successor of serde_yaml"
+why = "writing the API document as YAML"

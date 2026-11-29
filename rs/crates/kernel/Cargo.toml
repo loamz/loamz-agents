@@ -4,6 +4,7 @@ description = "Loamz Agents: the agent loop and the contracts it runs against. K
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 rust-version.workspace = true
 
 [lints]

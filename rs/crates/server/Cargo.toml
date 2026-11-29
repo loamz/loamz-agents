@@ -4,6 +4,7 @@ description = "Loamz Agents: the REST API. The only crate that knows HTTP."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 rust-version.workspace = true
 
 [lib]
@@ -16,10 +17,15 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+default = ["sqlite", "postgres"]
+sqlite = ["loamz-agents-stores/sqlite"]
+postgres = ["loamz-agents-stores/postgres"]
+
 [dependencies]
 loamz-agents-kernel = { path = "../kernel" }
 loamz-agents-providers = { path = "../providers" }
-loamz-agents-stores = { path = "../stores" }
+loamz-agents-stores = { path = "../stores", default-features = false }
 loamz-agents-workflows = { path = "../workflows" }
 axum = "0.8"
 async-stream = "0.3"

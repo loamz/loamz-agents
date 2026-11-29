@@ -4,19 +4,27 @@ description = "Loamz Agents: what is kept, in SQLite or PostgreSQL with the same
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 rust-version.workspace = true
 
 [lints]
 workspace = true
 
+[features]
+# SQLite is for development, tests and a single-person setup; a production build is PostgreSQL only and does not contain SQLite's C code
+# (`cargo build --release --no-default-features --features postgres`).
+default = ["sqlite", "postgres"]
+sqlite = ["sqlx/sqlite"]
+postgres = ["sqlx/postgres"]
+
 [dependencies]
 loamz-agents-kernel = { path = "../kernel" }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "any", "sqlite", "postgres", "migrate", "macros"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "migrate", "macros"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "any", "sqlite"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

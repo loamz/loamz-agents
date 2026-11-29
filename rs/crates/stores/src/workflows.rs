@@ -146,7 +146,7 @@ impl Workflows {
     }
 
     pub async fn list(&self, workspace: &str, person: &str) -> Result<Vec<Workflow>, DbError> {
-        let rows = sqlx::query(&format!("SELECT {WORKFLOW} FROM workflows w WHERE w.workspace = $1 AND (w.owner = $2 OR w.published_version > 0) ORDER BY w.name"))
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {WORKFLOW} FROM workflows w WHERE w.workspace = $1 AND (w.owner = $2 OR w.published_version > 0) ORDER BY w.name")))
             .bind(workspace)
             .bind(person)
             .fetch_all(self.db.pool())
@@ -155,9 +155,9 @@ impl Workflows {
     }
 
     pub async fn get(&self, workspace: &str, id: &str) -> Result<Option<Workflow>, DbError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {WORKFLOW} FROM workflows w WHERE w.workspace = $1 AND w.id = $2"
-        ))
+        )))
         .bind(workspace)
         .bind(id)
         .fetch_optional(self.db.pool())
@@ -315,7 +315,7 @@ impl Workflows {
         person: &str,
         limit: i64,
     ) -> Result<Vec<Run>, DbError> {
-        let rows = sqlx::query(&format!("SELECT {RUN} FROM workflow_runs WHERE workspace = $1 AND started_by = $2 ORDER BY created_ms DESC, id LIMIT $3"))
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {RUN} FROM workflow_runs WHERE workspace = $1 AND started_by = $2 ORDER BY created_ms DESC, id LIMIT $3")))
             .bind(workspace)
             .bind(person)
             .bind(limit)
@@ -331,7 +331,7 @@ impl Workflows {
         person: &str,
         id: &str,
     ) -> Result<Option<Run>, DbError> {
-        let row = sqlx::query(&format!("SELECT {RUN} FROM workflow_runs WHERE workspace = $1 AND id = $2 AND (started_by = $3 OR workflow_id IN (SELECT id FROM workflows WHERE owner = $3))"))
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {RUN} FROM workflow_runs WHERE workspace = $1 AND id = $2 AND (started_by = $3 OR workflow_id IN (SELECT id FROM workflows WHERE owner = $3))")))
             .bind(workspace)
             .bind(id)
             .bind(person)
@@ -358,9 +358,9 @@ impl Workflows {
 
     /// The runs that are still going, whichever workspace.
     pub async fn active_runs(&self) -> Result<Vec<Run>, DbError> {
-        let rows = sqlx::query(&format!(
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {RUN} FROM workflow_runs WHERE state = 'running' ORDER BY created_ms"
-        ))
+        )))
         .fetch_all(self.db.pool())
         .await?;
         rows.iter().map(run_of).collect()

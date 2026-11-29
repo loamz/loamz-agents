@@ -28,7 +28,12 @@ impl Db {
     pub async fn connect(url: &str) -> Result<Self, DbError> {
         DRIVERS.call_once(install_default_drivers);
         let sqlite = url.starts_with("sqlite:");
-        if !sqlite && !url.starts_with("postgres:") && !url.starts_with("postgresql:") {
+        let postgres = url.starts_with("postgres:") || url.starts_with("postgresql:");
+        // A build without a database's feature does not have its code, so its address is refused here rather than failing later.
+        if (sqlite && !cfg!(feature = "sqlite"))
+            || (postgres && !cfg!(feature = "postgres"))
+            || (!sqlite && !postgres)
+        {
             return Err(DbError::Unsupported);
         }
         // SQLite takes one writer at a time: one connection avoids "database is locked".

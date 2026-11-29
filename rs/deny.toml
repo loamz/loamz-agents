@@ -1,0 +1,28 @@
+# cargo-deny for Loamz Agents (https://embarkstudios.github.io/cargo-deny/). `cargo deny check`; the owner's rule is in DEPENDENCIES.toml.
+
+# What ships: the production build (PostgreSQL only, no dev-dependencies). SQLite and the test-only crates are in the development build,
+# which is not what runs for customers.
+[graph]
+exclude-dev = true
+no-default-features = true
+features = ["postgres"]
+
+[advisories]
+# A crate the maintainers have given up on is as much a risk as a bug: unmaintained crates fail the check too.
+unmaintained = "all"
+# Nothing is ignored. (RUSTSEC-2023-0071, the Marvin attack on `rsa`, is in a test-only crate that the production graph above leaves out.)
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "Unicode-3.0", "Zlib", "CDLA-Permissive-2.0", "Apache-2.0 WITH LLVM-exception"]
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Only crates.io: no git dependencies and no other registries, so what is built is what was published and can be audited.
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

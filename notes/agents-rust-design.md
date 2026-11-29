@@ -31,6 +31,9 @@ Tenant isolation first: every store query carries the tenant; a test lists every
 - **C5** switch: Agents console (Next.js) and Loamz Chat call the Rust server; the Python server, `loamz-engine` and the old tests are deleted in one commit.
 Gate for C5: a real chat with tools and a table read inside its catalog limit, tenant tests, memory and startup budgets like Data's (`scripts/budget.sh`).
 
+## Dependencies (security first)
+Official or popular-community-backed libraries only; everything else is our own small code. Model access is our own thin clients over `reqwest` (the code that sees every key and prompt is code we read), not a multi-vendor crate; keys never appear in an error. The list is `rs/DEPENDENCIES.toml`; the gates are `scripts/check-deps.py`, `cargo deny check`, `cargo audit`. A production build is PostgreSQL only (`--no-default-features --features postgres`) and contains no SQLite C code.
+
 ## Where knowledge and memory live (decided 2026-11-29)
 Human-written files are the source of truth; the database holds state and what is derived from files. Vectors: the same database (pgvector on PostgreSQL, `sqlite-vec` on SQLite) behind one `VectorIndex` trait, so a chunk, its embedding, its owner and its audit entry are one transaction; a dedicated vector database can sit behind the trait if scale ever needs it. Graph: node and edge tables with recursive queries (Apache AGE later if needed). Full text: `tsvector` and FTS5, combined with vectors for hybrid search. Markdown knowledge base: files in a Data volume (governed, permissioned, audited by Data; people edit them with their own tools); the database keeps only the index, rebuilt when files change. Agent memory: database rows scoped to agent, person or workspace with an embedding, exportable as markdown into a volume.
 

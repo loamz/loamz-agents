@@ -138,7 +138,7 @@ impl Threads {
 
     /// The person's threads in the workspace, the one touched last first.
     pub async fn list(&self, workspace: &str, owner: &str) -> Result<Vec<Thread>, DbError> {
-        let rows = sqlx::query(&format!("SELECT {THREAD} FROM threads WHERE workspace = $1 AND owner = $2 ORDER BY updated_ms DESC, id"))
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {THREAD} FROM threads WHERE workspace = $1 AND owner = $2 ORDER BY updated_ms DESC, id")))
             .bind(workspace)
             .bind(owner)
             .fetch_all(self.db.pool())
@@ -153,9 +153,9 @@ impl Threads {
         owner: &str,
         id: &str,
     ) -> Result<Option<Thread>, DbError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {THREAD} FROM threads WHERE id = $1 AND workspace = $2 AND owner = $3"
-        ))
+        )))
         .bind(id)
         .bind(workspace)
         .bind(owner)

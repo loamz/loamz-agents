@@ -121,7 +121,7 @@ impl Agents {
 
     /// The agents of a workspace, by name. A person sees the ones they made and the ones that are published.
     pub async fn list(&self, workspace: &str, person: &str) -> Result<Vec<Agent>, DbError> {
-        let rows = sqlx::query(&format!("SELECT {AGENT} FROM agents a WHERE a.workspace = $1 AND (a.owner = $2 OR a.published_version > 0) ORDER BY a.name"))
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!("SELECT {AGENT} FROM agents a WHERE a.workspace = $1 AND (a.owner = $2 OR a.published_version > 0) ORDER BY a.name")))
             .bind(workspace)
             .bind(person)
             .fetch_all(self.db.pool())
@@ -130,9 +130,9 @@ impl Agents {
     }
 
     pub async fn get(&self, workspace: &str, id: &str) -> Result<Option<Agent>, DbError> {
-        let row = sqlx::query(&format!(
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {AGENT} FROM agents a WHERE a.workspace = $1 AND a.id = $2"
-        ))
+        )))
         .bind(workspace)
         .bind(id)
         .fetch_optional(self.db.pool())

@@ -4,6 +4,7 @@ description = "Loamz Agents: finding the right passages. Chunking, ranking and t
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 rust-version.workspace = true
 
 [lints]
@@ -11,6 +12,4 @@ workspace = true
 
 [dependencies]
 async-trait = "0.1"
-bm25 = "2"
-text-splitter = { version = "0.33", features = ["markdown"] }
 thiserror = "2"

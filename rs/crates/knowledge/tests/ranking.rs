@@ -6,24 +6,28 @@ use loamz_agents_knowledge::{
 };
 
 #[test]
-fn markdown_is_cut_into_bounded_chunks_that_overlap_and_stay_in_order() {
+fn text_is_packed_by_paragraph_cut_at_sentences_when_too_long_and_neighbours_share_a_unit() {
     let chunker = Chunker {
-        max_chars: 80,
-        overlap_chars: 20,
+        max_chars: 60,
+        overlap_units: 1,
     };
-    let text = "# Title\n\nShort paragraph.\n\n## Part two\n\nOne sentence here. Another sentence follows. A third one ends it. And a fourth comes after that.";
+    let text = "# Title\n\nShort paragraph.\n\nOne sentence here. Another sentence follows. A third one ends it. And a fourth comes after that.";
     let chunks = chunker.chunks(text);
     assert!(chunks.len() >= 3, "{chunks:?}");
     assert!(
-        chunks.iter().all(|c| c.text.chars().count() <= 80),
+        chunks.iter().all(|c| c.text.chars().count() <= 70),
         "{chunks:?}"
     );
     assert_eq!(
         chunks.iter().map(|c| c.position).collect::<Vec<_>>(),
         (0..chunks.len()).collect::<Vec<_>>()
     );
-    assert!(chunks[0].text.contains("Title"));
+    assert!(chunks[0].text.starts_with("# Title"));
+    // The last unit of a chunk is the first of the next.
+    let first_of_second = chunks[1].text.split("\n\n").next().expect("a unit");
+    assert!(chunks[0].text.ends_with(first_of_second), "{chunks:?}");
     assert!(Chunker::default().chunks("  \n\n ").is_empty());
+    assert_eq!(Chunker::default().chunks("One paragraph only.").len(), 1);
 }
 
 #[test]

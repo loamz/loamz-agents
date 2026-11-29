@@ -1,4 +1,4 @@
-//! The adapter against a server that speaks `OpenAI`'s streaming format (a test server: the real service is tried by the ignored test).
+//! The client against a server that speaks `OpenAI`'s streaming format (a test server: the real service is tried by the ignored test).
 #![allow(
     clippy::expect_used,
     clippy::type_complexity,
@@ -15,7 +15,7 @@ use futures_util::StreamExt;
 use loamz_agents_kernel::{
     Message, Model, ModelEvent, ModelRequest, Role, ToolCall, ToolSpec, Usage,
 };
-use loamz_agents_providers::{GenAi, genai_adapter::Vendor};
+use loamz_agents_providers::OpenAi;
 
 async fn serve(app: Router) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -48,13 +48,7 @@ async fn text_arrives_in_pieces_and_the_usage_closes_it() {
         post(move || async move { ([("content-type", "text/event-stream")], sse) }),
     ))
     .await;
-    let model = GenAi::new(
-        "test-model",
-        "k",
-        Some(&format!("{base}/v1/")),
-        Some(Vendor::OpenAiChat),
-    )
-    .expect("client");
+    let model = OpenAi::new(&base, "k".into(), "test-model");
     let events: Vec<_> = model.stream(ask()).map(|e| e.expect("ok")).collect().await;
     assert_eq!(
         events,
@@ -91,13 +85,7 @@ async fn a_tool_call_arrives_in_pieces_and_is_given_whole_and_the_request_carrie
         }),
     ))
     .await;
-    let model = GenAi::new(
-        "m",
-        "k",
-        Some(&format!("{base}/v1/")),
-        Some(Vendor::OpenAiChat),
-    )
-    .expect("client");
+    let model = OpenAi::new(&base, "k".into(), "m");
     let mut request = ask();
     request.tools = vec![ToolSpec {
         name: "add".into(),
@@ -157,13 +145,7 @@ async fn a_refused_key_is_reported_without_quoting_the_key() {
         }),
     ))
     .await;
-    let model = GenAi::new(
-        "m",
-        "k",
-        Some(&format!("{base}/v1/")),
-        Some(Vendor::OpenAiChat),
-    )
-    .expect("client");
+    let model = OpenAi::new(&base, "k".into(), "m");
     let first = model.stream(ask()).next().await.expect("an item");
     let message = first.expect_err("an error").to_string();
     assert!(!message.contains("sk-"), "{message}");
@@ -183,13 +165,7 @@ async fn a_vendor_error_is_passed_on_in_its_words() {
         }),
     ))
     .await;
-    let model = GenAi::new(
-        "m",
-        "k",
-        Some(&format!("{base}/v1/")),
-        Some(Vendor::OpenAiChat),
-    )
-    .expect("client");
+    let model = OpenAi::new(&base, "k".into(), "m");
     let err = model
         .stream(ask())
         .next()
@@ -204,7 +180,7 @@ async fn a_vendor_error_is_passed_on_in_its_words() {
 #[ignore = "calls the real service with a key"]
 async fn the_real_service_answers() {
     let key = std::env::var("LOAMZ_TEST_OPENAI_KEY").expect("LOAMZ_TEST_OPENAI_KEY");
-    let model = GenAi::new("gpt-5.4-mini", &key, None, Some(Vendor::OpenAiChat)).expect("client");
+    let model = OpenAi::new("https://api.openai.com", key, "gpt-5.4-mini");
     let request = ModelRequest {
         messages: vec![Message::new(
             Role::User,
@@ -234,7 +210,7 @@ async fn the_real_service_answers() {
 #[ignore = "calls the real service with a key"]
 async fn the_real_service_asks_for_a_tool() {
     let key = std::env::var("LOAMZ_TEST_OPENAI_KEY").expect("LOAMZ_TEST_OPENAI_KEY");
-    let model = GenAi::new("gpt-5.4-mini", &key, None, Some(Vendor::OpenAiChat)).expect("client");
+    let model = OpenAi::new("https://api.openai.com", key, "gpt-5.4-mini");
     let request = ModelRequest {
         messages: vec![Message::new(
             Role::User,
@@ -263,5 +239,50 @@ async fn the_real_service_asks_for_a_tool() {
             .as_i64()
             .zip(call.arguments["b"].as_i64()),
         Some((1234, 8765))
+    );
+}
+
+#[tokio::test]
+async fn texts_become_vectors_of_length_one_in_the_order_given() {
+    use loamz_agents_knowledge::Embedder;
+    let base = serve(Router::new().route(
+        "/v1/embeddings",
+        post(|| async {
+            // The vendor may answer out of order; the index says which text each is for.
+            axum::Json(serde_json::json!({"data": [{"index": 1, "embedding": [0.0, 3.0]}, {"index": 0, "embedding": [3.0, 4.0]}]}))
+        }),
+    ))
+    .await;
+    let embedder = loamz_agents_providers::OpenAiEmbedder::new(&base, "k".into(), "m");
+    let v = embedder
+        .embed(&["a".into(), "b".into()])
+        .await
+        .expect("vectors");
+    assert_eq!(v[0], vec![0.6, 0.8]);
+    assert_eq!(v[1], vec![0.0, 1.0]);
+}
+
+#[tokio::test]
+async fn an_embedding_failure_does_not_quote_the_key() {
+    use loamz_agents_knowledge::Embedder;
+    let base = serve(Router::new().route(
+        "/v1/embeddings",
+        post(|| async {
+            (
+                StatusCode::UNAUTHORIZED,
+                "{\"error\":{\"message\":\"Incorrect API key provided: sk-abc***xyz\"}}",
+            )
+                .into_response()
+        }),
+    ))
+    .await;
+    let err = loamz_agents_providers::OpenAiEmbedder::new(&base, "k".into(), "m")
+        .embed(&["a".into()])
+        .await
+        .expect_err("refused");
+    assert!(
+        !err.0.contains("sk-") && err.0.contains("refused"),
+        "{}",
+        err.0
     );
 }

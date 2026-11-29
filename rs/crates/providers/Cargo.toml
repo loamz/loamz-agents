@@ -1,9 +1,10 @@
 [package]
 name = "loamz-agents-providers"
-description = "Loamz Agents: the model vendors, each behind the kernel's `Model` trait (through the `genai` library)."
+description = "Loamz Agents: the model vendors, each a thin client over the vendor's REST API behind the kernel's `Model` trait."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+publish = false
 rust-version.workspace = true
 
 [lints]
@@ -15,7 +16,8 @@ loamz-agents-knowledge = { path = "../knowledge" }
 async-stream = "0.3"
 async-trait = "0.1"
 futures-util = "0.3"
-genai = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
