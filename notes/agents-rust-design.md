@@ -31,7 +31,9 @@ Tenant isolation first: every store query carries the tenant; a test lists every
 - **C5** switch: Agents console (Next.js) and Loamz Chat call the Rust server; the Python server, `loamz-engine` and the old tests are deleted in one commit.
 Gate for C5: a real chat with tools and a table read inside its catalog limit, tenant tests, memory and startup budgets like Data's (`scripts/budget.sh`).
 
+## Where knowledge and memory live (decided 2026-11-29)
+Human-written files are the source of truth; the database holds state and what is derived from files. Vectors: the same database (pgvector on PostgreSQL, `sqlite-vec` on SQLite) behind one `VectorIndex` trait, so a chunk, its embedding, its owner and its audit entry are one transaction; a dedicated vector database can sit behind the trait if scale ever needs it. Graph: node and edge tables with recursive queries (Apache AGE later if needed). Full text: `tsvector` and FTS5, combined with vectors for hybrid search. Markdown knowledge base: files in a Data volume (governed, permissioned, audited by Data; people edit them with their own tools); the database keeps only the index, rebuilt when files change. Agent memory: database rows scoped to agent, person or workspace with an embedding, exportable as markdown into a volume.
+
 ## Open questions for the owner (none block C1)
 1. Provider crate or own thin client for OpenAI (leaning own: the surface is small and streaming and tool calls are the whole job).
-2. Vectors: pgvector only (PostgreSQL) or also `sqlite-vec` for the single-file dev setup (leaning both behind one trait).
-3. Where the shared server crate lives (`loamz-rs/crates/loamz-kernel`) and how Data adopts it without breaking its rule of no Agents code.
+2. Where the shared server crate lives (`loamz-rs/crates/loamz-kernel`) and how Data adopts it without breaking its rule of no Agents code.
