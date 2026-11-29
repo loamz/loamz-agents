@@ -9,6 +9,7 @@ pub mod engine;
 pub mod error;
 pub mod http;
 pub mod knowledge;
+pub mod mcp;
 pub mod member;
 pub mod openapi;
 pub mod state;
@@ -29,6 +30,7 @@ pub fn routes() -> Routes {
         .merge(audit::routes())
         .merge(budget::routes())
         .merge(knowledge::routes())
+        .merge(mcp::routes())
 }
 
 /// The router, with the state it serves.

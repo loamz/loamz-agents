@@ -327,11 +327,34 @@ async fn write(app: &Shared, who: &Who, kind: &str, data: &str) {
     let _ = app.wake.send(who.run_id.clone());
 }
 
+/// Starts the loop of a run in a task of its own, read through a channel: waiting on it next to the heartbeat's timer then never drops a
+/// wait that is half done (a tool's database read, say).
+fn start(
+    app: &Shared,
+    tools: Vec<Arc<dyn Tool>>,
+    history: Vec<Message>,
+) -> (
+    tokio::task::JoinHandle<()>,
+    tokio::sync::mpsc::Receiver<RunEvent>,
+) {
+    let (sender, events) = tokio::sync::mpsc::channel(32);
+    let (model, limits) = (app.model.clone(), app.limits);
+    let producer = tokio::spawn(async move {
+        let stream = run(model, tools, history, limits);
+        pin_mut!(stream);
+        while let Some(event) = stream.next().await {
+            if sender.send(event).await.is_err() {
+                break;
+            }
+        }
+    });
+    (producer, events)
+}
+
 /// Drives one run to its end, writing everything it does into the database as it happens. Nobody has to be listening: the answer is
 /// kept, a stream can be opened or re-opened from any server, and a stop is a flag in the database that this loop looks for.
 async fn drive(app: Shared, who: Who, history: Vec<Message>, tools: Vec<Arc<dyn Tool>>) {
-    let events = run(app.model.clone(), tools, history, app.limits);
-    pin_mut!(events);
+    let (producer, mut events) = start(&app, tools, history);
     let mut beat = tokio::time::interval(FLUSH_EVERY);
     beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut pending = String::new();
@@ -351,7 +374,7 @@ async fn drive(app: Shared, who: Who, history: Vec<Message>, tools: Vec<Arc<dyn 
                     }
                 }
             }
-            e = events.next() => e,
+            e = events.recv() => e,
         };
         let Some(event) = next else { break };
         if let RunEvent::Delta { text } = &event {
@@ -422,6 +445,8 @@ async fn drive(app: Shared, who: Who, history: Vec<Message>, tools: Vec<Arc<dyn 
             None => write(&app, &who, kind, &data).await,
         }
     }
+    // A stopped run's loop is not left running.
+    producer.abort();
 }
 
 /// A run's events from `after`, as they are written, until the one that ends it. Read from the database, so any server can serve it,
@@ -551,6 +576,13 @@ async fn send(
                 catalogs: setup.catalogs,
                 collections: setup.knowledge,
             }));
+        }
+        if setup
+            .tool_names
+            .iter()
+            .any(|name| crate::mcp::qualified_name(name).is_some())
+        {
+            tools.extend(app.mcp.for_run(&m.ws, &setup.tool_names).await?);
         }
         tools
     };

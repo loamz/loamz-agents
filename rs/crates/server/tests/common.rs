@@ -43,7 +43,7 @@ use loamz_agents_server::{
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Budgets, Db, Knowledge, Threads, Workflows};
+use loamz_agents_stores::{Agents, Audit, Budgets, Connections, Db, Knowledge, Threads, Workflows};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -132,6 +132,7 @@ pub enum Mode {
     /// Asks for the `query` tool on its first turn, then says what the tool answered.
     QueriesThenSays,
     SearchesThenSays,
+    McpThenSays,
 }
 
 pub struct Scripted {
@@ -168,6 +169,8 @@ impl Model for Scripted {
             }
             let (name, arguments) = if self.mode == Mode::SearchesThenSays {
                 ("search_knowledge", json!({"question": "tulips"}))
+            } else if self.mode == Mode::McpThenSays {
+                ("mcp.library.hello", json!({"name": "Ada"}))
             } else {
                 ("query", json!({"sql": "SELECT n FROM shop.main.sales"}))
             };
@@ -364,6 +367,17 @@ pub async fn server(gate: Option<Arc<Notify>>) -> Server {
 }
 
 pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
+    server_with_mcp(gate, mode, None).await
+}
+
+pub async fn server_with_mcp(
+    gate: Option<Arc<Notify>>,
+    mode: Mode,
+    mcp: Option<(
+        loamz_agents_mcp::Endpoints,
+        Arc<dyn loamz_agents_server::mcp::SecretStore>,
+    )>,
+) -> Server {
     let dir = std::env::temp_dir().join(format!("loamz-agents-api-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let file = dir.join(format!(
@@ -392,6 +406,14 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
         },
         threads: Threads::new(db.clone()).reserving(1000),
         budgets: Budgets::new(db.clone()),
+        mcp: Arc::new(match mcp {
+            Some((endpoints, secrets)) => loamz_agents_server::mcp::Mcp::with_endpoints(
+                Connections::new(db.clone()),
+                endpoints,
+                Some(secrets),
+            ),
+            None => loamz_agents_server::mcp::Mcp::new(Connections::new(db.clone()), vec![], None),
+        }),
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),

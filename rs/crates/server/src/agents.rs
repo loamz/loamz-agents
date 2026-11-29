@@ -168,12 +168,13 @@ async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> 
             "instructions are 1 to {MAX_INSTRUCTIONS} characters"
         )));
     }
-    if let Some(unknown) = definition
-        .tools
-        .iter()
-        .find(|t| !NAMES.contains(&t.as_str()))
-    {
-        return Err(Error::Invalid(format!("there is no tool named {unknown}")));
+    if definition.tools.len() > 32 {
+        return Err(Error::Invalid("select at most 32 tools".into()));
+    }
+    for tool in &definition.tools {
+        if !NAMES.contains(&tool.as_str()) && !app.mcp.tool_exists(&m.ws, tool).await? {
+            return Err(Error::Invalid("a selected tool does not exist".into()));
+        }
     }
     if definition.catalogs.len() > MAX_CATALOGS
         || definition
@@ -221,8 +222,8 @@ fn may_change(agent: &Agent, m: &Member) -> Result<()> {
     summary = "The tools an agent can be given.",
     responses((status = 200, description = "The tools.", body = ToolList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
-async fn tools(_m: Member) -> Json<ToolList> {
-    let items = [
+async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
+    let mut items: Vec<_> = [
         (
             "search_knowledge",
             "Finds relevant passages in the agent’s collections.",
@@ -243,7 +244,14 @@ async fn tools(_m: Member) -> Json<ToolList> {
         description: description.into(),
     })
     .collect();
-    Json(ToolList { items })
+    items.extend(
+        app.mcp
+            .tools(&m.ws)
+            .await?
+            .into_iter()
+            .map(|(name, description)| ToolView { name, description }),
+    );
+    Ok(Json(ToolList { items }))
 }
 
 #[utoipa::path(

@@ -1,5 +1,7 @@
 //! `OpenAI`'s chat completions, streamed. A thin typed client: the whole job is one request and a server-sent event stream.
 
+use std::collections::HashMap;
+
 use async_stream::try_stream;
 use futures_util::StreamExt;
 use loamz_agents_kernel::{
@@ -7,6 +9,7 @@ use loamz_agents_kernel::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 /// The key is never printed: this type has no `Debug`.
 pub struct OpenAi {
@@ -69,6 +72,16 @@ struct PendingCall {
     arguments: String,
 }
 
+/// `OpenAI` function names do not allow the dots in a qualified MCP name.
+fn wire_name(name: &str) -> String {
+    if name.starts_with("mcp.") {
+        let digest = format!("{:x}", Sha256::digest(name.as_bytes()));
+        format!("mcp_{}", &digest[..60])
+    } else {
+        name.into()
+    }
+}
+
 /// How the vendor wants a message.
 fn wire(m: &Message) -> Value {
     match m.role {
@@ -79,7 +92,7 @@ fn wire(m: &Message) -> Value {
             "tool_calls": m.calls.iter().map(|c| json!({
                 "id": c.id,
                 "type": "function",
-                "function": {"name": c.name, "arguments": c.arguments.to_string()},
+                "function": {"name": wire_name(&c.name), "arguments": c.arguments.to_string()},
             })).collect::<Vec<_>>(),
         }),
         role => json!({"role": role.as_str(), "content": m.text}),
@@ -129,11 +142,17 @@ impl Model for OpenAi {
             "max_completion_tokens": request.max_output_tokens,
             "messages": request.messages.iter().map(wire).collect::<Vec<_>>(),
         });
+        let aliases: HashMap<_, _> = request
+            .tools
+            .iter()
+            .filter(|t| t.name.starts_with("mcp."))
+            .map(|t| (wire_name(&t.name), t.name.clone()))
+            .collect();
         if !request.tools.is_empty() {
             body["tools"] = request
                 .tools
                 .iter()
-                .map(|t| json!({"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.parameters}}))
+                .map(|t| json!({"type": "function", "function": {"name": wire_name(&t.name), "description": t.description, "parameters": t.parameters}}))
                 .collect();
         }
         Box::pin(try_stream! {
@@ -165,7 +184,8 @@ impl Model for OpenAi {
                         for c in calls.drain(..) {
                             // Arguments that are not JSON go to the tool as nothing; the tool says what it needs and the model tries again.
                             let arguments = serde_json::from_str(&c.arguments).unwrap_or(Value::Null);
-                            yield ModelEvent::Call(ToolCall { id: c.id, name: c.name, arguments });
+                            let name = aliases.get(&c.name).cloned().unwrap_or(c.name);
+                            yield ModelEvent::Call(ToolCall { id: c.id, name, arguments });
                         }
                         yield ModelEvent::Done(usage);
                         return;

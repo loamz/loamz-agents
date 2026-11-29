@@ -24,6 +24,7 @@ postgres = ["loamz-agents-stores/postgres"]
 
 [dependencies]
 loamz-agents-knowledge = { path = "../knowledge" }
+loamz-agents-mcp = { path = "../mcp" }
 loamz-agents-kernel = { path = "../kernel" }
 loamz-agents-providers = { path = "../providers" }
 loamz-agents-stores = { path = "../stores", default-features = false }
@@ -46,6 +47,8 @@ utoipa = { version = "6", features = ["yaml"] }
 yaml_serde = "0.10"
 
 [dev-dependencies]
+loamz-agents-mcp = { path = "../mcp", features = ["test-support"] }
+rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
 base64 = "0.22"
 rand = "0.8"
 rsa = { version = "0.9", features = ["pem"] }
