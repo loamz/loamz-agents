@@ -135,6 +135,7 @@ class AutomationsStore:
     def __init__(self, database: Database) -> None:
         self._db = database
         self._ready = False
+        self._agents = AgentsStore(database)
 
     async def _tx(self):  # noqa: ANN202
         if not self._ready:
@@ -242,7 +243,7 @@ class AutomationsStore:
         self, a: Automation, firing_id: str, key: str, cause: str, workspace: str
     ) -> bool:
         """Claim the trigger once and acquire its workspace slot before dispatch."""
-        await AgentsStore(self._db).workspace_limits(a.tenant_id, workspace)
+        await self._agents.workspace_limits(a.tenant_id, workspace)
         async with await self._tx() as tx:
             await tx.lock(f"automation-workspace:{a.tenant_id}:{workspace}")
             current = await tx.fetchone(

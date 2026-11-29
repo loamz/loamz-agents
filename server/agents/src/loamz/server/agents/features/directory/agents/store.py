@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 from typing import Any
@@ -90,11 +91,16 @@ class AgentsStore:
     def __init__(self, database: Database) -> None:
         self._db = database
         self._ready = False
+        self._migrating = asyncio.Lock()
 
     async def _ensure(self) -> None:
-        if not self._ready:
-            await migrate(self._db, COMPONENT, SCRIPTS)
-            self._ready = True
+        if self._ready:
+            return
+        # Two first calls at once must not both run the scripts (an ALTER TABLE cannot be applied twice).
+        async with self._migrating:
+            if not self._ready:
+                await migrate(self._db, COMPONENT, SCRIPTS)
+                self._ready = True
 
     async def _tx(self) -> Any:
         await self._ensure()

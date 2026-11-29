@@ -26,3 +26,9 @@ TimeoutError
 
   That stack is from startup, not a traceback from pytest. The statement creates the existing migration bookkeeping table and runs before the P3b migration.
 - Ruff check and format check passed for the 18 touched Python files. The spec was regenerated. The explicit reservation cleanup added after the test timeout has static checks only.
+
+## Lead's review (after Codex)
+- Both suites run by the lead: Agents 435 passed, runtime 1643 passed (the earlier 120 s timeouts were the machine, not the code).
+- Fixed: the cost limit check on real spend had been removed from `_enforce_budget`, so a model whose prices or limits are unknown had no dollar limit at all (`test_cost_budget_stops_the_run`); it is back, beside the reservation (the reservation is the stronger limit when prices and limits are known).
+- Fixed: `AgentsStore._ensure` could run its migration twice when two first calls came at once (duplicate column `abilities` in the automation claim test); it is now behind a lock, and the automations store keeps one `AgentsStore` instead of making one per call.
+- Still open (as Codex said): erase verified across every store, and loop depth needs the event's origin from Data's feed (a Data change: the feed does not carry the run that caused an event).

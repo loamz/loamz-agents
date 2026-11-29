@@ -387,7 +387,7 @@ class RunContext:
         return [budget for budget in (own, inherited) if budget is not None]
 
     async def _enforce_budget(self, *, strict: bool) -> None:
-        """Check token and step limits against the entire execution tree."""
+        """Check token, cost and step limits against the entire execution tree."""
         account = await self._store.run_accounts_exhausted(RunId(self.run_id), strict=strict)
         if account is not None:
             raise BudgetExhaustedError(f"Budget account {account} is exhausted")
@@ -407,6 +407,12 @@ class RunContext:
             if over(spent.tokens, budget.max_tokens):
                 raise BudgetExhaustedError(
                     f"Token budget exceeded: {spent.tokens} {'>' if strict else '>='} {budget.max_tokens}"
+                )
+            # Real spend, checked before a call (no new call at the cap) and after it (a call that took the run over fails it). The
+            # reservation made before a call is the stronger limit when the model's prices and limits are known; this is what remains when they are not.
+            if over(spent.cost_usd, budget.max_cost_usd):
+                raise BudgetExhaustedError(
+                    f"Cost budget exceeded: ${spent.cost_usd:.4f} {'>' if strict else '>='} ${budget.max_cost_usd:.4f}"
                 )
             if over(spent.turns, budget.max_turns):
                 raise BudgetExhaustedError(
