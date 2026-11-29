@@ -594,6 +594,8 @@ paths:
     post:
       tags:
       - knowledge
+      summary: 'Index the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.'
+      description: At most 32 files of 20 MiB each, 100 MiB together. A file that cannot be read is left out and named; the others are indexed. The call waits while files are read.
       operationId: collections_import
       parameters:
       - name: ws
@@ -614,15 +616,15 @@ paths:
         required: true
       responses:
         '201':
-          description: Indexed files.
+          description: What was indexed and what was left out.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/DocumentView'
+                $ref: '#/components/schemas/Imported'
         '404':
           description: Collection or volume not found.
+        '503':
+          description: The document reader, Data or the model provider is not reachable.
   /api/v1/workspaces/{ws}/collections/{id}/search:
     post:
       tags:
@@ -2252,6 +2254,52 @@ components:
         volume:
           type: string
       additionalProperties: false
+    Imported:
+      type: object
+      required:
+      - documents
+      - left_out
+      - incomplete
+      properties:
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/DocumentView'
+        incomplete:
+          type: array
+          items:
+            $ref: '#/components/schemas/Incomplete'
+        left_out:
+          type: array
+          items:
+            $ref: '#/components/schemas/LeftOut'
+          description: Files in the folder that were not indexed; every one is named.
+    Incomplete:
+      type: object
+      description: A file indexed without some of its pages.
+      required:
+      - path
+      - unread_pages
+      properties:
+        path:
+          type: string
+        unread_pages:
+          type: array
+          items:
+            type: integer
+            format: int32
+            minimum: 0
+    LeftOut:
+      type: object
+      description: A file an import did not index, and why.
+      required:
+      - path
+      - reason
+      properties:
+        path:
+          type: string
+        reason:
+          type: string
     McpConnection:
       type: object
       required:

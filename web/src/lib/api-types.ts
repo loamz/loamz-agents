@@ -200,6 +200,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Index the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.
+         * @description At most 32 files of 20 MiB each, 100 MiB together. A file that cannot be read is left out and named; the others are indexed. The call waits while files are read.
+         */
         post: operations["collections_import"];
         delete?: never;
         options?: never;
@@ -764,6 +768,22 @@ export interface components {
         Import: {
             path: string;
             volume: string;
+        };
+        Imported: {
+            documents: components["schemas"]["DocumentView"][];
+            incomplete: components["schemas"]["Incomplete"][];
+            /** @description Files in the folder that were not indexed; every one is named. */
+            left_out: components["schemas"]["LeftOut"][];
+        };
+        /** @description A file indexed without some of its pages. */
+        Incomplete: {
+            path: string;
+            unread_pages: number[];
+        };
+        /** @description A file an import did not index, and why. */
+        LeftOut: {
+            path: string;
+            reason: string;
         };
         McpConnection: {
             /** Format: int64 */
@@ -1836,17 +1856,24 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Indexed files. */
+            /** @description What was indexed and what was left out. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentView"][];
+                    "application/json": components["schemas"]["Imported"];
                 };
             };
             /** @description Collection or volume not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The document reader, Data or the model provider is not reachable. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

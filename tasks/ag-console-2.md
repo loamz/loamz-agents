@@ -22,5 +22,5 @@ The Data console's Agents area (`web/src/screens/agents`, `knowledge`, `workflow
 
 ## Added after the brief
 8. **Workflow data access** (admins): `workflow_identity_get/set/clear` (a Data service principal token, write-only) in Settings, and on a workflow version `workflow_data_access_get/approve/revoke`: show the pinned agents with their tools and catalogs before the Approve button, and say plainly that whoever can start an approved workflow can make its agents read what the identity was granted.
-9. **Do not build Knowledge screens yet** (item 1): where knowledge lives is being decided. Skip it and say so in the handoff.
+9. **Knowledge is Agents' own** (decided): build item 1. `collections_import` answers `{documents, left_out: [{path, reason}], incomplete: [{path, unread_pages}]}`: show all three. It reads PDF, Office, OpenDocument, HTML, CSV, JSON, images and text; it can take minutes, so show that it is working.
 10. **Erase**: `erasures_create` in Settings (admins), with a confirm that says it cannot be undone. A 409 means a conversation is still being answered; offer to try again.

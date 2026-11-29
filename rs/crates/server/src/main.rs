@@ -1,7 +1,8 @@
 use std::{process::ExitCode, sync::Arc, time::Duration};
 
 use loamz_agents_kernel::Limits;
-use loamz_agents_providers::{OpenAi, OpenAiEmbedder};
+use loamz_agents_knowledge::{DocumentReader, PlainText, Readers};
+use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder};
 use loamz_agents_server::{
     auth::Verifier,
     data::{Data, Exchange},
@@ -114,8 +115,20 @@ async fn serve() -> Result<(), String> {
     let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
     let embedding_model =
         setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
+    // Plain text is read here; everything else by the document reader, when there is one.
+    let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
+    match setting("LOAMZ_AGENTS_READER_URL") {
+        Some(url) => readers.push(Arc::new(HttpReader::new(
+            &url,
+            secret("LOAMZ_AGENTS_READER_TOKEN")?,
+        ))),
+        None => tracing::warn!(
+            "LOAMZ_AGENTS_READER_URL is not set: knowledge imports read only text and Markdown"
+        ),
+    }
     let app = Arc::new(App {
         knowledge: KnowledgeApi {
+            reader: Arc::new(Readers(readers)),
             store: Knowledge::new(db.clone()),
             embedder: Arc::new(OpenAiEmbedder::new(&base, key.clone(), &embedding_model)),
         },

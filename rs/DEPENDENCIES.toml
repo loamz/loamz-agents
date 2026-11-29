@@ -15,7 +15,7 @@ backed_by = "tokio-rs (the Tokio project)"
 why = "the HTTP server"
 [base64]
 backed_by = "marshallpierce, a top-20 crate maintained for a decade"
-why = "test keys only (dev)"
+why = "files sent to the document reader; test keys"
 [futures-util]
 backed_by = "rust-lang (futures-rs)"
 why = "stream adapters"

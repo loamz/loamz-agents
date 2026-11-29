@@ -1,4 +1,4 @@
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::too_many_lines)]
 mod common;
 
 use axum::http::StatusCode;
@@ -33,7 +33,26 @@ async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
         )
         .await;
     assert_eq!(import.status, StatusCode::CREATED, "{}", import.body);
-    assert_eq!(import.json().as_array().expect("documents").len(), 1);
+    let imported = import.json();
+    let sources: Vec<_> = imported["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .map(|d| d["source"].as_str().expect("source").to_owned())
+        .collect();
+    assert_eq!(sources, ["flowers/tulips.md", "flowers/report.pdf"]);
+    // What was not indexed is named, with why; a file with a page that could not be read says which.
+    assert_eq!(
+        imported["left_out"],
+        json!([
+            {"path": "flowers/scan.pdf", "reason": "this file is damaged"},
+            {"path": "flowers/song.mp3", "reason": "not a kind of file that is read"}
+        ])
+    );
+    assert_eq!(
+        imported["incomplete"],
+        json!([{"path": "flowers/report.pdf", "unread_pages": [2]}])
+    );
     let search = json!({"question":"tulips"});
     let found = s
         .call(

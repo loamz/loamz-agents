@@ -354,12 +354,26 @@ async fn fake_world(
                 (axum::http::StatusCode::OK, Json(json!({"id": "r1", "state": "succeeded", "result": {"columns": [{"name": "n", "type": "bigint"}], "rows": [[42]], "truncated": false}})))
             }),
         )
+        // The document reader's one call.
+        .route("/v1/extract",
+            post(|headers: HeaderMap, Json(body): Json<Value>| async move {
+                if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer reader-token") {
+                    return (StatusCode::UNAUTHORIZED, Json(Value::Null));
+                }
+                assert!(body["content_base64"].as_str().is_some_and(|c| !c.is_empty()));
+                let answer = match body["filename"].as_str() {
+                    Some("report.pdf") => json!({"success": true, "markdown": "<!-- page 1 -->\n\nOrchids need shade.", "pages": [{"page_number": 1}, {"page_number": 2, "needs_ocr": true}]}),
+                    _ => json!({"success": false, "error": "this file is damaged"}),
+                };
+                (StatusCode::OK, Json(answer))
+            }),
+        )
         .route("/api/v1/workspaces/{ws}/volumes/{volume}/files",
             get(|headers: HeaderMap| async move {
                 if !volume_read(&headers) {
                     return (StatusCode::NOT_FOUND, Json(Value::Null));
                 }
-                (StatusCode::OK, Json(json!({"items": [{"path": "flowers/tulips.md", "size": 25}, {"path": "notes/private.md", "size": 25}]})))
+                (StatusCode::OK, Json(json!({"items": [{"path": "flowers/tulips.md", "size": 25}, {"path": "flowers/report.pdf", "size": 25}, {"path": "flowers/scan.pdf", "size": 25}, {"path": "flowers/song.mp3", "size": 25}, {"path": "notes/private.md", "size": 25}]})))
             }),
         )
         .route("/api/v1/workspaces/{ws}/volumes/{volume}/files/{*path}",
@@ -424,6 +438,13 @@ pub async fn server_with_mcp(
     let (keycloak, data) = fake_world(seen.clone(), exchanges.clone()).await;
     let app = Arc::new(App {
         knowledge: KnowledgeApi {
+            reader: Arc::new(loamz_agents_knowledge::Readers(vec![
+                Arc::new(loamz_agents_knowledge::PlainText),
+                Arc::new(loamz_agents_providers::HttpReader::new(
+                    &data,
+                    Some("reader-token".into()),
+                )),
+            ])),
             store: Knowledge::new(db.clone()),
             embedder: Arc::new(TestEmbedder),
         },

@@ -69,3 +69,14 @@ Every audited transaction first writes the workspace's row in `workspace_locks` 
 ## Erasing a person (added 2026-11-29)
 
 `POST /workspaces/{ws}/erasures` (the person, or an admin): their messages, run events, titles, workflow inputs and outputs, and unpublished agents and workflows go, in one transaction; published things stay, owned by `erased`. Run rows keep token counts. The audit trail is not rewritten.
+
+## Documents (decided 2026-11-29)
+
+Agents reads general files itself; Loamz Data may offer a more accurate way of its own. One contract (`knowledge::read::DocumentReader`) with an adapter per engine:
+
+- plain text and Markdown: read in the server;
+- everything else: the **document reader service** (`reader/`, Python 3.13), `POST /v1/extract`. Its main engine for scans and complex pages is **PaddleOCR-VL-1.6** (official GGUF, llama.cpp), with Paddle's layout models; text PDFs, Office, OpenDocument and HTML are read by the built-in reader. Paddle publishes no Rust way, so it stays Python.
+
+Settings: `LOAMZ_AGENTS_READER_URL`, `LOAMZ_AGENTS_READER_TOKEN(_FILE)`. Without it, imports read only text and Markdown and say which files they left out.
+
+Limits now: an import is synchronous (32 files, 20 MiB each), and search loads a collection into memory. Large collections need an import job and search in the database.
