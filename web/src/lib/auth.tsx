@@ -232,7 +232,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [token, workspace, setWorkspace]);
 
-  // Probe admin access on current workspace (budget_get returns 404 for non-admins)
+  // What the person is in the workspace: it decides which admin screens are shown.
   useEffect(() => {
     if (!token || !workspace || !serverMe) {
       setIsWorkspaceAdmin(false);
@@ -245,11 +245,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     const api = createAgentsClient(token);
     void (async () => {
-      const res = await api.GET("/api/v1/workspaces/{ws}/budget", {
+      const res = await api.GET("/api/v1/workspaces/{ws}/standing", {
         params: { path: { ws: workspace } },
       });
       if (!cancelled) {
-        setIsWorkspaceAdmin(Boolean(res.data && !res.error));
+        setIsWorkspaceAdmin(res.data?.role === "admin");
       }
     })();
     return () => {

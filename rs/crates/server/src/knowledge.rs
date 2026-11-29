@@ -597,9 +597,16 @@ async fn import(
         token: &token,
         catalogs: None,
     };
-    let selected: Vec<_> = files
-        .list(&access, &req.volume)
-        .await?
+    let listed = match files.list(&access, &req.volume).await {
+        // Data answers "not found" also when it may not be read, by the person or by this application acting for them.
+        Err(Error::NotFound) if app.data.is_some() => {
+            return Err(Error::Invalid(
+                "the volume was not found, or may not be read: both you and the Loamz Agents application need READ VOLUME on it, with USE CATALOG and USE SCHEMA".into(),
+            ));
+        }
+        listed => listed?,
+    };
+    let selected: Vec<_> = listed
         .into_iter()
         .filter(|f| clean_path(&f.path))
         .filter(|f| {

@@ -1667,6 +1667,37 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/standing:
+    get:
+      tags:
+      - workspaces
+      summary: What the caller is in the workspace, with or without Loamz Data.
+      operationId: workspaces_standing
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The caller's role.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandingView'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The caller is not in it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -3672,6 +3703,14 @@ components:
           type: string
         name:
           type: string
+        role:
+          type: string
+          description: '`admin`, `member` or `viewer`.'
+    StandingView:
+      type: object
+      required:
+      - role
+      properties:
         role:
           type: string
           description: '`admin`, `member` or `viewer`.'

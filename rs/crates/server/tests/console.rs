@@ -174,3 +174,28 @@ async fn catalogs_are_listed_through_this_server_as_the_person() {
         .await;
     assert_eq!(none.json()["items"], serde_json::json!([]));
 }
+
+#[tokio::test]
+async fn a_person_is_told_what_they_are_in_a_workspace() {
+    let s = server(None).await;
+    for (who, role) in [("ana", "admin"), ("bob", "member"), ("carol", "viewer")] {
+        let reply = s
+            .call(
+                "GET",
+                "/api/v1/workspaces/w1/standing",
+                Some(&token(who)),
+                None,
+            )
+            .await;
+        assert_eq!(reply.json()["role"], role, "{who}: {}", reply.body);
+    }
+    let outside = s
+        .call(
+            "GET",
+            "/api/v1/workspaces/w1/standing",
+            Some(&token("outside")),
+            None,
+        )
+        .await;
+    assert_eq!(outside.status, StatusCode::NOT_FOUND);
+}

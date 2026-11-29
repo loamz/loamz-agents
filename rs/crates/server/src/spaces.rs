@@ -15,6 +15,7 @@ use crate::{
     auth::Caller,
     error::{Error, Result},
     http::{Problem, Routes},
+    member::Member,
     member::Standing,
     state::{Local, Shared},
 };
@@ -218,6 +219,23 @@ async fn get(
     Ok(Json(view(space, role)))
 }
 
+#[derive(Serialize, ToSchema)]
+struct StandingView {
+    /// `admin`, `member` or `viewer`.
+    role: &'static str,
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/workspaces/{ws}/standing", operation_id = "workspaces_standing", tag = "workspaces", params(SpacePath),
+    summary = "What the caller is in the workspace, with or without Loamz Data.",
+    responses((status = 200, description = "The caller's role.", body = StandingView), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The caller is not in it.", body = Problem, content_type = "application/problem+json"))
+)]
+async fn standing(m: Member) -> Json<StandingView> {
+    Json(StandingView {
+        role: m.standing.name(),
+    })
+}
+
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/members", operation_id = "members_list", tag = "workspaces", params(SpacePath),
     summary = "Who is in the workspace. Admins.",
@@ -300,6 +318,7 @@ pub fn routes() -> Routes {
         .get("/api/v1/workspaces", list)
         .post("/api/v1/workspaces", create)
         .get("/api/v1/workspaces/{ws}", get)
+        .get("/api/v1/workspaces/{ws}/standing", standing)
         .get("/api/v1/workspaces/{ws}/members", members)
         .put("/api/v1/workspaces/{ws}/members/{subject}", set_member)
         .delete("/api/v1/workspaces/{ws}/members/{subject}", remove_member)
@@ -308,7 +327,7 @@ pub fn routes() -> Routes {
 /// This area's part of the `OpenAPI` document.
 #[derive(OpenApi)]
 #[openapi(
-    paths(me, list, create, get, members, set_member, remove_member),
+    paths(me, list, create, get, standing, members, set_member, remove_member),
     components(schemas(Problem))
 )]
 pub struct Doc;

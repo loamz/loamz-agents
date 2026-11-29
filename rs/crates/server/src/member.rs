@@ -33,6 +33,15 @@ impl Standing {
         }
     }
 
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::Member => "member",
+            Self::Viewer => "viewer",
+        }
+    }
+
     /// Making and changing agents.
     #[must_use]
     pub fn may_build(self) -> bool {
