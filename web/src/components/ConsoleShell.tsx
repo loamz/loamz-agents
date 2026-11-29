@@ -18,6 +18,7 @@ import {
   Plus,
   Settings,
   Sun,
+  UserRound,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -286,7 +287,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                     collapsed && "w-8 justify-center px-0",
                   )}
                 >
-                  <LogOut className="shrink-0" />
+                  <UserRound className="shrink-0" />
                   {!collapsed && <span className="truncate">{displayName}</span>}
                 </button>
               </PopoverTrigger>

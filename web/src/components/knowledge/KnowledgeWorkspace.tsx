@@ -11,6 +11,7 @@ import {
   Dialog,
   DialogContent,
   DialogFooter,
+  FilePicker,
   Input,
   Textarea,
   confirmAction,
@@ -120,6 +121,51 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
     }
   };
 
+  /** Best effort: pasted documents have no file. */
+  const removeFile = async (name: string) => {
+    await api?.DELETE("/api/v1/workspaces/{ws}/files/{volume}/{path}", {
+      params: { path: { ws: workspace, volume: collectionId, path: name } },
+    });
+  };
+
+  const handleUpload = async (files: File[]) => {
+    if (!api) return;
+    setImporting(true);
+    setImportResult(null);
+    const total: Imported = { documents: [], left_out: [], incomplete: [] };
+    try {
+      for (const file of files) {
+        const target = { ws: workspace, volume: collectionId, path: file.name };
+        const written = await api.PUT("/api/v1/workspaces/{ws}/files/{volume}/{path}", {
+          params: { path: target },
+          body: [],
+          bodySerializer: () => file,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+        if (written.error) {
+          total.left_out.push({ path: file.name, reason: formatProblem(written.error, "Could not upload") });
+          continue;
+        }
+        const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/import", {
+          params: { path: { ws: workspace, id: collectionId } },
+          body: { volume: collectionId, path: file.name },
+        });
+        if (res.error || !res.data?.documents.length) await removeFile(file.name);
+        if (res.error || !res.data) {
+          total.left_out.push({ path: file.name, reason: formatProblem(res.error, "Could not read") });
+          continue;
+        }
+        total.documents.push(...res.data.documents);
+        total.left_out.push(...res.data.left_out);
+        total.incomplete.push(...res.data.incomplete);
+      }
+      setImportResult(total);
+      await load();
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const handleDeleteDoc = async (doc: DocumentView) => {
     if (!api) return;
     const ok = await confirmAction({
@@ -136,6 +182,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       toast.error(formatProblem(res.error, "Could not remove document"));
       return;
     }
+    if (standalone) await removeFile(doc.source);
     toast.success("Document removed");
     await load();
   };
@@ -149,6 +196,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       danger: true,
     });
     if (!ok) return;
+    if (standalone) await Promise.all(docs.map((d) => removeFile(d.source)));
     const res = await api.DELETE("/api/v1/workspaces/{ws}/collections/{id}", {
       params: { path: { ws: workspace, id: collectionId } },
     });
@@ -232,7 +280,12 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
           <Badge>{docs.length} docs</Badge>
         </div>
         <div className="flex items-center gap-2">
-          {!standalone && (
+          {standalone ? (
+            <FilePicker size="sm" variant="secondary" disabled={importing} onFiles={(files) => void handleUpload(files)}>
+              {importing ? <Loader2 className="animate-spin" /> : <FileUp />}
+              <span>{importing ? "Reading…" : "Upload files"}</span>
+            </FilePicker>
+          ) : (
             <Button size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
               <FileUp />
               <span>Import volume</span>
@@ -305,7 +358,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
             <p className="text-sm text-muted">Loading documents…</p>
           ) : docs.length === 0 ? (
             <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted">
-              No documents indexed yet. Add text or import files from a Data volume.
+              No documents indexed yet. Add text or {standalone ? "upload files" : "import files from a Data volume"}.
             </div>
           ) : (
             <DataTable rows={docs} columns={columns} rowKey={(d) => d.id} />

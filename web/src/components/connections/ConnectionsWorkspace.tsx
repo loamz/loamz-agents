@@ -221,7 +221,7 @@ export function ConnectionsWorkspace() {
               <Input
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://mcp.example.com/sse"
+                placeholder="https://mcp.example.com/mcp"
                 required
               />
             </div>

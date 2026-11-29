@@ -33,3 +33,14 @@
   - All 6 new screens (`knowledge`, `connections`, `workflows`, `approvals`, `runs`, `settings`) rendered in light/dark and open/collapsed states with 0 JS page errors.
   - **Failed / blocked in dev**: `loamz-agents` on `8001` returned `401 Unauthorized` on API calls in standalone `loamz-chat` login because `loamz-chat` OIDC tokens lack token-exchange permissions to `loamz-data` in the dev Keycloak realm.
   - **Not done**: "The switch from the Python screens" in `loamz-data/web` (`task/ag-data-agents`) was outside this worktree (`../loamz-agents-console2`).
+
+## Lead review (2026-11-29)
+
+The first pass never got past 401: the dev realm's tokens are not addressed to `loamz-agents` (set `LOAMZ_AGENTS_OIDC_AUDIENCE=loamz-chat`
+for a local check). Checked afterwards against a standalone server in a browser: workspace, upload, search, agent, chat, workflow with
+tool approval and a human approval, budget, audit, members, runs, connections. Fixed on the way: editors lost their input on any parent
+re-render; renaming or adding steps could break or duplicate step ids; a newer version could not be published while one was; data access was
+approved for the newest version instead of the one that runs, and was hidden without Loamz Data (so workflow agents never had tools);
+"Try again" after an erase conflict could erase whoever was typed since; no way to import files without Loamz Data.
+
+Open: Chat and run outputs show Markdown unrendered; the Data-console switch is not done.

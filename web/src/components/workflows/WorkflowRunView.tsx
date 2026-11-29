@@ -7,13 +7,7 @@ import { ArrowLeft, RefreshCw, XOctagon } from "lucide-react";
 import { Badge, Button, toast } from "@/src/design";
 import { formatProblem, formatTime, type RunView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
-
-function stateTone(state: string): "success" | "danger" | "warning" | "neutral" {
-  if (state === "succeeded") return "success";
-  if (state === "failed" || state === "cancelled" || state === "rejected") return "danger";
-  if (state === "waiting" || state === "running") return "warning";
-  return "neutral";
-}
+import { stateTone } from "@/src/lib/state-tone";
 
 export function WorkflowRunView() {
   const searchParams = useSearchParams();
@@ -41,7 +35,7 @@ export function WorkflowRunView() {
   }, [load]);
 
   useEffect(() => {
-    if (!run || !["running", "waiting", "pending"].includes(run.state)) return;
+    if (run?.state !== "running") return;
     const t = setInterval(() => void load(), 2500);
     return () => clearInterval(t);
   }, [run, load]);
@@ -86,7 +80,7 @@ export function WorkflowRunView() {
     );
   }
 
-  const active = ["running", "waiting", "pending"].includes(run.state);
+  const active = run.state === "running";
 
   return (
     <div className="flex h-full flex-col overflow-hidden">

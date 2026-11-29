@@ -20,12 +20,12 @@ import {
 import {
   formatProblem,
   formatTime,
-  type DataAccessView,
   type WorkflowDefinition,
   type WorkflowDetail,
   type WorkflowView,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { DataAccessPanel } from "./DataAccessPanel";
 import { WorkflowEditor } from "./WorkflowEditor";
 
 function WorkflowDetailView({ workflowId }: { workflowId: string }) {
@@ -40,9 +40,6 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
 
   const [topicsInput, setTopicsInput] = useState("");
   const [savingTriggers, setSavingTriggers] = useState(false);
-
-  const [dataAccess, setDataAccess] = useState<DataAccessView | null>(null);
-  const [accessBusy, setAccessBusy] = useState(false);
 
   const [runOpen, setRunOpen] = useState(false);
   const [runInputJson, setRunInputJson] = useState('{\n  "task": ""\n}');
@@ -69,26 +66,10 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
       if (tRes.data) {
         setTopicsInput(tRes.data.topics.join(", "));
       }
-
-      if (!standalone && isWorkspaceAdmin && wRes.data.latest_version > 0) {
-        const daRes = await api.GET(
-          "/api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access",
-          {
-            params: {
-              path: {
-                ws: workspace,
-                id: workflowId,
-                version: wRes.data.latest_version,
-              },
-            },
-          },
-        );
-        if (daRes.data) setDataAccess(daRes.data);
-      }
     } finally {
       setLoading(false);
     }
-  }, [api, workspace, workflowId, standalone, isWorkspaceAdmin]);
+  }, [api, workspace, workflowId]);
 
   useEffect(() => {
     void load();
@@ -147,32 +128,6 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
       toast.success("Triggers saved");
     } finally {
       setSavingTriggers(false);
-    }
-  };
-
-  const handleDataAccess = async (approve: boolean) => {
-    if (!api || !detail) return;
-    setAccessBusy(true);
-    try {
-      const params = {
-        path: { ws: workspace, id: detail.id, version: detail.latest_version },
-      };
-      const res = approve
-        ? await api.PUT("/api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access", {
-            params,
-          })
-        : await api.DELETE(
-            "/api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access",
-            { params },
-          );
-      if (res.error) {
-        toast.error(formatProblem(res.error, "Could not update workflow data access"));
-        return;
-      }
-      toast.success(approve ? "Workflow data access approved" : "Workflow data access revoked");
-      await load();
-    } finally {
-      setAccessBusy(false);
     }
   };
 
@@ -261,7 +216,7 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
           )}
         </div>
         <div className="flex items-center gap-2">
-          {detail.published_version > 0 && (
+          {(detail.published_version > 0 || detail.mine) && (
             <Button size="sm" onClick={() => setRunOpen(true)}>
               <Play />
               <span>Start run</span>
@@ -269,11 +224,12 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
           )}
           {detail.mine && (
             <>
-              {detail.published_version > 0 ? (
+              {detail.published_version > 0 && (
                 <Button size="sm" variant="secondary" onClick={() => void handlePublish(0)}>
                   Unpublish
                 </Button>
-              ) : (
+              )}
+              {detail.latest_version > detail.published_version && (
                 <Button size="sm" variant="secondary" onClick={() => void handlePublish(detail.latest_version)}>
                   <Globe />
                   <span>Publish v{detail.latest_version}</span>
@@ -291,6 +247,8 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
         <div className="flex-1 overflow-y-auto p-6">
           <div className="mx-auto max-w-2xl">
             <WorkflowEditor
+              key={`${detail.id}:${detail.latest_version}`}
+              readOnly={!detail.mine}
               name={detail.name}
               nameEditable={false}
               initial={detail.definition ?? { steps: [] }}
@@ -324,62 +282,23 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
             )}
           </form>
 
-          {/* Workflow Data Access (Item 8) */}
-          {!standalone && isWorkspaceAdmin && dataAccess && (
+          {isWorkspaceAdmin && (
             <div className="space-y-3 border-t border-border pt-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-                  <ShieldCheck className="size-3.5" />
-                  <span>Data access (v{detail.latest_version})</span>
-                </div>
-                <Badge tone={dataAccess.approved ? "success" : "neutral"}>
-                  {dataAccess.approved ? "Approved" : "Not approved"}
-                </Badge>
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
+                <ShieldCheck className="size-3.5" />
+                <span>{standalone ? "Tool access" : "Tool and data access"}</span>
               </div>
               <p className="text-2xs text-muted">
-                Whoever can start an approved workflow can make its agents read what the workspace
-                identity was granted.
+                Until a version is approved, its agents answer without tools or knowledge.{" "}
+                {standalone
+                  ? "Once approved, whoever can start the workflow can make its agents use them."
+                  : "Once approved, whoever can start the workflow can make its agents read what the workspace identity was granted."}
               </p>
-              {dataAccess.agents.length > 0 && (
-                <div className="space-y-2">
-                  {dataAccess.agents.map((a) => (
-                    <div
-                      key={`${a.agent_id}-${a.version}`}
-                      className="rounded-lg border border-border bg-card p-2.5 text-2xs"
-                    >
-                      <div className="font-medium text-foreground">
-                        {a.name} <span className="font-mono text-muted">v{a.version}</span>
-                      </div>
-                      <div className="mt-1 text-muted">
-                        Tools: {a.tools.length ? a.tools.join(", ") : "None"}
-                      </div>
-                      <div className="text-muted">
-                        Catalogs: {a.catalogs.length ? a.catalogs.join(", ") : "None"}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+              {/* The server runs the published version, or the newest while none is published. */}
+              <DataAccessPanel workflowId={detail.id} version={detail.published_version || detail.latest_version} running />
+              {detail.published_version > 0 && detail.latest_version > detail.published_version && (
+                <DataAccessPanel workflowId={detail.id} version={detail.latest_version} running={false} />
               )}
-              <div className="flex gap-2">
-                {dataAccess.approved ? (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={accessBusy}
-                    onClick={() => void handleDataAccess(false)}
-                  >
-                    Revoke access
-                  </Button>
-                ) : (
-                  <Button
-                    size="sm"
-                    disabled={accessBusy}
-                    onClick={() => void handleDataAccess(true)}
-                  >
-                    Approve data access
-                  </Button>
-                )}
-              </div>
             </div>
           )}
         </aside>

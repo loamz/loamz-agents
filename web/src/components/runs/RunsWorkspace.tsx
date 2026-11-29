@@ -6,6 +6,7 @@ import { GitBranch, MessageSquare, RefreshCw } from "lucide-react";
 import { Badge, Button, DataTable, type Column } from "@/src/design";
 import { formatTime } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { stateTone } from "@/src/lib/state-tone";
 
 interface UnifiedRunRow {
   key: string;
@@ -15,13 +16,6 @@ interface UnifiedRunRow {
   who: string;
   timeMs: number;
   href: string;
-}
-
-function stateTone(state: string): "success" | "danger" | "warning" | "neutral" {
-  if (state === "succeeded") return "success";
-  if (state === "failed" || state === "cancelled" || state === "rejected") return "danger";
-  if (state === "waiting" || state === "running") return "warning";
-  return "neutral";
 }
 
 export function RunsWorkspace() {

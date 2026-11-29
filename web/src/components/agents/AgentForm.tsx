@@ -50,14 +50,6 @@ export function AgentForm({
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
   useEffect(() => {
-    setName(initial.name);
-    setInstructions(initial.instructions);
-    setTools(initial.tools);
-    setCatalogs(initial.catalogs);
-    setKnowledge(initial.knowledge);
-  }, [initial]);
-
-  useEffect(() => {
     if (!api || !token) return;
     let cancelled = false;
 

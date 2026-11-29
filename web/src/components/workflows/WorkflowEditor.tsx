@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Bot, CheckSquare, Plus, Trash2 } from "lucide-react
 import { Badge, Button, Checkbox, Input, Select, Textarea } from "@/src/design";
 import type { AgentView, Step, WorkflowDefinition } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { addDraft, removeDraft, toDrafts, toSteps, type DraftStep } from "@/src/lib/steps";
 
 export function WorkflowEditor({
   name,
@@ -15,6 +16,7 @@ export function WorkflowEditor({
   submitting,
   onSubmit,
   onCancel,
+  readOnly = false,
 }: {
   name: string;
   onNameChange?: (name: string) => void;
@@ -24,16 +26,13 @@ export function WorkflowEditor({
   submitting: boolean;
   onSubmit: (definition: WorkflowDefinition) => Promise<void> | void;
   onCancel?: () => void;
+  readOnly?: boolean;
 }) {
   const { workspace } = useAuth();
   const api = useAgentsApi();
 
-  const [steps, setSteps] = useState<Step[]>(initial.steps);
+  const [drafts, setDrafts] = useState<DraftStep[]>(() => toDrafts(initial.steps));
   const [agents, setAgents] = useState<AgentView[]>([]);
-
-  useEffect(() => {
-    setSteps(initial.steps);
-  }, [initial]);
 
   useEffect(() => {
     if (!api) return;
@@ -52,72 +51,42 @@ export function WorkflowEditor({
   }, [api, workspace]);
 
   const addStep = (kind: "agent" | "approval") => {
-    const id = `step_${steps.length + 1}`;
-    const prevId = steps.length > 0 ? [steps[steps.length - 1].id] : [];
-    if (kind === "agent") {
-      setSteps((s) => [
-        ...s,
-        {
-          id,
-          kind: "agent",
-          agent_id: agents[0]?.id ?? "",
-          prompt: "{{ input.task }}",
-          needs: prevId,
-        },
-      ]);
-    } else {
-      setSteps((s) => [
-        ...s,
-        {
-          id,
-          kind: "approval",
-          message: "Approve to continue?",
-          needs: prevId,
-        },
-      ]);
-    }
+    const step: Step =
+      kind === "agent"
+        ? { id: "", kind, agent_id: agents[0]?.id ?? "", prompt: "{{ input.task }}", needs: [] }
+        : { id: "", kind, message: "Approve to continue?", needs: [] };
+    setDrafts((d) => addDraft(d, step));
   };
 
   const updateStep = (idx: number, patch: Partial<Step>) => {
-    setSteps((prev) => prev.map((s, i) => (i === idx ? ({ ...s, ...patch } as Step) : s)));
+    setDrafts((prev) => prev.map((d, i) => (i === idx ? { key: d.key, step: { ...d.step, ...patch } as Step } : d)));
   };
 
   const moveStep = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
-    if (target < 0 || target >= steps.length) return;
-    setSteps((prev) => {
+    if (target < 0 || target >= drafts.length) return;
+    setDrafts((prev) => {
       const copy = [...prev];
       [copy[idx], copy[target]] = [copy[target], copy[idx]];
       return copy;
     });
   };
 
-  const removeStep = (idx: number) => {
-    const removedId = steps[idx]?.id;
-    setSteps((prev) =>
-      prev
-        .filter((_, i) => i !== idx)
-        .map((s) => ({ ...s, needs: (s.needs ?? []).filter((n) => n !== removedId) })),
-    );
+  const toggleNeed = (idx: number, key: string, checked: boolean) => {
+    const cur = drafts[idx]?.step.needs ?? [];
+    updateStep(idx, { needs: checked ? [...cur.filter((x) => x !== key), key] : cur.filter((x) => x !== key) });
   };
 
-  const toggleNeed = (idx: number, depId: string, checked: boolean) => {
-    const cur = steps[idx]?.needs ?? [];
-    const next = checked
-      ? cur.includes(depId)
-        ? cur
-        : [...cur, depId]
-      : cur.filter((x) => x !== depId);
-    updateStep(idx, { needs: next });
-  };
+  const idOf = (key: string) => drafts.find((d) => d.key === key)?.step.id ?? key;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void onSubmit({ steps });
+    if (!readOnly) void onSubmit({ steps: toSteps(drafts) });
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit}>
+      <fieldset disabled={readOnly} className="space-y-6">
       {nameEditable && (
         <div className="space-y-1.5">
           <label className="block text-xs font-medium text-foreground">Workflow name</label>
@@ -134,14 +103,14 @@ export function WorkflowEditor({
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">
-              Steps ({steps.length})
+              Steps ({drafts.length})
             </h2>
             <p className="text-2xs text-muted">
               Prompts may use <code className="font-mono">{"{{ input.x }}"}</code> and{" "}
               <code className="font-mono">{"{{ steps.<id>.output }}"}</code>.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className={readOnly ? "hidden" : "flex items-center gap-2"}>
             <Button type="button" size="sm" variant="secondary" onClick={() => addStep("agent")}>
               <Plus />
               <span>Agent step</span>
@@ -153,16 +122,16 @@ export function WorkflowEditor({
           </div>
         </div>
 
-        {steps.length === 0 ? (
+        {drafts.length === 0 ? (
           <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted">
             Add at least one agent or approval step.
           </div>
         ) : (
           <div className="space-y-3">
-            {steps.map((step, idx) => {
-              const otherSteps = steps.filter((_, j) => j !== idx);
+            {drafts.map(({ key, step }, idx) => {
+              const others = drafts.filter((d) => d.key !== key);
               return (
-                <div key={idx} className="rounded-xl border border-border bg-card p-4 space-y-3">
+                <div key={key} className="rounded-xl border border-border bg-card p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       {step.kind === "agent" ? (
@@ -176,7 +145,7 @@ export function WorkflowEditor({
                           <span className="text-2xs text-muted">after</span>
                           {(step.needs ?? []).map((dep) => (
                             <Badge key={dep} className="font-mono">
-                              {dep}
+                              {idOf(dep)}
                             </Badge>
                           ))}
                         </div>
@@ -198,7 +167,7 @@ export function WorkflowEditor({
                         size="sm"
                         variant="ghost"
                         onClick={() => moveStep(idx, 1)}
-                        disabled={idx === steps.length - 1}
+                        disabled={idx === drafts.length - 1}
                         aria-label="Move step down"
                       >
                         <ArrowDown />
@@ -207,7 +176,7 @@ export function WorkflowEditor({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        onClick={() => removeStep(idx)}
+                        onClick={() => setDrafts((d) => removeDraft(d, key))}
                         aria-label="Remove step"
                       >
                         <Trash2 className="text-danger" />
@@ -266,16 +235,16 @@ export function WorkflowEditor({
                     </div>
                   )}
 
-                  {otherSteps.length > 0 && (
+                  {others.length > 0 && (
                     <div className="space-y-1">
                       <div className="text-2xs font-medium text-muted">Runs after</div>
                       <div className="flex flex-wrap gap-3">
-                        {otherSteps.map((other) => (
+                        {others.map((other) => (
                           <Checkbox
-                            key={other.id}
-                            checked={(step.needs ?? []).includes(other.id)}
-                            onChange={(e) => toggleNeed(idx, other.id, e.target.checked)}
-                            label={<span className="font-mono text-2xs">{other.id}</span>}
+                            key={other.key}
+                            checked={(step.needs ?? []).includes(other.key)}
+                            onChange={(e) => toggleNeed(idx, other.key, e.target.checked)}
+                            label={<span className="font-mono text-2xs">{other.step.id}</span>}
                           />
                         ))}
                       </div>
@@ -288,7 +257,7 @@ export function WorkflowEditor({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+      <div className={readOnly ? "hidden" : "flex items-center justify-end gap-2 border-t border-border pt-4"}>
         {onCancel && (
           <Button type="button" variant="ghost" onClick={onCancel}>
             Cancel
@@ -296,11 +265,12 @@ export function WorkflowEditor({
         )}
         <Button
           type="submit"
-          disabled={submitting || steps.length === 0 || (nameEditable && !name.trim())}
+          disabled={submitting || drafts.length === 0 || (nameEditable && !name.trim())}
         >
           {submitting ? "Saving…" : submitLabel}
         </Button>
       </div>
+      </fieldset>
     </form>
   );
 }

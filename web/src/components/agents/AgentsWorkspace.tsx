@@ -165,15 +165,13 @@ function AgentDetailView({ agentId }: { agentId: string }) {
         </div>
         {detail.mine && (
           <div className="flex items-center gap-2">
-            {detail.published_version > 0 ? (
+            {detail.published_version > 0 && (
               <Button size="sm" variant="secondary" onClick={() => void handlePublish(0)}>
                 Unpublish
               </Button>
-            ) : (
-              <Button
-                size="sm"
-                onClick={() => void handlePublish(detail.latest_version)}
-              >
+            )}
+            {detail.latest_version > detail.published_version && (
+              <Button size="sm" onClick={() => void handlePublish(detail.latest_version)}>
                 <Globe />
                 <span>Publish v{detail.latest_version}</span>
               </Button>
@@ -190,6 +188,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
           <div className="mx-auto max-w-2xl">
             {detail.mine ? (
               <AgentForm
+                key={`${detail.id}:${latestVersion?.version}`}
                 initial={{
                   name: detail.name,
                   instructions: latestVersion?.instructions ?? "",

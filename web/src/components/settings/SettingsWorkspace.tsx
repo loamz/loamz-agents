@@ -47,7 +47,7 @@ export function SettingsWorkspace() {
 
   const [eraseSubject, setEraseSubject] = useState("");
   const [erasing, setErasing] = useState(false);
-  const [eraseConflict, setEraseConflict] = useState<string | null>(null);
+  const [eraseConflict, setEraseConflict] = useState<{ subject: string; message: string } | null>(null);
   const [eraseReport, setEraseReport] = useState<EraseReport | null>(null);
 
   const loadBudget = useCallback(async () => {
@@ -179,13 +179,14 @@ export function SettingsWorkspace() {
     }
   };
 
-  const runErase = async (skipConfirm = false) => {
-    if (!api || !eraseSubject.trim()) return;
-    if (!skipConfirm) {
+  /** `retry` erases the subject already confirmed, whatever the input says by now. */
+  const runErase = async (retry?: string) => {
+    const subject = retry ?? eraseSubject.trim();
+    if (!api || !subject) return;
+    if (!retry) {
       const ok = await confirmAction({
-        title: `Erase ${eraseSubject.trim()}?`,
-        description:
-          "This cannot be undone. What they said is erased and workspace records lose their name.",
+        title: `Erase ${subject}?`,
+        description: "This cannot be undone. What they said is erased and workspace records lose their name.",
         confirmLabel: "Erase permanently",
         danger: true,
       });
@@ -197,12 +198,13 @@ export function SettingsWorkspace() {
     try {
       const res = await api.POST("/api/v1/workspaces/{ws}/erasures", {
         params: { path: { ws: workspace } },
-        body: { subject: eraseSubject.trim() },
+        body: { subject },
       });
       if (res.response.status === 409) {
-        setEraseConflict(
-          "A conversation of theirs is still being answered (it has been told to stop). Try again in a moment.",
-        );
+        setEraseConflict({
+          subject,
+          message: `A conversation of ${subject} is still being answered (it has been told to stop). Try again in a moment.`,
+        });
         return;
       }
       if (res.error || !res.data) {
@@ -438,7 +440,7 @@ export function SettingsWorkspace() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void runErase(false);
+                  void runErase();
                 }}
                 className="flex items-center gap-2"
               >
@@ -456,8 +458,8 @@ export function SettingsWorkspace() {
               </form>
               {eraseConflict && (
                 <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
-                  <span className="text-foreground">{eraseConflict}</span>
-                  <Button size="sm" variant="secondary" onClick={() => void runErase(true)}>
+                  <span className="text-foreground">{eraseConflict.message}</span>
+                  <Button size="sm" variant="secondary" disabled={erasing} onClick={() => void runErase(eraseConflict.subject)}>
                     Try again
                   </Button>
                 </div>

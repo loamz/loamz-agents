@@ -73,19 +73,6 @@ export async function fetchDataCatalogs(ws: string, token: string): Promise<Data
   return (body.items ?? []).filter((item) => !item.kind || item.kind === "catalog");
 }
 
-/** Children of a Loamz Data securable (catalog -> schema -> volume). */
-export async function fetchDataChildren(ws: string, parentId: string, token: string): Promise<DataSecurable[]> {
-  const r = await fetch(
-    `${DATA_API_BASE}/api/v1/workspaces/${encodeURIComponent(ws)}/securables?parent_id=${encodeURIComponent(parentId)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-  if (!r.ok) {
-    throw new Error(`Could not load Data items (${r.status})`);
-  }
-  const body = (await r.json()) as { items?: DataSecurable[] };
-  return body.items ?? [];
-}
-
 export function formatProblem(error: unknown, fallback = "Request failed"): string {
   if (error && typeof error === "object") {
     const p = error as Partial<Problem>;
