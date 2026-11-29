@@ -31,7 +31,7 @@ workspace = true
 [dependencies]
 async-trait = "0.1"
 axum = { version = "0.8", optional = true }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { workspace = true, features = ["json"] }
 rustix = { version = "1.1", features = ["fs", "mount", "process"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

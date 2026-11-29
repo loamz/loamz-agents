@@ -13,11 +13,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from loamz.engine.models.llama.hardware import GpuInfo, HardwareProfile
 from loamz.server.reader.autoconfig import (
     resolve_child_setting,
     resolve_runtime,
 )
+from loamz.server.reader.llama.hardware import GpuInfo, HardwareProfile
 
 
 def _cfg(**overrides: object) -> SimpleNamespace:

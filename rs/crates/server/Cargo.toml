@@ -25,7 +25,6 @@ postgres = ["loamz-agents-stores/postgres"]
 [dependencies]
 loamz-agents-outbound = { path = "../outbound" }
 scraper = { version = "0.27", default-features = false }
-reqwest-web = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls", "json"] }
 loamz-agents-knowledge = { path = "../knowledge" }
 loamz-agents-mcp = { path = "../mcp" }
 loamz-agents-kernel = { path = "../kernel" }
@@ -40,7 +39,7 @@ uuid = { version = "1", features = ["v4"] }
 cap-std = "4"
 futures-util = "0.3"
 jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+reqwest = { workspace = true, features = ["form", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"

@@ -181,7 +181,7 @@ impl Tool for RunPython {
         ToolSpec {
             name: NAME.into(),
             description: format!(
-                "{DESCRIPTION} Only the standard library is certain to be installed. Print whatever you want to see. Variables usually stay between calls, but may be lost.{folder}"
+                "{DESCRIPTION} numpy, pandas, matplotlib and openpyxl are installed besides the standard library. Print whatever you want to see. Variables usually stay between calls, but may be lost.{folder}"
             ),
             parameters: json!({"type": "object", "properties": {"code": {"type": "string", "description": "Python to run."}}, "required": ["code"]}),
         }

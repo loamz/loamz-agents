@@ -1,8 +1,6 @@
 """The document reader: a standalone FastAPI service that reads uploads into `ExtractionResult`s.
 
-Deployed as its own low-replica service (the heavy PaddlePaddle and llama.cpp runtime, models loaded). Loamz Data
-reaches it with `Reader("http://…")` (`loamz.engine.documents`) when `LOAMZ_AGENTS_READER_URL` is set;
-otherwise the storage Reader reads in-process (no layout model, no chart and table crops from a layout pass).
+The Agents server calls this standalone service over HTTP when `LOAMZ_AGENTS_READER_URL` is set.
 
 On boot it detects the hardware, resolves which extraction mode this pod can serve given that hardware and the
 configured mode (`autoconfig.py`), and builds that one engine, degrading rather than failing when the requested mode
@@ -20,7 +18,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from loamz.engine.models.llama.hardware import detect as detect_hardware
+from loamz.server.reader.llama.hardware import detect as detect_hardware
 
 from .autoconfig import resolve_runtime
 from .config import ServiceConfig

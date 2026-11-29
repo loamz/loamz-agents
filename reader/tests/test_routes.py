@@ -12,8 +12,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from loamz.engine.documents import ExtractedImage, ExtractedPage, ExtractionResult
 from loamz.server.reader import convert
+from loamz.server.reader.documents import ExtractedImage, ExtractedPage, ExtractionResult
 from loamz.server.reader.engines.native import NativeEngine
 from loamz.server.reader.routes import router
 
@@ -171,7 +171,7 @@ def test_fast_never_uses_the_layout_engine():
 
 
 def test_auto_escalates_a_scanned_page_to_the_layout_engine_when_the_built_in_reader_has_no_ocr():
-    from loamz.engine.documents import Reader
+    from loamz.server.reader.documents import Reader
 
     client, engine = _client(
         engine=_FakeLayoutEngine(pages=_layout_pages()),

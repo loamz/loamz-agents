@@ -5,7 +5,7 @@ No layout model and no GPU. It is also what every other mode falls back on, and 
 
 from __future__ import annotations
 
-from loamz.engine.documents import ExtractionResult, Reader, ReadLimits, Strategy
+from loamz.server.reader.documents import ExtractionResult, Reader, ReadLimits, Strategy
 
 
 class NativeEngine:

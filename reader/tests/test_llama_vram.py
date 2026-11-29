@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from loamz.engine.models.llama.vram import VramLedger
+from loamz.server.reader.llama.vram import VramLedger
 
 
 async def test_reserve_within_budget_succeeds_and_deducts():

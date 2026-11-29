@@ -1,6 +1,6 @@
 """Wire schemas of the document reader.
 
-The answer to ``POST /v1/extract`` is the library's own ``ExtractionResult`` (``loamz.engine.documents``), as JSON: pages with
+The answer to ``POST /v1/extract`` is the library's own ``ExtractionResult`` (``loamz.server.reader.documents``), as JSON: pages with
 ``<!-- page N -->`` markers, ``needs_ocr``, figures as base64 images. Only the request and the health report are the service's own.
 """
 
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from loamz.engine.documents import Strategy
+from loamz.server.reader.documents import Strategy
 
 __all__ = ["ExtractRequest", "HealthResponse"]
 

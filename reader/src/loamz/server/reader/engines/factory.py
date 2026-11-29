@@ -14,11 +14,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from loamz.engine.models.llama import InferenceEndpoint
-from loamz.engine.models.llama.pool import (
-    LocalLlamaServerPool,
-    RemoteInferencePool,
-)
 from loamz.server.reader.autoconfig import ResolvedRuntime
 from loamz.server.reader.engines.base import ExtractionEngine
 from loamz.server.reader.engines.native import NativeEngine
@@ -26,6 +21,11 @@ from loamz.server.reader.engines.paddle_classic import (
     PaddleClassicEngine,
 )
 from loamz.server.reader.engines.paddle_vl import PaddleVLEngine
+from loamz.server.reader.llama import InferenceEndpoint
+from loamz.server.reader.llama.pool import (
+    LocalLlamaServerPool,
+    RemoteInferencePool,
+)
 from loamz.server.reader.models import ensure_models
 
 logger = logging.getLogger(__name__)
@@ -53,8 +53,8 @@ async def _admit_gpu_workers(layout_devices: list[str]) -> list[str]:
     if not gpu_devices:
         return layout_devices
 
-    from loamz.engine.models.llama.hardware import detect
-    from loamz.engine.models.llama.vram import VramLedger
+    from loamz.server.reader.llama.hardware import detect
+    from loamz.server.reader.llama.vram import VramLedger
 
     hw = detect()
     free_by_device = {f"gpu:{g.index}": g.free_mib for g in hw.gpus}

@@ -13,7 +13,7 @@ docker compose up -d --build     # the first build takes several minutes
 ```
 
 Open <http://localhost:8001> and sign in as `admin`; the password is in `secrets/admin_password`. Make a workspace, then add
-knowledge, agents and workflows. Other ports: `PORT_AGENTS=9001 PORT_KEYCLOAK=9082 ./gen-secrets.sh`.
+knowledge, agents and workflows. Other ports: `PORT_AGENTS=8011 PORT_KEYCLOAK=8083 ./gen-secrets.sh`.
 
 Add a person in Keycloak (<http://localhost:8082>, user `admin`, password in `secrets/keycloak_admin_password`, realm `loamz`). They
 sign in to the console, copy their subject ID from the account menu, and a workspace admin adds it under Members.

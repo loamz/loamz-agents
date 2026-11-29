@@ -161,6 +161,7 @@ async fn http_sessions_reuse_python_and_keep_host_access_narrow() {
     eprintln!("real gVisor session open {startup:?}, warm call {warm:?}");
 
     check_isolation(&client, &scratch).await;
+    check_python_packages(&client).await;
 
     client
         .open(session(
@@ -180,7 +181,6 @@ async fn http_sessions_reuse_python_and_keep_host_access_narrow() {
     let memory = run(&client, "main", "try:\n bytearray(768 << 20)\nexcept MemoryError:\n print('memory bounded')\nelse:\n raise AssertionError('unbounded allocation')").await;
     assert_eq!(memory.stdout.trim(), "memory bounded");
     check_process_budget(&client).await;
-    check_numeric_libraries(&client).await;
 
     check_lifecycle(&client).await;
     service.shutdown().await;
@@ -194,6 +194,57 @@ async fn http_sessions_reuse_python_and_keep_host_access_narrow() {
                 .to_string_lossy()
                 .starts_with("session-"))
     );
+}
+
+async fn check_python_packages(client: &HttpCodeRunner) {
+    let code = r"
+from io import BytesIO
+from resource import RLIMIT_AS, getrlimit
+
+assert getrlimit(RLIMIT_AS) == (512 << 20, 512 << 20)
+
+import numpy as np
+assert (np.arange(6).reshape(2, 3) @ np.ones(3)).tolist() == [3, 12]
+
+import pandas as pd
+assert pd.DataFrame({'team': ['a', 'b', 'a'], 'value': [2, 4, 3]}).groupby('team')['value'].sum().to_dict() == {'a': 5, 'b': 4}
+
+import matplotlib.pyplot as plt
+figure, axes = plt.subplots()
+axes.plot([1, 2], [3, 4])
+png = BytesIO()
+figure.savefig(png, format='png')
+plt.close(figure)
+assert png.getvalue().startswith(b'\x89PNG\r\n\x1a\n')
+
+from openpyxl import Workbook, load_workbook
+sheet = BytesIO()
+book = Workbook()
+book.active.append(['total', 9])
+book.save(sheet)
+sheet.seek(0)
+loaded = load_workbook(sheet, read_only=True)
+assert list(loaded.active.values) == [('total', 9)]
+loaded.close()
+print('numpy, pandas, matplotlib and openpyxl passed under the 512 MiB limit')
+";
+    // This first use includes native extension loading and Matplotlib's font scan.
+    let result = client
+        .exec(
+            "main",
+            ExecRequest {
+                code: code.into(),
+                timeout_ms: 30_000,
+            },
+        )
+        .await
+        .unwrap_or_else(|error| panic!("sandbox package check did not complete: {error:?}"));
+    assert!(result.ok, "sandbox package check failed: {}", result.stderr);
+    assert_eq!(
+        result.stdout.trim(),
+        "numpy, pandas, matplotlib and openpyxl passed under the 512 MiB limit"
+    );
+    eprintln!("{}", result.stdout.trim());
 }
 
 async fn serve(
@@ -423,22 +474,6 @@ async fn check_lifecycle(client: &HttpCodeRunner) {
             .unwrap_err(),
         Error::NotFound
     );
-}
-
-async fn check_numeric_libraries(client: &HttpCodeRunner) {
-    // Where the root filesystem has them, they must load within the limits.
-    client.open(session("numbers", vec![])).await.unwrap();
-    let code = "for name in ('numpy', 'pandas'):\n    try:\n        __import__(name)\n    except ImportError:\n        pass";
-    let request = ExecRequest {
-        code: code.into(),
-        timeout_ms: 60_000,
-    };
-    let reply = client
-        .exec("numbers", request)
-        .await
-        .unwrap_or_else(|error| panic!("importing numpy or pandas ended the interpreter: {error}"));
-    assert!(reply.ok, "{}", reply.stderr);
-    client.close("numbers").await.unwrap();
 }
 
 async fn check_process_budget(client: &HttpCodeRunner) {

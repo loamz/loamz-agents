@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use loamz_agents_kernel::{Tool, ToolError, ToolSpec, web::SearchProvider};
-use reqwest_web::Url;
+use reqwest::Url;
 use serde_json::{Value, json};
 
 pub use exa::Exa;
@@ -105,7 +105,7 @@ enum BodyError {
     Unavailable,
 }
 
-async fn body(mut response: reqwest_web::Response) -> Result<Vec<u8>, BodyError> {
+async fn body(mut response: reqwest::Response) -> Result<Vec<u8>, BodyError> {
     if response
         .content_length()
         .is_some_and(|size| size > RESPONSE_LIMIT as u64)

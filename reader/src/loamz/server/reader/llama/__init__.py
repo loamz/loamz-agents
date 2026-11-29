@@ -2,10 +2,10 @@
 pre-existing remote endpoints, dispatched least-loaded. Standard library only; GPU detection reads NVML when the
 ``nvidia-ml-py`` package is installed, else ``nvidia-smi``, else assumes CPU."""
 
-from loamz.engine.models.llama.hardware import detect
-from loamz.engine.models.llama.pool import LocalLlamaServerPool, RemoteInferencePool
-from loamz.engine.models.llama.types import InferenceEndpoint, InferencePool, PoolWorker
-from loamz.engine.models.llama.vram import VramLedger
+from loamz.server.reader.llama.hardware import detect
+from loamz.server.reader.llama.pool import LocalLlamaServerPool, RemoteInferencePool
+from loamz.server.reader.llama.types import InferenceEndpoint, InferencePool, PoolWorker
+from loamz.server.reader.llama.vram import VramLedger
 
 __all__ = [
     "InferenceEndpoint",

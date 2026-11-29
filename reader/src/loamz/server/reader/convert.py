@@ -14,7 +14,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from loamz.engine.documents.reading.sniff import Format, sniff
+from loamz.server.reader.documents.reading.sniff import Format, sniff
 
 logger = logging.getLogger(__name__)
 

@@ -10,7 +10,7 @@ import builtins
 
 import pytest
 
-from loamz.engine.models.llama import hardware
+from loamz.server.reader.llama import hardware
 
 
 @pytest.fixture(autouse=True)

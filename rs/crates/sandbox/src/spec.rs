@@ -17,6 +17,9 @@ pub const ENV: &[&str] = &[
     "OMP_NUM_THREADS=1",
     "MKL_NUM_THREADS=1",
     "NUMEXPR_NUM_THREADS=1",
+    // Plots are drawn to files; the library's cache goes to the guest's own /tmp.
+    "MPLBACKEND=Agg",
+    "MPLCONFIGDIR=/tmp/matplotlib",
 ];
 pub const CAPABILITIES: &[&str] = &[
     "bounding",

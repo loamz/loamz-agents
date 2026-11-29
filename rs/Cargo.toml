@@ -8,6 +8,9 @@ license = "Apache-2.0"
 rust-version = "1.95"
 version = "0.1.0"
 
+[workspace.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

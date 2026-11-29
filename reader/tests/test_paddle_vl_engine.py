@@ -11,13 +11,13 @@ import importlib.util
 
 import pytest
 
-from loamz.engine.models.llama import InferenceEndpoint
-from loamz.engine.models.llama.types import PoolWorker
 from loamz.server.reader.engines.paddle_vl import (
     PaddleVLEngine,
     _apply_paddle_patches_once,
     _build_pipeline_config,
 )
+from loamz.server.reader.llama import InferenceEndpoint
+from loamz.server.reader.llama.types import PoolWorker
 
 needs_paddlex = pytest.mark.skipif(
     importlib.util.find_spec("paddlex") is None,
