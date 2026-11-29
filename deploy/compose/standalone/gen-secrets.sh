@@ -26,6 +26,7 @@ put database_url "postgres://loamz:$database@postgres:5432/agentdb"
 put keycloak_admin_password "$(random)"
 put admin_password "$(random)"
 put reader_token "$(random)"
+put sandbox_token "$(random)$(random)"
 put openai_api_key "$key"
 
 port=${PORT_AGENTS:-8001}

@@ -1,0 +1,45 @@
+# Adds the code interpreter (the `run_python` tool):
+#   docker compose -f compose.yml -f compose.code.yml up -d --build
+#
+# The sandbox service is privileged: it has to make namespaces, mounts and cgroups for gVisor. It listens only on the internal
+# network, holds no model key, database password or sign-in token, and has no way out. The code it runs is inside gVisor.
+services:
+  sandbox:
+    build:
+      context: ../../..
+      dockerfile: rs/crates/sandbox/Dockerfile
+    image: loamz-sandbox:standalone
+    privileged: true
+    cgroup: private
+    environment:
+      LOAMZ_SANDBOX_TOKEN_FILE: /run/secrets/sandbox_token
+      # The agents server's files folder: a conversation's files are the same for both.
+      LOAMZ_SANDBOX_DATA: /data/files
+      # What the code writes belongs to the user the agents server runs as.
+      LOAMZ_SANDBOX_UID: "10001"
+      # `systrap` on ordinary Linux; `ptrace` where systrap does not work (WSL2).
+      LOAMZ_PLATFORM: ${SANDBOX_PLATFORM:-systrap}
+    volumes:
+      - files:/data/files
+    tmpfs:
+      - /var/lib/loamz-sandbox:mode=0700
+    secrets: [sandbox_token]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$(cat /run/secrets/sandbox_token)\" http://127.0.0.1:8091/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  agents:
+    environment:
+      LOAMZ_AGENTS_SANDBOX_URL: http://sandbox:8091
+      LOAMZ_AGENTS_SANDBOX_TOKEN_FILE: /run/secrets/sandbox_token
+    secrets: [sandbox_token]
+    depends_on:
+      sandbox: { condition: service_healthy }
+
+secrets:
+  sandbox_token: { file: ./secrets/sandbox_token }

@@ -21,6 +21,19 @@ identity providers; the Agents server only checks the tokens Keycloak issues.
 Add a person in Keycloak (<http://localhost:8082>, user `admin`, password in `secrets/keycloak_admin_password`, realm `loamz`). They
 sign in to the console, copy their subject ID from the account menu, and a workspace admin adds it under Members.
 
+## The code interpreter
+
+```sh
+docker compose -f compose.yml -f compose.code.yml up -d --build
+check/sandbox.sh        # proves it on this machine
+```
+
+Agents then have the `run_python` tool: Python with numpy, pandas, matplotlib and openpyxl, run in gVisor with no network, at most
+1 GiB per conversation and 8 at once. On WSL2 add `SANDBOX_PLATFORM=ptrace` to `.env`.
+
+**The sandbox container is privileged**, because gVisor needs to make namespaces, mounts and cgroups. It listens only on the internal
+network and holds no key or password. If people you do not trust can use your agents, run it on a machine of its own.
+
 ## What it keeps, and starting over
 
 Conversations and records are in the `pgdata` volume, uploaded files in `files`. `docker compose down` keeps them.
@@ -34,9 +47,6 @@ imported once; afterwards change the client's redirect address in Keycloak).
 
 ## Not in this stack
 
-- **Code interpreter** (`run_python`): the sandbox service needs host privileges that a plain container does not have. Run
-  `loamz-sandbox` on the host (see `notes/cx-sandbox.md`) and set `LOAMZ_AGENTS_SANDBOX_URL` and
-  `LOAMZ_AGENTS_SANDBOX_TOKEN_FILE`. Not yet tried with this Compose file.
 - **MCP servers that need a credential**: the server keeps those in OpenBao over HTTPS; set `LOAMZ_AGENTS_OPENBAO_*` to yours.
 - **Web fetch and search**: off unless `LOAMZ_AGENTS_WEB=on`.
 - **Scanned pages** need the reader's PaddleOCR-VL engine; this reader reads PDFs with text and Office files.
