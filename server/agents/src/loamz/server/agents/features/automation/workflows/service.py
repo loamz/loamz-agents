@@ -241,6 +241,8 @@ class WorkflowsService:
                 raise NotFoundError("That version is not published")
             raw = found[0]
         definition = _definition(raw)
+        if any(step.kind == "pipeline" for step in definition.steps) and not w.data_workspace:
+            raise InvalidRequestError("Pipeline steps need a Data workspace.")
         auth = self._auth(w, caller)
         if auth is None:
             raise InvalidRequestError(

@@ -14,7 +14,10 @@ class WorkflowIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     data_workspace: str | None = Field(default=None, pattern=r"^[0-9a-f-]{8,64}$")
     """The Data workspace its agents act in (an agent step needs an agent of this workspace)."""
-    definition: dict[str, Any]
+    definition: dict[str, Any] = Field(
+        description="Workflow graph. A pipeline step uses kind: pipeline, pipeline (the Data ID), "
+        "and optional params. String values can refer to workflow parameters or step results."
+    )
     principal_token: str | None = Field(default=None, min_length=12, max_length=400, repr=False)
     """A Data service principal (`lsp_…`) the run acts as in Data. Written once, sealed, never shown."""
 
@@ -26,7 +29,10 @@ class WorkflowPatch(BaseModel):
 
 
 class WorkflowDraftIn(BaseModel):
-    definition: dict[str, Any]
+    definition: dict[str, Any] = Field(
+        description="Workflow graph. A pipeline step uses kind: pipeline, pipeline (the Data ID), "
+        "and optional params. String values can refer to workflow parameters or step results."
+    )
 
 
 class WorkflowOut(BaseModel):

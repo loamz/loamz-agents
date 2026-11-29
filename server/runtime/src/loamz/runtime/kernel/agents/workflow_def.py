@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from loamz.runtime.kernel.agents.workflow_expr import ExpressionError, validate
 
@@ -18,8 +18,8 @@ MAX_STEPS = 50
 MAX_EDGES = 200
 MAX_PARAMS = 20
 _ID = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
-StepKind = Literal["agent", "approval", "branch", "wait", "set"]
-"""Kinds the interpreter runs today. `tool`, `pipeline`, `foreach` and `notify` come with the product wiring (W2 to W4)."""
+StepKind = Literal["agent", "approval", "branch", "wait", "set", "pipeline"]
+"""Kinds the interpreter runs today. `tool`, `foreach` and `notify` come with the product wiring (W2 to W4)."""
 
 
 class Retry(BaseModel):
@@ -39,6 +39,9 @@ class Step(BaseModel):
     # agent
     agent: str = Field(default="", max_length=120)
     prompt: str = Field(default="", max_length=4000)
+    # pipeline
+    pipeline: str = Field(default="", pattern=r"^[a-zA-Z0-9_-]{0,120}$")
+    params: dict[str, JsonValue] = Field(default_factory=dict, max_length=MAX_PARAMS)
     # approval
     approvers: list[str] = Field(default_factory=list, max_length=20)
     # wait
@@ -58,6 +61,8 @@ class Step(BaseModel):
             )
         if self.kind == "agent" and not self.agent:
             raise ValueError(f"step {self.id}: an agent step names its agent")
+        if self.kind == "pipeline" and not self.pipeline:
+            raise ValueError(f"step {self.id}: a pipeline step names its pipeline")
         if self.kind == "approval" and not self.approvers:
             raise ValueError(f"step {self.id}: an approval step names who may approve")
         if self.kind == "branch":
