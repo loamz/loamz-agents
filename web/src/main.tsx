@@ -37,15 +37,31 @@ function show(me: Me, onSignOut: () => void) {
   if (root) createRoot(root).render(<StrictMode><div className="h-dvh"><ConsoleApp me={me} onSignOut={onSignOut} /></div></StrictMode>);
 }
 
+/** The host's own surfaces and hover colour, so the two sidebars, the page and the rows are the same colours as around the frame. Colours only. */
+const HOST_COLOURS: readonly [string, string][] = [
+  ["--loamz-side2", "--frame"],
+  ["--loamz-background", "--background"],
+  ["--loamz-card-hover", "--card-hover"],
+];
+const COLOUR = /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s%]+\)|oklch\([0-9.,\s%/]+\)|hsl\([0-9.,\s%]+\))$/;
+function adoptHostColours(tokens: Record<string, string> | undefined) {
+  if (!tokens || typeof tokens !== "object") return;
+  for (const [from, to] of HOST_COLOURS) {
+    const v = tokens[from];
+    if (typeof v === "string" && v.length <= 64 && COLOUR.test(v.trim())) document.documentElement.style.setProperty(to, v.trim());
+  }
+}
+
 /** Framed: wait for the host's token, which it sends again each time it renews it. */
 function framed() {
   let shown = false;
   document.documentElement.classList.add("framed");
   window.addEventListener("message", (e: MessageEvent) => {
-    const d = e.data as { loamz?: string; token?: string; workspace?: string; dark?: boolean } | null;
+    const d = e.data as { loamz?: string; token?: string; workspace?: string; dark?: boolean; tokens?: Record<string, string> } | null;
     if (!allowedHost(e.origin, HOSTS) || e.source !== window.parent || d?.loamz !== "agents-token" || !d.token) return;
     adoptHostToken(d.token);
     if (d.dark !== undefined) document.documentElement.classList.toggle("dark", d.dark);
+    adoptHostColours(d.tokens);
     if (!shown) {
       setWorkspace(d.workspace ?? null);
       shown = true;

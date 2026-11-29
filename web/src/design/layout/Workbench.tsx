@@ -8,12 +8,12 @@ import { Input } from "../ui/Input";
  * The frame of a data product: a top bar over a sidebar and the body. Data screens (catalogs, tables, queries, runs) are read
  * and scanned, not browsed, so everything here is dense: no page titles, no explanatory sentences, tables sized to their content.
  */
-export function Workbench({ top, side, children }: { top: ReactNode; side: ReactNode; children: ReactNode }) {
+export function Workbench({ top, side, children }: { top?: ReactNode; side: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex h-dvh min-h-0 w-full flex-col bg-background text-foreground">
-      {top}
-      <div className="flex min-h-0 flex-1">
-        {side}
+    <div className="flex h-dvh min-h-0 w-full bg-background text-foreground">
+      {side}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {top}
         <main className="min-h-0 min-w-0 flex-1">{children}</main>
       </div>
     </div>
@@ -21,7 +21,7 @@ export function Workbench({ top, side, children }: { top: ReactNode; side: React
 }
 
 /** Left: who and where. Center: search. Right: the person's own controls. */
-export function TopBar({ left, center, right }: { left: ReactNode; center?: ReactNode; right?: ReactNode }) {
+export function TopBar({ left, center, right }: { left?: ReactNode; center?: ReactNode; right?: ReactNode }) {
   return (
     <header className="grid h-12 shrink-0 grid-cols-[1fr_minmax(0,40rem)_1fr] items-center gap-3 border-b border-border px-3">
       <div className="flex min-w-0 items-center gap-2">{left}</div>
@@ -43,7 +43,10 @@ export function SearchField({ placeholder, hint, value, onChange, onFocus }: { p
 }
 
 const COLLAPSED_KEY = "loamz.sidebar.collapsed";
-const Collapsed = createContext(false);
+export const Collapsed = createContext(false);
+export function useSidebarCollapsed() {
+  return useContext(Collapsed);
+}
 
 function readCollapsed(): boolean {
   try {
@@ -54,7 +57,17 @@ function readCollapsed(): boolean {
 }
 
 /** The main navigation. It collapses to icons only (each label becomes its tooltip); the choice is remembered in this browser. */
-export function Sidebar({ children, footer, label = "Main" }: { children: ReactNode; footer?: ReactNode; label?: string }) {
+export function Sidebar({
+  header,
+  children,
+  footer,
+  label = "Main",
+}: {
+  header?: ReactNode | ((ctx: { collapsed: boolean; toggle: () => void }) => ReactNode);
+  children: ReactNode;
+  footer?: ReactNode;
+  label?: string;
+}) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const toggle = () => {
     const next = !collapsed;
@@ -68,19 +81,11 @@ export function Sidebar({ children, footer, label = "Main" }: { children: ReactN
   return (
     <Collapsed.Provider value={collapsed}>
       <nav aria-label={label} className={cn("group/side relative hidden shrink-0 flex-col border-r border-border bg-sidebar md:flex", collapsed ? "w-12" : "w-44")}>
-        {/* On the sidebar's edge, as in Docker Desktop: shown while the pointer is over the sidebar, or when focused. */}
-        <button
-          type="button"
-          onClick={toggle}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={
-            "absolute -right-3 top-2 z-20 flex size-6 cursor-pointer items-center justify-center rounded-full border border-border-hover bg-card text-accent " +
-            "opacity-0 shadow-sm transition-opacity hover:bg-card-hover group-hover/side:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent"
-          }
-        >
-          <PanelLeft className="size-3.5" aria-hidden />
-        </button>
+        {header && (
+          <div className="flex h-12 shrink-0 items-center">
+            {typeof header === "function" ? header({ collapsed, toggle }) : header}
+          </div>
+        )}
         <div className="scroll-area flex min-h-0 flex-1 flex-col gap-0.5 px-2 py-1.5">{children}</div>
         {footer && <div className="flex flex-col gap-0.5 border-t border-border px-2 py-1.5">{footer}</div>}
       </nav>
@@ -99,7 +104,21 @@ export function SidebarGroup({ label, children }: { label?: string; children: Re
 }
 
 /** One row of the sidebar: 32px, an icon and a label, violet while its page is showing. Collapsed, only the icon shows. */
-export function SidebarItem({ icon: Icon, active, onClick, href, children }: { icon: LucideIcon; active?: boolean; onClick?: (e: MouseEvent<HTMLElement>) => void; href?: string; children: ReactNode }) {
+export function SidebarItem({
+  icon: Icon,
+  active,
+  onClick,
+  href,
+  children,
+  ...rest
+}: {
+  icon: LucideIcon;
+  active?: boolean;
+  onClick?: (e: MouseEvent<HTMLElement>) => void;
+  href?: string;
+  children: ReactNode;
+  "aria-label"?: string;
+}) {
   const collapsed = useContext(Collapsed);
   const cls = cn(
     "flex h-control-md w-full cursor-pointer items-center gap-2.5 rounded-md text-left text-sm font-medium text-foreground transition-colors " +
@@ -116,11 +135,11 @@ export function SidebarItem({ icon: Icon, active, onClick, href, children }: { i
   );
   const tip = collapsed ? name : undefined;
   return href ? (
-    <a href={href} aria-current={active ? "page" : undefined} className={cls} onClick={onClick} title={tip}>
+    <a href={href} aria-current={active ? "page" : undefined} className={cls} onClick={onClick} title={tip} {...rest}>
       {inner}
     </a>
   ) : (
-    <button type="button" aria-current={active ? "page" : undefined} className={cls} onClick={onClick} title={tip}>
+    <button type="button" aria-current={active ? "page" : undefined} className={cls} onClick={onClick} title={tip} {...rest}>
       {inner}
     </button>
   );
@@ -184,7 +203,7 @@ export function WithRail({ children, rail }: { children: ReactNode; rail: ReactN
   return (
     <div className="flex flex-col gap-3 @4xl:flex-row @4xl:items-start">
       <div className="min-w-0 flex-1">{children}</div>
-      <aside className="flex w-full shrink-0 flex-col gap-4 @4xl:w-72">{rail}</aside>
+      {rail ? <aside className="flex w-full shrink-0 flex-col gap-4 @4xl:w-72">{rail}</aside> : null}
     </div>
   );
 }
@@ -215,7 +234,7 @@ export function DetailRow({ label, children }: { label: string; children: ReactN
 export function TreePane({ title, actions, note, filter, onFilter, children }: { title: string; actions?: ReactNode; note?: ReactNode; filter?: string; onFilter?: (v: string) => void; children: ReactNode }) {
   return (
     <div className="flex h-full min-h-0 w-60 shrink-0 flex-col border-r border-border">
-      <div className="flex h-control-lg items-center justify-between gap-2 px-3 pt-1">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 px-3">
         <h2 className="text-sm font-semibold">{title}</h2>
         <div className="flex items-center gap-0.5">{actions}</div>
       </div>

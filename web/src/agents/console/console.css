@@ -363,21 +363,14 @@
 
 /* Framed by another application: a box in a box, as MLflow draws itself. The sidebar sits on the host's own frame colour and the
    conversation is a rounded box inside it. */
-html.framed { --frame: #ffffff; }
-html.framed.dark { --frame: #000000; }
+html.framed { --frame: #e8eaf0; }
+html.framed.dark { --frame: #0a0a0a; }
 @media (min-width: 768px) {
   html.framed .console-root, html.framed .console-side { background: var(--frame); }
   html.framed .console-side { border-right: none; box-shadow: none; }
   /* The same two widths and row size as the sidebar of the application around it. */
   html.framed .console-wrap-open { width: 11.5rem; }
-  html.framed .console-rail { width: 3rem; padding: 0.25rem 0.5rem; }
   html.framed .console-body { margin: 0 0 0 4px; overflow: hidden; border-radius: 0.5rem 0 0 0.5rem; background: var(--background); }
-}
-
-/* In the base layer: between two `!important` rules the earlier layer wins, and the buttons' own size is an important utility. */
-@layer base {
-  html.framed .console-rail button { width: 2rem !important; height: 2rem !important; min-height: 0 !important; border-radius: 0.375rem; }
-  html.framed .console-rail div { gap: 2px; }
 }
 
 /* Framed: the sidebar's header, rows and text are the host's (48px header, 32px rows, 14px names). */
@@ -389,3 +382,9 @@ html.framed .console-side { --control-lg: 2rem; }
   html.framed .console-side [class*="group relative flex"] button, html.framed .console-side [class*="group relative flex"] span { font-size: 0.875rem; }
   html.framed .console-side .space-y-1 > * { height: 2rem; }
 }
+
+/* Framed: the host's row shape and hover, so a row, a toggle and a thread behave like the ones in the sidebars around the frame. */
+html.framed .console-side button.rounded-lg,
+html.framed .console-side [class*="group relative flex"],
+html.framed .console-side > :first-child button { border-radius: 0.375rem !important; }
+html.framed .console-side > :first-child button:hover { background: var(--card-hover) !important; border-color: transparent !important; }
