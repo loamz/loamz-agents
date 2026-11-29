@@ -1,4 +1,4 @@
-//! The client against a server that speaks `OpenAI`'s streaming format (a test server: the real service is tried by the ignored test).
+//! The adapter against a server that speaks `OpenAI`'s streaming format (a test server: the real service is tried by the ignored test).
 #![allow(
     clippy::expect_used,
     clippy::type_complexity,
@@ -15,7 +15,7 @@ use futures_util::StreamExt;
 use loamz_agents_kernel::{
     Message, Model, ModelEvent, ModelRequest, Role, ToolCall, ToolSpec, Usage,
 };
-use loamz_agents_providers::OpenAi;
+use loamz_agents_providers::{GenAi, genai_adapter::Vendor};
 
 async fn serve(app: Router) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -48,7 +48,13 @@ async fn text_arrives_in_pieces_and_the_usage_closes_it() {
         post(move || async move { ([("content-type", "text/event-stream")], sse) }),
     ))
     .await;
-    let model = OpenAi::new(&base, "k".into(), "test-model");
+    let model = GenAi::new(
+        "test-model",
+        "k",
+        Some(&format!("{base}/v1/")),
+        Some(Vendor::OpenAiChat),
+    )
+    .expect("client");
     let events: Vec<_> = model.stream(ask()).map(|e| e.expect("ok")).collect().await;
     assert_eq!(
         events,
@@ -85,7 +91,13 @@ async fn a_tool_call_arrives_in_pieces_and_is_given_whole_and_the_request_carrie
         }),
     ))
     .await;
-    let model = OpenAi::new(&base, "k".into(), "m");
+    let model = GenAi::new(
+        "m",
+        "k",
+        Some(&format!("{base}/v1/")),
+        Some(Vendor::OpenAiChat),
+    )
+    .expect("client");
     let mut request = ask();
     request.tools = vec![ToolSpec {
         name: "add".into(),
@@ -145,7 +157,13 @@ async fn a_refused_key_is_reported_without_quoting_the_key() {
         }),
     ))
     .await;
-    let model = OpenAi::new(&base, "k".into(), "m");
+    let model = GenAi::new(
+        "m",
+        "k",
+        Some(&format!("{base}/v1/")),
+        Some(Vendor::OpenAiChat),
+    )
+    .expect("client");
     let first = model.stream(ask()).next().await.expect("an item");
     let message = first.expect_err("an error").to_string();
     assert!(!message.contains("sk-"), "{message}");
@@ -165,7 +183,13 @@ async fn a_vendor_error_is_passed_on_in_its_words() {
         }),
     ))
     .await;
-    let model = OpenAi::new(&base, "k".into(), "m");
+    let model = GenAi::new(
+        "m",
+        "k",
+        Some(&format!("{base}/v1/")),
+        Some(Vendor::OpenAiChat),
+    )
+    .expect("client");
     let err = model
         .stream(ask())
         .next()
@@ -180,7 +204,7 @@ async fn a_vendor_error_is_passed_on_in_its_words() {
 #[ignore = "calls the real service with a key"]
 async fn the_real_service_answers() {
     let key = std::env::var("LOAMZ_TEST_OPENAI_KEY").expect("LOAMZ_TEST_OPENAI_KEY");
-    let model = OpenAi::new("https://api.openai.com", key, "gpt-5.4-mini");
+    let model = GenAi::new("gpt-5.4-mini", &key, None, Some(Vendor::OpenAiChat)).expect("client");
     let request = ModelRequest {
         messages: vec![Message::new(
             Role::User,
@@ -210,7 +234,7 @@ async fn the_real_service_answers() {
 #[ignore = "calls the real service with a key"]
 async fn the_real_service_asks_for_a_tool() {
     let key = std::env::var("LOAMZ_TEST_OPENAI_KEY").expect("LOAMZ_TEST_OPENAI_KEY");
-    let model = OpenAi::new("https://api.openai.com", key, "gpt-5.4-mini");
+    let model = GenAi::new("gpt-5.4-mini", &key, None, Some(Vendor::OpenAiChat)).expect("client");
     let request = ModelRequest {
         messages: vec![Message::new(
             Role::User,

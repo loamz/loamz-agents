@@ -1,7 +1,7 @@
 use std::{process::ExitCode, sync::Arc, time::Duration};
 
 use loamz_agents_kernel::Limits;
-use loamz_agents_providers::OpenAi;
+use loamz_agents_providers::{GenAi, genai_adapter::Vendor};
 use loamz_agents_server::{
     auth::Verifier,
     data::{Data, Exchange},
@@ -92,7 +92,12 @@ async fn serve() -> Result<(), String> {
                 client_secret,
             },
         )),
-        model: Arc::new(OpenAi::new(&base, key, &model)),
+        model: Arc::new(GenAi::new(
+            &model,
+            &key,
+            Some(&format!("{}/v1/", base.trim_end_matches('/'))),
+            Some(Vendor::OpenAiChat),
+        )?),
         verifier,
         limits: Limits {
             timeout: Duration::from_mins(2),
