@@ -24,3 +24,7 @@ docs
 deploy/terraform
 deploy/helm
 **/benchmarks
+
+# The Rust build directory and local development state.
+rs/target
+rs/.dev

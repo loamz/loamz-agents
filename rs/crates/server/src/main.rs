@@ -21,6 +21,23 @@ fn setting(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
+/// A setting that is a secret: `NAME`, or the contents of the file `NAME_FILE` points at (a mounted secret, which does not show in
+/// the process's environment or in `docker inspect`).
+fn secret(name: &str) -> Result<Option<String>, String> {
+    if let Some(value) = setting(name) {
+        return Ok(Some(value));
+    }
+    let Some(file) = setting(&format!("{name}_FILE")) else {
+        return Ok(None);
+    };
+    let value = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
+    let value = value.trim();
+    if value.is_empty() {
+        return Err(format!("{file} is empty"));
+    }
+    Ok(Some(value.to_owned()))
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     // The SDK's own diagnostics can contain remote-provided text. Keep the filter
@@ -58,13 +75,14 @@ async fn main() -> ExitCode {
 
 async fn serve() -> Result<(), String> {
     let listen = setting("LOAMZ_AGENTS_LISTEN").unwrap_or_else(|| "127.0.0.1:8001".into());
-    let database = setting("LOAMZ_AGENTS_DATABASE_URL")
-        .ok_or("LOAMZ_AGENTS_DATABASE_URL is not set (sqlite:path?mode=rwc or postgres://...)")?;
+    let database = secret("LOAMZ_AGENTS_DATABASE_URL")?.ok_or(
+        "LOAMZ_AGENTS_DATABASE_URL is not set (sqlite:path?mode=rwc or postgres://..., or _FILE)",
+    )?;
     let issuer = setting("LOAMZ_AGENTS_OIDC_ISSUER")
         .ok_or("LOAMZ_AGENTS_OIDC_ISSUER is not set (the Keycloak realm)")?;
     let audience = setting("LOAMZ_AGENTS_OIDC_AUDIENCE").unwrap_or_else(|| "loamz-agents".into());
-    let key =
-        setting("LOAMZ_AGENTS_OPENAI_API_KEY").ok_or("LOAMZ_AGENTS_OPENAI_API_KEY is not set")?;
+    let key = secret("LOAMZ_AGENTS_OPENAI_API_KEY")?
+        .ok_or("LOAMZ_AGENTS_OPENAI_API_KEY is not set (or _FILE)")?;
     let model = setting("LOAMZ_AGENTS_MODEL").unwrap_or_else(|| "gpt-5.4-mini".into());
     let base =
         setting("LOAMZ_AGENTS_OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into());

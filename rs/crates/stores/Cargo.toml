@@ -15,7 +15,8 @@ workspace = true
 # (`cargo build --release --no-default-features --features postgres`).
 default = ["sqlite", "postgres"]
 sqlite = ["sqlx/sqlite"]
-postgres = ["sqlx/postgres"]
+# TLS to the database, trusting the system's certificate store (where an organization puts its own authority).
+postgres = ["sqlx/postgres", "sqlx/tls-rustls-ring-native-roots"]
 
 [dependencies]
 loamz-agents-knowledge = { path = "../knowledge" }
