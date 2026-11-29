@@ -13,6 +13,7 @@ mod erase;
 mod feed;
 mod identities;
 mod knowledge;
+mod skills;
 mod threads;
 mod workflows;
 
@@ -27,6 +28,7 @@ pub use erase::{ERASED, Erased, Eraser, Erasure};
 pub use feed::{Feed, Item};
 pub use identities::Identities;
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
+pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use threads::{
     Busy, Event, Finished, RunAgent, RunStart, StoredMessage, TERMINAL, Thread, Threads,
 };

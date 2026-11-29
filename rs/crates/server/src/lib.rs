@@ -17,11 +17,13 @@ pub mod knowledge;
 pub mod mcp;
 pub mod member;
 pub mod openapi;
+pub mod skills;
 pub mod spaces;
 pub mod state;
 pub mod threads;
 pub mod tools;
 pub mod topics;
+pub mod web;
 pub mod workflows;
 
 use axum::{Router, http::StatusCode, routing::get};
@@ -38,6 +40,7 @@ pub fn routes() -> Routes {
         .merge(budget::routes())
         .merge(files::routes())
         .merge(spaces::routes())
+        .merge(skills::routes())
         .merge(erase::routes())
         .merge(identity::routes())
         .merge(topics::routes())

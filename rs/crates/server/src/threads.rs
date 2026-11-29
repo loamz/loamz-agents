@@ -486,6 +486,7 @@ struct Setup {
     tool_names: Vec<String>,
     catalogs: Vec<String>,
     knowledge: Vec<String>,
+    skills: Vec<loamz_agents_stores::SkillRef>,
 }
 
 async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
@@ -496,6 +497,7 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
             tool_names: vec![],
             catalogs: vec![],
             knowledge: vec![],
+            skills: vec![],
         });
     }
     let agent = app
@@ -527,6 +529,7 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
         tool_names: v.tools,
         catalogs: v.catalogs,
         knowledge: v.knowledge,
+        skills: v.skills,
     })
 }
 
@@ -560,8 +563,8 @@ async fn send(
         .get(&m.ws, &m.caller.subject, &id)
         .await?
         .ok_or(Error::NotFound)?;
-    let setup = setup(&app, &m, &thread).await?;
-    let tools = if setup.tool_names.is_empty() {
+    let mut setup = setup(&app, &m, &thread).await?;
+    let mut tools = if setup.tool_names.is_empty() {
         vec![]
     } else {
         let token = crate::tools::data_token(&app, &m.caller.token).await?;
@@ -576,6 +579,12 @@ async fn send(
         )
         .await?
     };
+    if let Some(instructions) = &mut setup.instructions
+        && let Some(tool) =
+            crate::skills::for_run(&app.skills, &m.ws, &setup.skills, instructions).await?
+    {
+        tools.push(tool);
+    }
     let start = match app
         .threads
         .begin_run(

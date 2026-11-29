@@ -230,11 +230,8 @@ async fn answer(
         .await
         .map_err(|e| e.to_string())?
         .ok_or("the agent has no version")?;
-    let history = vec![
-        Message::new(Role::System, v.instructions),
-        Message::new(Role::User, text),
-    ];
-    let token = if pinned.is_none() || v.tools.is_empty() {
+    let mut instructions = v.instructions;
+    let token = if pinned.is_none() || (v.tools.is_empty() && v.skills.is_empty()) {
         None
     } else if app.data.is_none() {
         // Without Loamz Data there is nobody to read as: the approved tools (knowledge, MCP) need no token.
@@ -244,9 +241,10 @@ async fn answer(
             .await
             .map_err(|e| e.to_string())?
     };
+    let approved = token.is_some();
     // A step has an interpreter of its own, with no folder, closed when the step is answered.
     let session = crate::code::Session::Step(uuid::Uuid::new_v4().to_string());
-    let tools = match token {
+    let mut tools = match token {
         Some(token) => crate::tools::assemble(
             app,
             &run.workspace,
@@ -260,6 +258,18 @@ async fn answer(
         .map_err(|e| e.to_string())?,
         None => vec![],
     };
+    if approved
+        && let Some(tool) =
+            crate::skills::for_run(&app.skills, &run.workspace, &v.skills, &mut instructions)
+                .await
+                .map_err(|e| e.to_string())?
+    {
+        tools.push(tool);
+    }
+    let history = vec![
+        Message::new(Role::System, instructions),
+        Message::new(Role::User, text),
+    ];
     let answered = collect(run_model(app, tools, history)).await;
     if let Some(code) = &app.code {
         code.close(&session).await;

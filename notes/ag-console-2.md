@@ -44,3 +44,8 @@ approved for the newest version instead of the one that runs, and was hidden wit
 "Try again" after an erase conflict could erase whoever was typed since; no way to import files without Loamz Data.
 
 Open: Chat and run outputs show Markdown unrendered; the Data-console switch is not done.
+
+## Deploying the console
+
+`NEXT_PUBLIC_HOST_ORIGINS` (build time) lists the origins that may frame the console and hand it a token, comma separated, `*` for one
+whole name. A production build with none is framed by nobody.

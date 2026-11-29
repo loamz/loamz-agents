@@ -6,6 +6,9 @@ import { cn } from "@/src/design";
 
 /**
  * Renders Markdown (GFM tables, task lists, strikethrough, code blocks) safely without raw HTML.
+ *
+ * Images are never loaded: the text is a model's, which a document it read can steer, and a browser fetching an image address
+ * would send whatever was written into it. An image is shown as a link the person may choose to follow, with its address in view.
  */
 export function Markdown({ text, className }: { text: string; className?: string }) {
   return (
@@ -20,6 +23,15 @@ export function Markdown({ text, className }: { text: string; className?: string
           ul: ({ children }) => <ul className="list-disc space-y-1 pl-5">{children}</ul>,
           ol: ({ children }) => <ol className="list-decimal space-y-1 pl-5">{children}</ol>,
           li: ({ children }) => <li>{children}</li>,
+          img: ({ src, alt }) => {
+            const address = typeof src === "string" ? src : "";
+            return (
+              <a href={address || undefined} target="_blank" rel="noopener noreferrer" className="break-all text-accent underline underline-offset-2">
+                {alt ? `${alt}: ` : "Image: "}
+                {address}
+              </a>
+            );
+          },
           a: ({ href, children }) => (
             <a
               href={href}

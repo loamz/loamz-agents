@@ -12,10 +12,11 @@ use loamz_agents_server::{
     member::Membership,
     router,
     state::{App, Local},
+    web::{Exa, Web},
 };
 use loamz_agents_stores::{
     Agents, Audit, Budgets, Bus, Connections, Db, Directory, Eraser, Feed, Identities, Knowledge,
-    Threads, Workflows,
+    Skills, Threads, Workflows,
 };
 use loamz_sandbox::HttpCodeRunner;
 use tracing_subscriber::{
@@ -146,6 +147,20 @@ fn code_settings(files: Option<LocalFiles>) -> Result<Option<Arc<Code>>, String>
     Ok(Some(Arc::new(Code::new(Arc::new(runner), files))))
 }
 
+fn web_settings() -> Result<Web, String> {
+    if setting("LOAMZ_AGENTS_WEB").as_deref() != Some("on") {
+        return Ok(Web::default());
+    }
+    let search = secret("LOAMZ_AGENTS_SEARCH_API_KEY")?
+        .as_deref()
+        .map(Exa::new)
+        .transpose()
+        .map_err(|_| "invalid LOAMZ_AGENTS_SEARCH_API_KEY")?
+        .map(|adapter| Arc::new(adapter) as Arc<dyn loamz_agents_kernel::web::SearchProvider>);
+    let allow_http = setting("LOAMZ_AGENTS_WEB_ALLOW_HTTP").as_deref() == Some("on");
+    Ok(Web::enabled(allow_http, search))
+}
+
 /// Plain text is read here; everything else by the document reader, when there is one.
 fn reader_settings() -> Result<Readers, String> {
     let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
@@ -203,7 +218,6 @@ async fn serve() -> Result<(), String> {
     let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
     let embedding_model =
         setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
-    let readers = reader_settings()?;
     let local = data.is_none().then(|| Local {
         directory: Directory::new(db.clone()),
         admins,
@@ -215,8 +229,10 @@ async fn serve() -> Result<(), String> {
         None => Arc::new(Directory::new(db.clone())),
     };
     let app = Arc::new(App {
+        web: web_settings()?,
+        skills: Skills::new(db.clone()),
         knowledge: KnowledgeApi {
-            reader: Arc::new(readers),
+            reader: Arc::new(reader_settings()?),
             store: Knowledge::new(db.clone()),
             embedder: Arc::new(OpenAiEmbedder::new(&base, key.clone(), &embedding_model)),
         },

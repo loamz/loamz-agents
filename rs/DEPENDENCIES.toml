@@ -94,3 +94,7 @@ why = "safe Linux openat2, bind mount and directory operations for the sandbox"
 [subtle]
 backed_by = "dalek-cryptography"
 why = "constant-time sandbox service bearer authentication"
+
+[scraper]
+backed_by = "rust-scraper project, using Servo's html5ever parser"
+why = "parse untrusted HTML and extract readable text without loading scripts or resources"

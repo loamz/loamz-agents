@@ -54,10 +54,10 @@ importers:
         specifier: 19.3.0
         version: 19.3.0(react@19.3.0)
       react-markdown:
-        specifier: ^10.1.0
+        specifier: 10.1.0
         version: 10.1.0(@types/react@19.3.3)(react@19.3.0)
       remark-gfm:
-        specifier: ^4.0.1
+        specifier: 4.0.1
         version: 4.0.1
       tailwind-merge:
         specifier: 3.7.1

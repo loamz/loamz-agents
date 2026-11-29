@@ -4,9 +4,12 @@ export function allowedHost(origin: string, hosts: readonly string[]): boolean {
   return hosts.some((host) => new RegExp(`^${host.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace("*", "[a-z0-9-]+")}$`).test(origin));
 }
 
+const LOCAL_HOSTS =
+  "http://localhost:5175,http://localhost:5180,http://*.localhost:5175,http://*.localhost:5180,http://127.0.0.1:5175,http://127.0.0.1:5180";
+
+/** A production build is framed only by the origins it was built for; the local ones are for development. */
 export const HOST_ORIGINS: readonly string[] = (
-  process.env.NEXT_PUBLIC_HOST_ORIGINS ??
-  "http://localhost:5175,http://localhost:5180,http://*.localhost:5175,http://*.localhost:5180,http://127.0.0.1:5175,http://127.0.0.1:5180"
+  process.env.NEXT_PUBLIC_HOST_ORIGINS ?? (process.env.NODE_ENV === "production" ? "" : LOCAL_HOSTS)
 )
   .split(",")
   .map((s) => s.trim())

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use loamz_agents_kernel::{Limits, Model};
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Directory, Eraser, Feed, Identities, Threads, Workflows,
+    Agents, Audit, Budgets, Bus, Directory, Eraser, Feed, Identities, Skills, Threads, Workflows,
 };
 use tokio::sync::{Semaphore, broadcast};
 
@@ -18,6 +18,8 @@ use crate::{
 pub struct App {
     pub threads: Threads,
     pub agents: Agents,
+    pub skills: Skills,
+    pub web: crate::web::Web,
     pub knowledge: crate::knowledge::KnowledgeApi,
     pub mcp: Arc<crate::mcp::Mcp>,
     pub audit: Audit,

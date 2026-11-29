@@ -22,6 +22,7 @@ postgres = ["sqlx/postgres", "sqlx/tls-rustls-ring-native-roots"]
 loamz-agents-knowledge = { path = "../knowledge" }
 loamz-agents-kernel = { path = "../kernel" }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "migrate", "macros"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"

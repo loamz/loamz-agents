@@ -84,6 +84,7 @@ struct VersionView {
     /// The catalogs of Loamz Data it may read (ids). With none, it reads nothing.
     catalogs: Vec<String>,
     knowledge: Vec<String>,
+    skills: Vec<String>,
     created_by: String,
     created_ms: i64,
 }
@@ -95,6 +96,7 @@ fn version_view(v: AgentVersion) -> VersionView {
         tools: v.tools,
         catalogs: v.catalogs,
         knowledge: v.knowledge,
+        skills: v.skills.into_iter().map(|skill| skill.name).collect(),
         created_by: v.created_by,
         created_ms: v.created_ms,
     }
@@ -123,6 +125,9 @@ struct Definition {
     /// The workspace collections the agent may search.
     #[serde(default)]
     knowledge: Vec<String>,
+    /// Published workspace or built-in skills, by name. Saving pins their versions.
+    #[serde(default)]
+    skills: Vec<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -175,6 +180,9 @@ async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> 
         return Err(Error::Invalid("select at most 32 tools".into()));
     }
     for tool in &definition.tools {
+        if crate::web::TOOLS.iter().any(|(name, _)| *name == tool) && !app.web.available(tool) {
+            return Err(Error::Invalid("a selected web tool is not enabled".into()));
+        }
         if app.data.is_none() && DATA_NAMES.contains(&tool.as_str()) {
             return Err(Error::Invalid(format!(
                 "the tool {tool} reads Loamz Data, which this server runs without"
@@ -266,6 +274,15 @@ async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
     })
     .collect();
     items.extend(
+        crate::web::TOOLS
+            .into_iter()
+            .filter(|(name, _)| app.web.available(name))
+            .map(|(name, description)| ToolView {
+                name: name.into(),
+                description: description.into(),
+            }),
+    );
+    items.extend(
         app.mcp
             .tools(&m.ws)
             .await?
@@ -318,11 +335,13 @@ async fn create(
         )));
     }
     check(&app, &m, &req.definition).await?;
+    let skills = crate::skills::resolve(&app.skills, &m.ws, &req.definition.skills).await?;
     let first = NewVersion {
         instructions: &req.definition.instructions,
         tools: &req.definition.tools,
         catalogs: &req.definition.catalogs,
         knowledge: &req.definition.knowledge,
+        skills: &skills,
     };
     match app
         .agents
@@ -382,11 +401,13 @@ async fn save_version(
     may_change(&agent, &m)?;
     let definition: Definition = parse(&body)?;
     check(&app, &m, &definition).await?;
+    let skills = crate::skills::resolve(&app.skills, &m.ws, &definition.skills).await?;
     let v = NewVersion {
         instructions: &definition.instructions,
         tools: &definition.tools,
         catalogs: &definition.catalogs,
         knowledge: &definition.knowledge,
+        skills: &skills,
     };
     let version = app
         .agents
