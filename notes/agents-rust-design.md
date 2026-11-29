@@ -60,3 +60,11 @@ A workflow run outlives the person who started it, so it cannot act for them.
 - An admin gives the workspace a **workflow identity**: the token of a Data service principal (`lsp_…`). It is checked against Data, then kept only in the vault.
 - The identity alone gives nothing. An admin also **approves a workflow version**, which pins the versions of its agents. Only then do its agent steps get tools, reading as the identity inside each agent's catalogs. A new workflow version starts unapproved; a later agent change does not reach an approved one.
 - What approval means: whoever can start that workflow (a person, or a message on a topic it listens to) can make its agents read what the identity was granted, within the agents' catalogs, including by what they put in the input. Grant the principal little.
+
+## One change at a time per workspace (added 2026-11-29)
+
+Every audited transaction first writes the workspace's row in `workspace_locks` and holds that lock until it commits (`stores::db::Change`; only a `Change` can write to the audit trail, so the compiler enforces it). Without it, PostgreSQL lets two changes read the same "last audit number" and one fails, and a check made inside a change (is a run going, is the budget spent, is the name free) can be stale by the commit. Different workspaces do not wait for each other. SQLite has one writer, so **only PostgreSQL shows these races**: concurrency tests (`stores/tests/concurrent.rs`) must run there, as CI does.
+
+## Erasing a person (added 2026-11-29)
+
+`POST /workspaces/{ws}/erasures` (the person, or an admin): their messages, run events, titles, workflow inputs and outputs, and unpublished agents and workflows go, in one transaction; published things stay, owned by `erased`. Run rows keep token counts. The audit trail is not rewritten.

@@ -31,7 +31,7 @@ impl Identities {
     /// Records where the identity is kept (replacing any earlier), with its audit entry.
     pub async fn set(&self, workspace: &str, secret_ref: &str, by: &str) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         sqlx::query("DELETE FROM workflow_identities WHERE workspace = $1")
             .bind(workspace)
             .execute(&mut *tx)
@@ -43,7 +43,7 @@ impl Identities {
             .bind(now)
             .execute(&mut *tx)
             .await?;
-        audit::record(&mut tx, workspace, now, by, "identity.set", workspace, "").await?;
+        audit::record(&mut tx, now, by, "identity.set", workspace, "").await?;
         tx.commit().await?;
         Ok(())
     }
@@ -51,7 +51,7 @@ impl Identities {
     /// Forgets it; the reference it had, so the caller can destroy the secret.
     pub async fn clear(&self, workspace: &str, by: &str) -> Result<Option<String>, DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let had = sqlx::query("SELECT secret_ref FROM workflow_identities WHERE workspace = $1")
             .bind(workspace)
             .fetch_optional(&mut *tx)
@@ -63,7 +63,7 @@ impl Identities {
                 .bind(workspace)
                 .execute(&mut *tx)
                 .await?;
-            audit::record(&mut tx, workspace, now, by, "identity.clear", workspace, "").await?;
+            audit::record(&mut tx, now, by, "identity.clear", workspace, "").await?;
         }
         tx.commit().await?;
         Ok(had)
@@ -98,7 +98,7 @@ impl Identities {
     ) -> Result<(), DbError> {
         let now = now_ms();
         let pins = serde_json::to_string(agents).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         sqlx::query("DELETE FROM workflow_data_approvals WHERE workflow_id = $1 AND version = $2")
             .bind(workflow)
             .bind(version)
@@ -113,16 +113,7 @@ impl Identities {
             .execute(&mut *tx)
             .await?;
         let detail = format!("version {version}, agents {pins}");
-        audit::record(
-            &mut tx,
-            workspace,
-            now,
-            by,
-            "workflow.data.approve",
-            workflow,
-            &detail,
-        )
-        .await?;
+        audit::record(&mut tx, now, by, "workflow.data.approve", workflow, &detail).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -135,7 +126,7 @@ impl Identities {
         by: &str,
     ) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let gone = sqlx::query(
             "DELETE FROM workflow_data_approvals WHERE workflow_id = $1 AND version = $2",
         )
@@ -146,16 +137,7 @@ impl Identities {
         .rows_affected();
         if gone > 0 {
             let detail = format!("version {version}");
-            audit::record(
-                &mut tx,
-                workspace,
-                now,
-                by,
-                "workflow.data.revoke",
-                workflow,
-                &detail,
-            )
-            .await?;
+            audit::record(&mut tx, now, by, "workflow.data.revoke", workflow, &detail).await?;
         }
         tx.commit().await?;
         Ok(())

@@ -119,18 +119,19 @@ impl Workflows {
         name: &str,
         definition: &str,
     ) -> Result<Option<Workflow>, DbError> {
+        let (id, now) = (new_id(), now_ms());
+        let mut tx = self.db.change(workspace).await?;
+        // Looked at under the workspace's lock, so two people cannot both find the name free.
         let taken: i64 =
             sqlx::query("SELECT COUNT(*) AS n FROM workflows WHERE workspace = $1 AND name = $2")
                 .bind(workspace)
                 .bind(name)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *tx)
                 .await?
                 .try_get("n")?;
         if taken > 0 {
             return Ok(None);
         }
-        let (id, now) = (new_id(), now_ms());
-        let mut tx = self.db.pool().begin().await?;
         sqlx::query("INSERT INTO workflows (id, workspace, owner, name, published_version, created_ms, updated_ms) VALUES ($1, $2, $3, $4, 0, $5, $5)")
             .bind(&id)
             .bind(workspace)
@@ -140,7 +141,7 @@ impl Workflows {
             .execute(&mut *tx)
             .await?;
         insert_version(&mut tx, &id, 1, definition, owner, now).await?;
-        audit::record(&mut tx, workspace, now, owner, "workflow.create", &id, name).await?;
+        audit::record(&mut tx, now, owner, "workflow.create", &id, name).await?;
         tx.commit().await?;
         self.get(workspace, &id).await
     }
@@ -193,8 +194,16 @@ impl Workflows {
         definition: &str,
         by: &str,
     ) -> Result<i64, DbError> {
-        let (now, next) = (now_ms(), w.latest_version + 1);
-        let mut tx = self.db.pool().begin().await?;
+        let now = now_ms();
+        let mut tx = self.db.change(&w.workspace).await?;
+        // The next number is read under the lock: what the caller saw may be old.
+        let next: i64 = sqlx::query(
+            "SELECT COALESCE(MAX(version), 0) + 1 AS n FROM workflow_versions WHERE workflow_id = $1",
+        )
+        .bind(&w.id)
+        .fetch_one(&mut *tx)
+        .await?
+        .try_get("n")?;
         insert_version(&mut tx, &w.id, next, definition, by, now).await?;
         sqlx::query("UPDATE workflows SET updated_ms = $1 WHERE id = $2")
             .bind(now)
@@ -203,7 +212,6 @@ impl Workflows {
             .await?;
         audit::record(
             &mut tx,
-            &w.workspace,
             now,
             by,
             "workflow.version",
@@ -217,7 +225,7 @@ impl Workflows {
 
     pub async fn publish(&self, w: &Workflow, version: i64, by: &str) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&w.workspace).await?;
         sqlx::query("UPDATE workflows SET published_version = $1, updated_ms = $2 WHERE id = $3")
             .bind(version)
             .bind(now)
@@ -229,36 +237,18 @@ impl Workflows {
         } else {
             "workflow.publish"
         };
-        audit::record(
-            &mut tx,
-            &w.workspace,
-            now,
-            by,
-            action,
-            &w.id,
-            &version.to_string(),
-        )
-        .await?;
+        audit::record(&mut tx, now, by, action, &w.id, &version.to_string()).await?;
         tx.commit().await?;
         Ok(())
     }
 
     pub async fn delete(&self, w: &Workflow, by: &str) -> Result<(), DbError> {
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&w.workspace).await?;
         sqlx::query("DELETE FROM workflows WHERE id = $1")
             .bind(&w.id)
             .execute(&mut *tx)
             .await?;
-        audit::record(
-            &mut tx,
-            &w.workspace,
-            now_ms(),
-            by,
-            "workflow.delete",
-            &w.id,
-            &w.name,
-        )
-        .await?;
+        audit::record(&mut tx, now_ms(), by, "workflow.delete", &w.id, &w.name).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -274,7 +264,7 @@ impl Workflows {
         input: &str,
     ) -> Result<String, DbError> {
         let (id, now) = (new_id(), now_ms());
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&w.workspace).await?;
         sqlx::query("INSERT INTO workflow_runs (id, workflow_id, workflow_name, version, workspace, started_by, definition, input, state, created_ms, finished_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'running', $9, 0)")
             .bind(&id)
             .bind(&w.id)
@@ -295,16 +285,7 @@ impl Workflows {
                 .execute(&mut *tx)
                 .await?;
         }
-        audit::record(
-            &mut tx,
-            &w.workspace,
-            now,
-            person,
-            "workflow.run",
-            &id,
-            &w.id,
-        )
-        .await?;
+        audit::record(&mut tx, now, person, "workflow.run", &id, &w.id).await?;
         tx.commit().await?;
         Ok(id)
     }
@@ -396,18 +377,9 @@ impl Workflows {
     /// A step that waits for a person.
     pub async fn await_approval(&self, run: &Run, step_id: &str) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&run.workspace).await?;
         sqlx::query("UPDATE workflow_steps SET state = 'awaiting_approval', lease_until = 0, updated_ms = $1 WHERE run_id = $2 AND step_id = $3 AND state = 'running'").bind(now).bind(&run.id).bind(step_id).execute(&mut *tx).await?;
-        audit::record(
-            &mut tx,
-            &run.workspace,
-            now,
-            "system",
-            "workflow.await",
-            &run.id,
-            step_id,
-        )
-        .await?;
+        audit::record(&mut tx, now, "system", "workflow.await", &run.id, step_id).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -425,11 +397,10 @@ impl Workflows {
             Ok(o) => ("succeeded", o, ""),
             Err(e) => ("failed", "", e),
         };
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&run.workspace).await?;
         sqlx::query("UPDATE workflow_steps SET state = $1, output = $2, error = $3, lease_until = 0, updated_ms = $4, tokens = $5 WHERE run_id = $6 AND step_id = $7 AND state = 'running'").bind(state).bind(output).bind(error).bind(now).bind(tokens).bind(&run.id).bind(step_id).execute(&mut *tx).await?;
         audit::record(
             &mut tx,
-            &run.workspace,
             now,
             "system",
             &format!("workflow.step.{state}"),
@@ -451,7 +422,7 @@ impl Workflows {
         comment: &str,
     ) -> Result<bool, DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&run.workspace).await?;
         let (state, error) = if approve {
             ("succeeded", String::new())
         } else {
@@ -475,16 +446,7 @@ impl Workflows {
         } else {
             "workflow.refuse"
         };
-        audit::record(
-            &mut tx,
-            &run.workspace,
-            now,
-            person,
-            action,
-            &run.id,
-            step_id,
-        )
-        .await?;
+        audit::record(&mut tx, now, person, action, &run.id, step_id).await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -500,12 +462,11 @@ impl Workflows {
     /// Ends a run (`succeeded` or `failed`), once.
     pub async fn finish_run(&self, run: &Run, state: &str) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&run.workspace).await?;
         let done = sqlx::query("UPDATE workflow_runs SET state = $1, finished_ms = $2 WHERE id = $3 AND state = 'running'").bind(state).bind(now).bind(&run.id).execute(&mut *tx).await?;
         if done.rows_affected() == 1 {
             audit::record(
                 &mut tx,
-                &run.workspace,
                 now,
                 "system",
                 &format!("workflow.run.{state}"),
@@ -521,7 +482,7 @@ impl Workflows {
     /// Cancels a run the person may see: its steps that have not ended are skipped, and it ends `cancelled`.
     pub async fn cancel(&self, run: &Run, by: &str) -> Result<bool, DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&run.workspace).await?;
         let done = sqlx::query("UPDATE workflow_runs SET state = 'cancelled', finished_ms = $1 WHERE id = $2 AND state = 'running'").bind(now).bind(&run.id).execute(&mut *tx).await?;
         if done.rows_affected() == 0 {
             return Ok(false);
@@ -529,7 +490,6 @@ impl Workflows {
         sqlx::query("UPDATE workflow_steps SET state = 'skipped', lease_until = 0, updated_ms = $1 WHERE run_id = $2 AND state IN ('pending', 'running', 'awaiting_approval')").bind(now).bind(&run.id).execute(&mut *tx).await?;
         audit::record(
             &mut tx,
-            &run.workspace,
             now,
             by,
             "workflow.cancel",
@@ -567,13 +527,13 @@ impl Workflows {
 }
 
 async fn insert_version(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    tx: &mut sqlx::AnyConnection,
     workflow_id: &str,
     version: i64,
     definition: &str,
     by: &str,
     now: i64,
 ) -> Result<(), DbError> {
-    sqlx::query("INSERT INTO workflow_versions (workflow_id, version, definition, created_by, created_ms) VALUES ($1, $2, $3, $4, $5)").bind(workflow_id).bind(version).bind(definition).bind(by).bind(now).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO workflow_versions (workflow_id, version, definition, created_by, created_ms) VALUES ($1, $2, $3, $4, $5)").bind(workflow_id).bind(version).bind(definition).bind(by).bind(now).execute(&mut *tx).await?;
     Ok(())
 }

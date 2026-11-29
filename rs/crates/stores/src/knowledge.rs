@@ -125,7 +125,7 @@ impl Knowledge {
     ) -> Result<Saved<Collection>, DbError> {
         let id = new_id();
         let created_ms = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let inserted = sqlx::query("INSERT INTO collections (id, workspace, owner, name, created_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (workspace, name) DO NOTHING")
             .bind(&id)
             .bind(workspace)
@@ -137,16 +137,7 @@ impl Knowledge {
         if inserted.rows_affected() == 0 {
             return Ok(Saved::NameTaken);
         }
-        audit::record(
-            &mut tx,
-            workspace,
-            created_ms,
-            owner,
-            "collection.create",
-            &id,
-            "",
-        )
-        .await?;
+        audit::record(&mut tx, created_ms, owner, "collection.create", &id, "").await?;
         tx.commit().await?;
         Ok(Saved::Done(Collection {
             id,
@@ -157,7 +148,7 @@ impl Knowledge {
     }
 
     pub async fn delete(&self, workspace: &str, actor: &str, id: &str) -> Result<bool, DbError> {
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let deleted =
             sqlx::query("DELETE FROM collections WHERE workspace = $1 AND owner = $2 AND id = $3")
                 .bind(workspace)
@@ -168,16 +159,7 @@ impl Knowledge {
         if deleted.rows_affected() == 0 {
             return Ok(false);
         }
-        audit::record(
-            &mut tx,
-            workspace,
-            now_ms(),
-            actor,
-            "collection.delete",
-            id,
-            "",
-        )
-        .await?;
+        audit::record(&mut tx, now_ms(), actor, "collection.delete", id, "").await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -194,7 +176,7 @@ impl Knowledge {
         id: &str,
         docs: &[IndexedDocument],
     ) -> Result<Option<Vec<Document>>, DbError> {
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         // Lock the collection before replacing documents so concurrent writes to a source serialize.
         let owned = sqlx::query(
             "UPDATE collections SET name = name WHERE workspace = $1 AND owner = $2 AND id = $3",
@@ -229,16 +211,7 @@ impl Knowledge {
                     .bind(&chunk.text).bind(to_bytes(embedding)).bind(&doc.model)
                     .execute(&mut *tx).await?;
             }
-            audit::record(
-                &mut tx,
-                workspace,
-                now,
-                actor,
-                "document.replace",
-                &doc_id,
-                id,
-            )
-            .await?;
+            audit::record(&mut tx, now, actor, "document.replace", &doc_id, id).await?;
             saved.push(Document {
                 id: doc_id,
                 source: doc.source.clone(),
@@ -259,22 +232,13 @@ impl Knowledge {
         id: &str,
         doc: &str,
     ) -> Result<bool, DbError> {
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let deleted = sqlx::query("DELETE FROM documents WHERE id = $1 AND collection_id IN (SELECT id FROM collections WHERE workspace = $2 AND owner = $3 AND id = $4)")
             .bind(doc).bind(workspace).bind(actor).bind(id).execute(&mut *tx).await?;
         if deleted.rows_affected() == 0 {
             return Ok(false);
         }
-        audit::record(
-            &mut tx,
-            workspace,
-            now_ms(),
-            actor,
-            "document.delete",
-            doc,
-            id,
-        )
-        .await?;
+        audit::record(&mut tx, now_ms(), actor, "document.delete", doc, id).await?;
         tx.commit().await?;
         Ok(true)
     }

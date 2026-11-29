@@ -1,7 +1,10 @@
-use std::sync::Once;
+use std::{
+    ops::{Deref, DerefMut},
+    sync::Once,
+};
 
 use sqlx::{
-    AnyPool,
+    Any, AnyConnection, AnyPool, Transaction,
     any::{AnyPoolOptions, install_default_drivers},
 };
 
@@ -57,8 +60,52 @@ impl Db {
         Self::connect(&format!("{url}{sep}options=-csearch_path%3D{schema}")).await
     }
 
+    /// Begins an audited change to a workspace, holding the workspace's lock until it ends.
+    pub(crate) async fn change(&self, workspace: &str) -> Result<Change, DbError> {
+        let mut tx = self.pool.begin().await?;
+        // Writing the row is the lock: PostgreSQL makes the next writer of it wait for this transaction (SQLite has one writer anyway).
+        sqlx::query("INSERT INTO workspace_locks (workspace, changes) VALUES ($1, 1) ON CONFLICT (workspace) DO UPDATE SET changes = workspace_locks.changes + 1")
+            .bind(workspace)
+            .execute(&mut *tx)
+            .await?;
+        Ok(Change {
+            tx,
+            workspace: workspace.to_owned(),
+        })
+    }
+
     #[must_use]
     pub fn pool(&self) -> &AnyPool {
         &self.pool
+    }
+}
+
+/// A transaction that holds a workspace's lock. Only such a change can write to the audit trail.
+pub(crate) struct Change {
+    tx: Transaction<'static, Any>,
+    workspace: String,
+}
+
+impl Change {
+    pub(crate) fn workspace(&self) -> &str {
+        &self.workspace
+    }
+
+    pub(crate) async fn commit(self) -> Result<(), sqlx::Error> {
+        self.tx.commit().await
+    }
+}
+
+impl Deref for Change {
+    type Target = AnyConnection;
+
+    fn deref(&self) -> &AnyConnection {
+        &self.tx
+    }
+}
+
+impl DerefMut for Change {
+    fn deref_mut(&mut self) -> &mut AnyConnection {
+        &mut self.tx
     }
 }

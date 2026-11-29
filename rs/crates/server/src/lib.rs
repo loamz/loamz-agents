@@ -6,6 +6,7 @@ pub mod auth;
 pub mod budget;
 pub mod data;
 pub mod engine;
+pub mod erase;
 pub mod error;
 pub mod http;
 pub mod identity;
@@ -31,6 +32,7 @@ pub fn routes() -> Routes {
         .merge(workflows::routes())
         .merge(audit::routes())
         .merge(budget::routes())
+        .merge(erase::routes())
         .merge(identity::routes())
         .merge(topics::routes())
         .merge(knowledge::routes())

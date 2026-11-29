@@ -822,6 +822,56 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/erasures:
+    post:
+      tags:
+      - governance
+      summary: 'Erase a person from the workspace: what they said goes, what the workspace keeps loses their name. Admins, or the person themselves.'
+      description: 'Cannot be undone. Run records keep their token counts, and the audit trail is not rewritten. If one of their conversations is still being answered it is told to stop and the answer is 409: ask again.'
+      operationId: erasures_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EraseRequest'
+        required: true
+      responses:
+        '200':
+          description: Erased.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EraseReport'
+        '400':
+          description: The body is not valid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The person may not erase that subject here.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Something of theirs is still running; it was told to stop.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -2152,6 +2202,37 @@ components:
         target:
           type: string
           description: What it was done to (an id).
+    EraseReport:
+      type: object
+      required:
+      - conversations
+      - workflow_runs
+      - agents_deleted
+      - workflows_deleted
+      properties:
+        agents_deleted:
+          type: integer
+          format: int64
+          description: Agents and workflows never published, deleted.
+        conversations:
+          type: integer
+          format: int64
+          description: Conversations whose messages were deleted.
+        workflow_runs:
+          type: integer
+          format: int64
+          description: Workflow runs whose input and outputs were deleted.
+        workflows_deleted:
+          type: integer
+          format: int64
+    EraseRequest:
+      type: object
+      required:
+      - subject
+      properties:
+        subject:
+          type: string
+          description: The person (their Keycloak subject).
     IdentityView:
       type: object
       required:

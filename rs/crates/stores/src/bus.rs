@@ -48,7 +48,7 @@ impl Bus {
         by: &str,
     ) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         sqlx::query(
             "DELETE FROM subscriptions WHERE workspace = $1 AND actor_kind = $2 AND actor_key = $3",
         )
@@ -71,7 +71,6 @@ impl Bus {
         let detail = topics.iter().map(Topic::name).collect::<Vec<_>>().join(",");
         audit::record(
             &mut tx,
-            workspace,
             now,
             by,
             "subscriptions.set",
@@ -122,7 +121,7 @@ impl Bus {
         body: &str,
     ) -> Result<usize, DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let listeners = sqlx::query("SELECT actor_kind, actor_key FROM subscriptions WHERE workspace = $1 AND topic = $2 ORDER BY actor_kind, actor_key")
             .bind(workspace)
             .bind(topic.name())
@@ -146,7 +145,6 @@ impl Bus {
         }
         audit::record(
             &mut tx,
-            workspace,
             now,
             from,
             "topic.publish",
@@ -269,7 +267,7 @@ impl Bus {
 
 #[allow(clippy::too_many_arguments)]
 async fn insert(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    tx: &mut sqlx::AnyConnection,
     workspace: &str,
     to: (&str, &str),
     from: &str,
@@ -289,7 +287,7 @@ async fn insert(
         .bind(kind)
         .bind(body)
         .bind(now)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(id)
 }

@@ -3,7 +3,7 @@
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 
-use crate::{Db, DbError};
+use crate::{Db, DbError, db::Change};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -45,20 +45,21 @@ fn digest(
     })
 }
 
-/// Adds an entry to the workspace's chain inside the caller's transaction.
+/// Adds an entry to the chain of the change's workspace. Holding the workspace's lock, no one else can be taking the same number.
 pub(crate) async fn record(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    workspace: &str,
+    change: &mut Change,
     at_ms: i64,
     actor: &str,
     action: &str,
     target: &str,
     detail: &str,
 ) -> Result<(), DbError> {
+    let workspace = change.workspace().to_owned();
+    let workspace = workspace.as_str();
     let last =
         sqlx::query("SELECT seq, hash FROM audit WHERE workspace = $1 ORDER BY seq DESC LIMIT 1")
             .bind(workspace)
-            .fetch_optional(&mut **tx)
+            .fetch_optional(&mut **change)
             .await?;
     let (seq, prev) = match last {
         Some(r) => (
@@ -78,7 +79,7 @@ pub(crate) async fn record(
         .bind(detail)
         .bind(prev)
         .bind(hash)
-        .execute(&mut **tx)
+        .execute(&mut **change)
         .await?;
     Ok(())
 }

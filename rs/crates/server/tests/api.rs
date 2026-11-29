@@ -199,24 +199,30 @@ async fn a_thread_answers_one_message_at_a_time_and_a_run_can_be_stopped() {
             .await
         })
     };
-    // Wait until the run is going, then a second message is refused.
-    let mut refused = None;
-    for _ in 0..100 {
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        let r = s
-            .call(
-                "POST",
-                &format!("{W}/{id}/messages"),
-                Some(&ana),
-                Some(json!({"text": "second"})),
-            )
-            .await;
-        if r.status == StatusCode::CONFLICT {
-            refused = Some(r);
+    // Wait until the run is recorded (sending to find out could get there first and be the run itself), then a second is refused.
+    let mut going = false;
+    for _ in 0..500 {
+        let thread = s
+            .call("GET", &format!("{W}/{id}"), Some(&ana), None)
+            .await
+            .json();
+        if thread["messages"].as_array().is_some_and(|m| !m.is_empty()) {
+            going = true;
             break;
         }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
-    assert_eq!(refused.expect("a conflict").json()["status"], 409);
+    assert!(going, "the first run never started");
+    let refused = s
+        .call(
+            "POST",
+            &format!("{W}/{id}/messages"),
+            Some(&ana),
+            Some(json!({"text": "second"})),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
+    assert_eq!(refused.json()["status"], 409);
     assert_eq!(
         s.call("POST", &format!("{W}/{id}/stop"), Some(&ana), None)
             .await

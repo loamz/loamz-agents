@@ -287,6 +287,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/erasures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase a person from the workspace: what they said goes, what the workspace keeps loses their name. Admins, or the person themselves.
+         * @description Cannot be undone. Run records keep their token counts, and the audit trail is not rewritten. If one of their conversations is still being answered it is told to stop and the answer is 409: ask again.
+         */
+        post: operations["erasures_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/threads": {
         parameters: {
             query?: never;
@@ -713,6 +733,29 @@ export interface components {
             seq: number;
             /** @description What it was done to (an id). */
             target: string;
+        };
+        EraseReport: {
+            /**
+             * Format: int64
+             * @description Agents and workflows never published, deleted.
+             */
+            agents_deleted: number;
+            /**
+             * Format: int64
+             * @description Conversations whose messages were deleted.
+             */
+            conversations: number;
+            /**
+             * Format: int64
+             * @description Workflow runs whose input and outputs were deleted.
+             */
+            workflow_runs: number;
+            /** Format: int64 */
+            workflows_deleted: number;
+        };
+        EraseRequest: {
+            /** @description The person (their Keycloak subject). */
+            subject: string;
         };
         IdentityView: {
             /** @description Whether the workspace's workflows can read data. */
@@ -2044,6 +2087,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    erasures_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EraseRequest"];
+            };
+        };
+        responses: {
+            /** @description Erased. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EraseReport"];
+                };
+            };
+            /** @description The body is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The person may not erase that subject here. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Something of theirs is still running; it was told to stop. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

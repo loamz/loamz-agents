@@ -90,19 +90,20 @@ impl Agents {
         name: &str,
         first: &NewVersion<'_>,
     ) -> Result<Saved<Agent>, DbError> {
-        let taken =
+        let id = new_id();
+        let now = now_ms();
+        let mut tx = self.db.change(workspace).await?;
+        // Looked at under the workspace's lock, so two people cannot both find the name free.
+        let taken: i64 =
             sqlx::query("SELECT COUNT(*) AS n FROM agents WHERE workspace = $1 AND name = $2")
                 .bind(workspace)
                 .bind(name)
-                .fetch_one(self.db.pool())
+                .fetch_one(&mut *tx)
                 .await?
-                .try_get::<i64, _>("n")?;
+                .try_get("n")?;
         if taken > 0 {
             return Ok(Saved::NameTaken);
         }
-        let id = new_id();
-        let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
         sqlx::query("INSERT INTO agents (id, workspace, owner, name, published_version, created_ms, updated_ms) VALUES ($1, $2, $3, $4, 0, $5, $5)")
             .bind(&id)
             .bind(workspace)
@@ -112,7 +113,7 @@ impl Agents {
             .execute(&mut *tx)
             .await?;
         insert_version(&mut tx, &id, 1, first, owner, now).await?;
-        audit::record(&mut tx, workspace, now, owner, "agent.create", &id, name).await?;
+        audit::record(&mut tx, now, owner, "agent.create", &id, name).await?;
         tx.commit().await?;
         Ok(Saved::Done(
             self.get(workspace, &id)
@@ -171,8 +172,15 @@ impl Agents {
         by: &str,
     ) -> Result<i64, DbError> {
         let now = now_ms();
-        let next = agent.latest_version + 1;
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&agent.workspace).await?;
+        // The next number is read under the lock: what the caller saw may be old.
+        let next: i64 = sqlx::query(
+            "SELECT COALESCE(MAX(version), 0) + 1 AS n FROM agent_versions WHERE agent_id = $1",
+        )
+        .bind(&agent.id)
+        .fetch_one(&mut *tx)
+        .await?
+        .try_get("n")?;
         insert_version(&mut tx, &agent.id, next, version, by, now).await?;
         sqlx::query("UPDATE agents SET updated_ms = $1 WHERE id = $2")
             .bind(now)
@@ -181,7 +189,6 @@ impl Agents {
             .await?;
         audit::record(
             &mut tx,
-            &agent.workspace,
             now,
             by,
             "agent.version",
@@ -196,7 +203,7 @@ impl Agents {
     /// Publishes a version, or with 0 takes the agent back from the workspace.
     pub async fn publish(&self, agent: &Agent, version: i64, by: &str) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&agent.workspace).await?;
         sqlx::query("UPDATE agents SET published_version = $1, updated_ms = $2 WHERE id = $3")
             .bind(version)
             .bind(now)
@@ -208,29 +215,19 @@ impl Agents {
         } else {
             "agent.publish"
         };
-        audit::record(
-            &mut tx,
-            &agent.workspace,
-            now,
-            by,
-            action,
-            &agent.id,
-            &version.to_string(),
-        )
-        .await?;
+        audit::record(&mut tx, now, by, action, &agent.id, &version.to_string()).await?;
         tx.commit().await?;
         Ok(())
     }
 
     pub async fn delete(&self, agent: &Agent, by: &str) -> Result<(), DbError> {
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(&agent.workspace).await?;
         sqlx::query("DELETE FROM agents WHERE id = $1")
             .bind(&agent.id)
             .execute(&mut *tx)
             .await?;
         audit::record(
             &mut tx,
-            &agent.workspace,
             now_ms(),
             by,
             "agent.delete",
@@ -252,7 +249,7 @@ pub struct NewVersion<'a> {
 }
 
 async fn insert_version(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    tx: &mut sqlx::AnyConnection,
     agent_id: &str,
     version: i64,
     v: &NewVersion<'_>,
@@ -268,7 +265,7 @@ async fn insert_version(
         .bind(serde_json::to_string(v.knowledge).unwrap_or_else(|_| "[]".into()))
         .bind(by)
         .bind(now)
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(())
 }

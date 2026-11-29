@@ -220,7 +220,7 @@ impl Threads {
             return Ok(Err(Busy::NoSuchThread));
         };
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         // Runs lost with their server stop holding the thread.
         sqlx::query("UPDATE runs SET state = 'failed', failure = 'the server stopped before it finished', finished_ms = $1 WHERE thread_id = $2 AND state = 'running' AND heartbeat_ms < $3")
             .bind(now)
@@ -256,16 +256,7 @@ impl Threads {
             "thread {thread}, agent {} version {}",
             agent.id, agent.version
         );
-        audit::record(
-            &mut tx,
-            workspace,
-            now,
-            owner,
-            "run.start",
-            &run_id,
-            &detail,
-        )
-        .await?;
+        audit::record(&mut tx, now, owner, "run.start", &run_id, &detail).await?;
         insert_message(
             &mut tx,
             thread,
@@ -320,7 +311,7 @@ impl Threads {
         terminal: &str,
     ) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let (kind, action) = match how {
             Finished::Completed { transcript, usage } => {
                 for m in transcript {
@@ -346,7 +337,7 @@ impl Threads {
             }
         };
         append(&mut tx, run_id, kind, terminal, now).await?;
-        audit::record(&mut tx, workspace, now, owner, action, run_id, thread).await?;
+        audit::record(&mut tx, now, owner, action, run_id, thread).await?;
         sqlx::query("UPDATE threads SET updated_ms = $1 WHERE id = $2")
             .bind(now)
             .bind(thread)
@@ -429,21 +420,12 @@ impl Threads {
         let Some(run) = self.running_run(workspace, owner, thread).await? else {
             return Ok(false);
         };
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         sqlx::query("UPDATE runs SET cancel_requested = 1 WHERE id = $1 AND state = 'running'")
             .bind(&run)
             .execute(&mut *tx)
             .await?;
-        audit::record(
-            &mut tx,
-            workspace,
-            now_ms(),
-            owner,
-            "run.stop",
-            &run,
-            thread,
-        )
-        .await?;
+        audit::record(&mut tx, now_ms(), owner, "run.stop", &run, thread).await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -465,7 +447,7 @@ impl Threads {
 }
 
 async fn append(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    tx: &mut sqlx::AnyConnection,
     run_id: &str,
     kind: &str,
     data: &str,
@@ -474,7 +456,7 @@ async fn append(
     let next: i64 =
         sqlx::query("SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM run_events WHERE run_id = $1")
             .bind(run_id)
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *tx)
             .await?
             .try_get("n")?;
     sqlx::query(
@@ -485,13 +467,13 @@ async fn append(
     .bind(kind)
     .bind(data)
     .bind(now)
-    .execute(&mut **tx)
+    .execute(&mut *tx)
     .await?;
     Ok(())
 }
 
 async fn insert_message(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    tx: &mut sqlx::AnyConnection,
     thread: &str,
     run_id: &str,
     m: &Message,
@@ -500,7 +482,7 @@ async fn insert_message(
     let next: i64 =
         sqlx::query("SELECT COALESCE(MAX(seq), 0) + 1 AS n FROM messages WHERE thread_id = $1")
             .bind(thread)
-            .fetch_one(&mut **tx)
+            .fetch_one(&mut *tx)
             .await?
             .try_get("n")?;
     sqlx::query("INSERT INTO messages (id, thread_id, seq, role, body, run_id, created_ms, calls, call_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
@@ -513,7 +495,7 @@ async fn insert_message(
         .bind(now)
         .bind(serde_json::to_string(&m.calls).unwrap_or_else(|_| "[]".into()))
         .bind(m.call_id.clone().unwrap_or_default())
-        .execute(&mut **tx)
+        .execute(&mut *tx)
         .await?;
     Ok(())
 }

@@ -70,23 +70,14 @@ impl Connections {
         c: &NewConnection<'_>,
     ) -> Result<Saved<Connection>, DbError> {
         let created_ms = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let inserted = sqlx::query("INSERT INTO connections (id, workspace, owner, name, url, secret_ref, created_ms) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (workspace, name) DO NOTHING")
             .bind(c.id).bind(workspace).bind(owner).bind(c.name).bind(c.url).bind(c.secret_ref).bind(created_ms)
             .execute(&mut *tx).await?;
         if inserted.rows_affected() == 0 {
             return Ok(Saved::NameTaken);
         }
-        audit::record(
-            &mut tx,
-            workspace,
-            created_ms,
-            owner,
-            "connection.create",
-            c.id,
-            "",
-        )
-        .await?;
+        audit::record(&mut tx, created_ms, owner, "connection.create", c.id, "").await?;
         tx.commit().await?;
         Ok(Saved::Done(Connection {
             id: c.id.into(),
@@ -107,20 +98,11 @@ impl Connections {
         admin: bool,
         id: &str,
     ) -> Result<Option<String>, DbError> {
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         let deleted = sqlx::query("UPDATE connections SET deleted = 1, url = '' WHERE workspace = $1 AND id = $2 AND (owner = $3 OR $4 = 1) AND deleted = 0 RETURNING secret_ref")
             .bind(workspace).bind(id).bind(actor).bind(i64::from(admin)).fetch_optional(&mut *tx).await?;
         let secret_ref = if let Some(row) = deleted {
-            audit::record(
-                &mut tx,
-                workspace,
-                now_ms(),
-                actor,
-                "connection.delete",
-                id,
-                "",
-            )
-            .await?;
+            audit::record(&mut tx, now_ms(), actor, "connection.delete", id, "").await?;
             Some(row.try_get("secret_ref")?)
         } else {
             let row = sqlx::query("SELECT secret_ref FROM connections WHERE workspace = $1 AND id = $2 AND (owner = $3 OR $4 = 1) AND deleted = 1 AND secret_ref <> ''")

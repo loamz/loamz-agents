@@ -9,15 +9,11 @@ use crate::{Db, DbError, audit, clock::now_ms};
 pub const WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 
 /// Tokens used or held back in the window.
-async fn spent(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
-    workspace: &str,
-    now: i64,
-) -> Result<i64, DbError> {
+async fn spent(tx: &mut sqlx::AnyConnection, workspace: &str, now: i64) -> Result<i64, DbError> {
     Ok(sqlx::query(SPENT)
         .bind(workspace)
         .bind(now - WINDOW_MS)
-        .fetch_one(&mut **tx)
+        .fetch_one(&mut *tx)
         .await?
         .try_get("used")?)
 }
@@ -28,14 +24,14 @@ const SPENT: &str = "SELECT CAST(COALESCE((SELECT SUM(CASE WHEN r.state = 'runni
 /// Whether a run that would hold back `reserve` tokens now would take the workspace past its limit. Called inside the transaction
 /// that opens the run, so two runs cannot both pass on the last of it.
 pub(crate) async fn over(
-    tx: &mut sqlx::Transaction<'_, sqlx::Any>,
+    tx: &mut sqlx::AnyConnection,
     workspace: &str,
     now: i64,
     reserve: i64,
 ) -> Result<bool, DbError> {
     let Some(limit) = sqlx::query("SELECT tokens FROM budgets WHERE workspace = $1")
         .bind(workspace)
-        .fetch_optional(&mut **tx)
+        .fetch_optional(&mut *tx)
         .await?
     else {
         return Ok(false);
@@ -95,7 +91,7 @@ impl Budgets {
         tokens: Option<i64>,
     ) -> Result<(), DbError> {
         let now = now_ms();
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = self.db.change(workspace).await?;
         sqlx::query("DELETE FROM budgets WHERE workspace = $1")
             .bind(workspace)
             .execute(&mut *tx)
@@ -113,7 +109,7 @@ impl Budgets {
             }
             None => ("budget.clear", "no limit".to_owned()),
         };
-        audit::record(&mut tx, workspace, now, actor, action, workspace, &detail).await?;
+        audit::record(&mut tx, now, actor, action, workspace, &detail).await?;
         tx.commit().await?;
         Ok(())
     }
