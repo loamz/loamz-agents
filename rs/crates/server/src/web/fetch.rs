@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
-use reqwest_web::{StatusCode, Url, header};
+use reqwest::{StatusCode, Url, header};
 use scraper::{ElementRef, Html, Node};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -143,7 +143,7 @@ fn redirect(status: StatusCode) -> bool {
     matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308)
 }
 
-async fn read_page(response: reqwest_web::Response) -> Result<(Vec<u8>, bool), Error> {
+async fn read_page(response: reqwest::Response) -> Result<(Vec<u8>, bool), Error> {
     if !response.status().is_success() {
         return Err(Error::Unavailable);
     }

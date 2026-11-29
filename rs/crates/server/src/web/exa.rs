@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use loamz_agents_kernel::web::{SearchError, SearchHit, SearchProvider};
-use reqwest_web::{Client, Url, header::HeaderValue};
+use reqwest::{Client, Url, header::HeaderValue};
 use serde::Deserialize;
 use serde_json::json;
 
