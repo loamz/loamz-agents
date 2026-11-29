@@ -83,3 +83,11 @@ why = "writing the API document as YAML"
 [rmcp]
 backed_by = "Model Context Protocol organization, official Rust SDK"
 why = "MCP client over streamable HTTP"
+
+[rustix]
+backed_by = "bytecodealliance"
+why = "safe Linux openat2, bind mount and directory operations for the sandbox"
+
+[subtle]
+backed_by = "dalek-cryptography"
+why = "constant-time sandbox service bearer authentication"
