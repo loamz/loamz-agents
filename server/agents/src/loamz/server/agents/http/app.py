@@ -42,6 +42,9 @@ def create_app(
         from loamz.server.agents.features.messaging.push.service import push
 
         register_members(container)
+        from loamz.server.agents.features.automation.workflows.executor import register_workflows
+
+        register_workflows(container)
         await container.start(wanted)
         from loamz.server.agents.features.automation.schedules.service import schedules
 

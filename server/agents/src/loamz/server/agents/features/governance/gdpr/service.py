@@ -17,6 +17,7 @@ def _erasers() -> tuple[tuple[str, object], ...]:
     here: a test fails while any service with an `erase` function is missing from this list."""
     from loamz.server.agents.features.automation.automations.service import automations
     from loamz.server.agents.features.automation.schedules.service import schedules
+    from loamz.server.agents.features.automation.workflows.service import workflows
     from loamz.server.agents.features.conversations.audio.service import audio
     from loamz.server.agents.features.conversations.chat.service import chat
     from loamz.server.agents.features.conversations.feedback.service import feedback
@@ -52,7 +53,7 @@ def _erasers() -> tuple[tuple[str, object], ...]:
     from loamz.server.agents.features.workspace.workspace.service import workspace
 
     return (
-        ("automations", automations), ("schedules", schedules), ("conversation_notes", notes), ("threads", threads), ("tasks", tasks), ("chat", chat),
+        ("automations", automations), ("schedules", schedules), ("workflows", workflows), ("conversation_notes", notes), ("threads", threads), ("tasks", tasks), ("chat", chat),
         ("audio", audio), ("feedback", feedback), ("shares", shares), ("agents", agents), ("pairs", pairs), ("pins", pins),
         ("admin", admin), ("connector_tokens", connector_tokens), ("entitlements", entitlements), ("health", health),
         ("rate_limit", rate_limit), ("workspace_oauth", workspace_oauth), ("documents", documents), ("enrichment", enrichment),
