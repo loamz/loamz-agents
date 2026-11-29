@@ -169,6 +169,18 @@ class WorkflowsStore:
                 )
         return bool(gone)
 
+    async def owned_run_ids(self, tenant: str, user: str) -> list[str]:
+        async with await self._tx() as tx:
+            rows = await tx.fetchall(
+                "SELECT r.run_id FROM workflow_runs r JOIN workflows w "
+                "ON w.tenant_id = r.tenant_id AND w.id = r.workflow_id "
+                "WHERE r.tenant_id = ? AND (w.user_id = ? OR r.started_by = ?)",
+                tenant,
+                user,
+                user,
+            )
+        return [str(row["run_id"]) for row in rows]
+
     async def erase(self, tenant: str, user: str | None) -> int:
         async with await self._tx() as tx:
             where, args = (
@@ -189,6 +201,10 @@ class WorkflowsStore:
                     "DELETE FROM workflow_runs WHERE tenant_id = ? AND workflow_id = ?",
                     tenant,
                     workflow_id,
+                )
+            if user is not None:
+                await tx.execute(
+                    "DELETE FROM workflow_runs WHERE tenant_id = ? AND started_by = ?", tenant, user
                 )
             await tx.execute(f"DELETE FROM workflows WHERE {where}", *args)
         return len(ids)

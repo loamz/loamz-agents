@@ -17,6 +17,7 @@ from loamz.engine.errors import InvalidRequestError, NotFoundError
 from loamz.runtime.kernel.agents.workflow_def import Workflow as Definition
 from loamz.runtime.kernel.caller import Caller
 from loamz.runtime.kernel.runtime import DataPayload, Message
+from loamz.runtime.kernel.runtime.store import OpenApproval
 from loamz.runtime.kernel.types.auth import AsPrincipalToken, AsUser
 from loamz.runtime.kernel.types.identity import Actor
 from loamz.runtime.kernel.types.run_status import RunId, RunStatus
@@ -60,15 +61,18 @@ def _definition(raw: dict[str, Any]) -> Definition:
         ) from None
 
 
-def _may_approve(approvers: list[str], caller: Caller) -> bool:
-    """`approvers` name people (`user:ana`, or just `ana`) and teams (`group:ops`)."""
-    mine = {
-        f"user:{caller.user_id}",
-        caller.user_id,
-        *(f"group:{g}" for g in caller.groups),
-        *caller.groups,
-    }
-    return bool(mine & set(approvers))
+def _approval_subjects(caller: Caller) -> tuple[str, ...]:
+    """Approvers may be named by user or group, with an optional prefix."""
+    return tuple(
+        sorted(
+            {
+                f"user:{caller.user_id}",
+                caller.user_id,
+                *(f"group:{g}" for g in caller.groups),
+                *caller.groups,
+            }
+        )
+    )
 
 
 class WorkflowsService:
@@ -289,12 +293,14 @@ class WorkflowsService:
             return "unknown"
         if record.status == RunStatus.COMPLETED:
             # The interpreter ran to its end; whether the workflow did what it should is what it wrote as its result.
-            result = (await self._journal(run_id))[2]
+            result = (await self._journal(run_id))[1]
             return "failed" if result and result.get("status") == "failed" else "succeeded"
         if record.status in _FINAL:
             return _FINAL[record.status]
         # Suspended is also how a run sits while an agent works or a timer runs: only an open approval needs a person.
-        if record.status == RunStatus.SUSPENDED and (await self._journal(run_id))[1]:
+        if record.status == RunStatus.SUSPENDED and await self._c.runtime.store.has_open_approval(
+            RunId(run_id)
+        ):
             return "waiting"
         return "running"
 
@@ -324,10 +330,9 @@ class WorkflowsService:
 
     async def _journal(
         self, run_id: str
-    ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]], dict[str, Any] | None]:
-        """What the run's journal says: each step's outcome, the approvals asked and not yet decided, and the result once it has one."""
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, Any] | None]:
+        """Read step outcomes and the final result for one run detail."""
         steps: dict[str, dict[str, Any]] = {}
-        asked: dict[str, dict[str, Any]] = {}
         result: dict[str, Any] | None = None
         for entry in await self._c.runtime.store.read_events(
             RunId(run_id), from_seq=0, durable_only=True
@@ -338,31 +343,24 @@ class WorkflowsService:
                     steps[str(payload.get("step"))] = {
                         k: v for k, v in payload.items() if k != "step"
                     }
-                case "workflow.approval.requested":
-                    asked[str(payload.get("step"))] = {
-                        "step": str(payload.get("step")),
-                        "approvers": list(payload.get("approvers", [])),
-                        "at": entry.ts.timestamp(),
-                    }
-                case "workflow.approval.decided":
-                    asked.pop(str(payload.get("step")), None)
                 case "workflow.result":
                     result = dict(payload)
-        return steps, list(asked.values()), result
+        return steps, result
 
-    def _approval(self, w: Workflow, run: Run, pending: dict[str, Any]) -> WorkflowApprovalOut:
+    def _approval(self, w: Workflow, run: Run, pending: OpenApproval) -> WorkflowApprovalOut:
         return WorkflowApprovalOut(
             run_id=run.run_id,
             workflow_id=w.id,
             workflow_name=w.name,
-            step=pending["step"],
-            approvers=pending["approvers"],
-            requested_at=pending["at"],
+            step=pending.step,
+            approvers=list(pending.approvers),
+            requested_at=pending.at,
         )
 
     async def run_detail(self, caller: Caller, run_id: str) -> WorkflowRunDetail:
         run, w = await self._run_of(caller, run_id)
-        steps, pending, result = await self._journal(run_id)
+        steps, result = await self._journal(run_id)
+        pending = await self._c.runtime.store.open_approvals(caller.tenant_id, run_id=RunId(run_id))
         return WorkflowRunDetail(
             run_id=run.run_id, workflow_id=w.id, version=run.version, status=await self._status(run_id), cause=run.cause, started_at=run.started_at,
             steps=steps, pending=[self._approval(w, run, p) for p in pending], result=result,
@@ -376,16 +374,13 @@ class WorkflowsService:
     async def approvals(self, caller: Caller) -> WorkflowApprovalList:
         """What waits for this person: every run of this tenant that asked an approver the caller is, and has no answer yet."""
         out: list[WorkflowApprovalOut] = []
-        for run in await self.store.runs(caller.tenant_id, None, limit=500):
-            if await self._status(run.run_id) != "waiting":
-                continue
-            w = await self.store.by_id(caller.tenant_id, run.workflow_id)
-            if w is None:
-                continue
-            _, pending, _ = await self._journal(run.run_id)
-            out.extend(
-                self._approval(w, run, p) for p in pending if _may_approve(p["approvers"], caller)
-            )
+        for pending in await self._c.runtime.store.open_approvals(
+            caller.tenant_id, subjects=_approval_subjects(caller)
+        ):
+            run = await self.store.run(caller.tenant_id, str(pending.run_id))
+            w = await self.store.by_id(caller.tenant_id, run.workflow_id) if run else None
+            if run and w:
+                out.append(self._approval(w, run, pending))
         return WorkflowApprovalList(items=sorted(out, key=lambda a: a.requested_at))
 
     async def decide(
@@ -394,20 +389,31 @@ class WorkflowsService:
         """Answer an approval. Someone the definition does not name, or an approval that is not waiting, is 404: they are told nothing."""
         run = await self.store.run(caller.tenant_id, run_id)
         w = await self.store.by_id(caller.tenant_id, run.workflow_id) if run else None
-        _, pending, _ = await self._journal(run_id) if run and w else ({}, [], None)
-        match = next(
-            (p for p in pending if p["step"] == step and _may_approve(p["approvers"], caller)), None
-        )
-        if run is None or w is None or match is None:
+        if (
+            run is None
+            or w is None
+            or not await self._c.runtime.store.decide_approval(
+                caller.tenant_id,
+                RunId(run_id),
+                step,
+                _approval_subjects(caller),
+                {
+                    "approved": body.approved,
+                    "by": f"user:{caller.user_id}",
+                    "comment": body.comment,
+                },
+            )
+        ):
             raise NotFoundError("Approval not found")
-        await self._c.runtime.store.signal(
-            RunId(run_id),
-            f"approval:{step}",
-            {"approved": body.approved, "by": f"user:{caller.user_id}", "comment": body.comment},
-        )
 
     # ── erase ───────────────────────────────────────────────────────────────
     async def erase(self, tenant_id: str, user_id: str | None = None) -> int:
+        if user_id is not None:
+            runtime = self._c.runtime
+            for rid in await self.store.owned_run_ids(tenant_id, user_id):
+                await runtime.cancel(rid, reason="the workflow owner was erased")
+                await runtime.store.erase(tenant=tenant_id, tree_id=RunId(rid))
+            await runtime.store.erase_approval_subject(tenant_id, user_id)
         return await self.store.erase(tenant_id, user_id)
 
 

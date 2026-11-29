@@ -157,6 +157,13 @@ class Spend(KernelModel):
     turns: int = Field(default=0, ge=0)
 
 
+class OpenApproval(KernelModel):
+    run_id: RunId
+    step: str
+    approvers: tuple[str, ...]
+    at: float
+
+
 class NewEntry(KernelModel):
     """A journal entry to append. The store assigns ``seq``.
 
@@ -432,6 +439,18 @@ class RuntimeStore(ChannelStore, Protocol):
         ``name``. Returns whether it woke the run."""
         ...
 
+    async def open_approvals(
+        self, tenant: str, *, run_id: RunId | None = None, subjects: tuple[str, ...] = ()
+    ) -> list[OpenApproval]: ...
+
+    async def has_open_approval(self, run_id: RunId) -> bool: ...
+
+    async def decide_approval(
+        self, tenant: str, run_id: RunId, step: str, subjects: tuple[str, ...], payload: JsonObject
+    ) -> bool: ...
+
+    async def erase_approval_subject(self, tenant: str, user_id: str) -> int: ...
+
     async def consume(self, run_id: RunId, name: str, claim_id: str) -> JsonObject | None:
         """Claim one buffered signal, exactly once per ``claim_id``: asking again
         with the same id returns the same payload."""
@@ -484,7 +503,12 @@ class RuntimeStore(ChannelStore, Protocol):
         ...
 
     async def erase(
-        self, *, tenant: str, thread_id: str | None = None, agent: Actor | None = None
+        self,
+        *,
+        tenant: str,
+        thread_id: str | None = None,
+        agent: Actor | None = None,
+        tree_id: RunId | None = None,
     ) -> int:
         """Delete every run, log entry, message and signal belonging to a tenant
         (or one of its threads, or one of its actors, which also clears that actor's
