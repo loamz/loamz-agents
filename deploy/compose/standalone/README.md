@@ -48,7 +48,8 @@ imported once; afterwards change the client's redirect address in Keycloak).
 ## Not in this stack
 
 - **MCP servers that need a credential**: the server keeps those in OpenBao over HTTPS; set `LOAMZ_AGENTS_OPENBAO_*` to yours.
-- **Web fetch and search**: off unless `LOAMZ_AGENTS_WEB=on`.
+- **Web fetch and search**: off by default. Put an Exa key in `secrets/search_api_key` and add `-f compose.web.yml` to the
+  `docker compose` command.
 - **Scanned pages** need the reader's PaddleOCR-VL engine; this reader reads PDFs with text and Office files.
 
 ## Check it without a key

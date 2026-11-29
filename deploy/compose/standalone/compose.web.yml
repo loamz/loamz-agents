@@ -1,0 +1,12 @@
+# Lets agents read public web pages (`web_fetch`) and search with Exa (`web_search`). Put your Exa key in secrets/search_api_key
+# first, then:  docker compose -f compose.yml -f compose.web.yml up -d
+# Search sends the agent's query to Exa; both tools still have to be ticked on an agent.
+services:
+  agents:
+    environment:
+      LOAMZ_AGENTS_WEB: "on"
+      LOAMZ_AGENTS_SEARCH_API_KEY_FILE: /run/secrets/search_api_key
+    secrets: [search_api_key]
+
+secrets:
+  search_api_key: { file: ./secrets/search_api_key }
