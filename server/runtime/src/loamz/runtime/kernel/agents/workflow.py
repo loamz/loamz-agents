@@ -54,8 +54,12 @@ class WorkflowStepAgent(RoutedAgent):
     @handle(DataPayload)
     async def _on_step(self, ctx: RunContext, msg: Message) -> None:
         data = msg.payload.data if isinstance(msg.payload, DataPayload) else {}
+        context = data.get("context") if isinstance(data.get("context"), dict) else {}
         await ctx.reply(
-            msg, await self.executor(ctx, str(data.get("agent", "")), str(data.get("prompt", "")))
+            msg,
+            await self.executor(
+                ctx, str(data.get("agent", "")), str(data.get("prompt", "")), dict(context)
+            ),
         )
 
 
@@ -96,14 +100,23 @@ class WorkflowAgent(RoutedAgent):
                 status = self._should_run(step, results, skipped_by_branch)
                 if status is not None:
                     results[step.id] = _result(status)
-                    await ctx.log_once("workflow.step.finished", {"step": step.id, **_brief(results[step.id])})
+                    await ctx.log_once(
+                        "workflow.step.finished", {"step": step.id, **_brief(results[step.id])}
+                    )
                     continue
                 await ctx.log_once("workflow.step.started", {"step": step.id, "kind": step.kind})
-                results[step.id] = await self._run_step(ctx, step, scope, skipped_by_branch, context)
-                await ctx.log_once("workflow.step.finished", {"step": step.id, **_brief(results[step.id])})
+                results[step.id] = await self._run_step(
+                    ctx, step, scope, skipped_by_branch, context
+                )
+                await ctx.log_once(
+                    "workflow.step.finished", {"step": step.id, **_brief(results[step.id])}
+                )
         failed = any(r["status"] in _BAD for r in results.values())
         final = {"status": FAILED if failed else SUCCEEDED, "steps": results}
-        await ctx.log_once("workflow.result", {"status": final["status"], "steps": {k: _brief(v) for k, v in results.items()}})
+        await ctx.log_once(
+            "workflow.result",
+            {"status": final["status"], "steps": {k: _brief(v) for k, v in results.items()}},
+        )
         await ctx.reply(msg, final)
 
     @staticmethod
@@ -150,7 +163,15 @@ class WorkflowAgent(RoutedAgent):
             )
             decision = await ctx.sleep_until_signal(f"approval:{step.id}")
             approved = bool(decision.get("approved"))
-            await ctx.log_once("workflow.approval.decided", {"step": step.id, "approved": approved, "by": str(decision.get("by", "")), "comment": str(decision.get("comment", ""))[:500]})
+            await ctx.log_once(
+                "workflow.approval.decided",
+                {
+                    "step": step.id,
+                    "approved": approved,
+                    "by": str(decision.get("by", "")),
+                    "comment": str(decision.get("comment", ""))[:500],
+                },
+            )
             return _result(
                 SUCCEEDED if approved else REJECTED,
                 {
@@ -175,7 +196,12 @@ class WorkflowAgent(RoutedAgent):
                 target=Actor(type=STEP_TYPE, key=""),
                 sender=self.id,
                 payload=DataPayload(
-                    data={"agent": step.agent, "prompt": text, "run_as": step.run_as, "context": context}
+                    data={
+                        "agent": step.agent,
+                        "prompt": text,
+                        "run_as": step.run_as,
+                        "context": context,
+                    }
                 ),
             )
             # The step's own retry setting is the only retry: the child is not re-run by the engine on top of it.

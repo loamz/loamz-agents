@@ -25,7 +25,7 @@ class WorkflowPatch(BaseModel):
     principal_token: str | None = Field(default=None, min_length=12, max_length=400, repr=False)
 
 
-class DraftIn(BaseModel):
+class WorkflowDraftIn(BaseModel):
     definition: dict[str, Any]
 
 
@@ -45,29 +45,31 @@ class WorkflowList(BaseModel):
     items: list[WorkflowOut]
 
 
-class VersionOut(BaseModel):
+class WorkflowVersionOut(BaseModel):
     version: int
     definition: dict[str, Any]
     published_by: str
     published_at: float
 
 
-class VersionList(BaseModel):
-    items: list[VersionOut]
+class WorkflowVersionList(BaseModel):
+    items: list[WorkflowVersionOut]
 
 
-class ValidateOut(BaseModel):
+class WorkflowValidateOut(BaseModel):
     valid: bool
     errors: list[str]
 
 
-class RunIn(BaseModel):
+class WorkflowRunIn(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     version: int | None = Field(default=None, ge=1)
     """Which published version to run; the latest when omitted."""
+    draft: bool = False
+    """Try the current draft instead of a published version (the owner's own runs only)."""
 
 
-class RunOut(BaseModel):
+class WorkflowRunOut(BaseModel):
     run_id: str
     workflow_id: str
     version: int
@@ -76,11 +78,11 @@ class RunOut(BaseModel):
     started_at: float
 
 
-class RunList(BaseModel):
-    items: list[RunOut]
+class WorkflowRunList(BaseModel):
+    items: list[WorkflowRunOut]
 
 
-class ApprovalOut(BaseModel):
+class WorkflowApprovalOut(BaseModel):
     run_id: str
     workflow_id: str
     workflow_name: str
@@ -89,16 +91,16 @@ class ApprovalOut(BaseModel):
     requested_at: float
 
 
-class ApprovalList(BaseModel):
-    items: list[ApprovalOut]
+class WorkflowApprovalList(BaseModel):
+    items: list[WorkflowApprovalOut]
 
 
-class RunDetail(RunOut):
+class WorkflowRunDetail(WorkflowRunOut):
     steps: dict[str, dict[str, Any]]
-    pending: list[ApprovalOut]
+    pending: list[WorkflowApprovalOut]
     result: dict[str, Any] | None
 
 
-class DecisionIn(BaseModel):
+class WorkflowDecisionIn(BaseModel):
     approved: bool
     comment: str = Field(default="", max_length=500)

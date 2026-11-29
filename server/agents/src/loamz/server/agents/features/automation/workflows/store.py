@@ -48,7 +48,9 @@ SCRIPTS = [
     """
 ]
 _COLS = "tenant_id, id, user_id, name, data_workspace, status, draft_json, published_version, sealed_token, created_at, updated_at"
-_FIELDS = frozenset({"name", "status", "draft_json", "published_version", "sealed_token", "data_workspace"})
+_FIELDS = frozenset(
+    {"name", "status", "draft_json", "published_version", "sealed_token", "data_workspace"}
+)
 
 
 @dataclass(frozen=True)
@@ -107,17 +109,28 @@ class WorkflowsStore:
 
     async def get(self, tenant: str, user: str, workflow_id: str) -> Workflow | None:
         async with await self._tx() as tx:
-            row = await tx.fetchone(f"SELECT {_COLS} FROM workflows WHERE tenant_id = ? AND user_id = ? AND id = ?", tenant, user, workflow_id)
+            row = await tx.fetchone(
+                f"SELECT {_COLS} FROM workflows WHERE tenant_id = ? AND user_id = ? AND id = ?",
+                tenant,
+                user,
+                workflow_id,
+            )
         return _workflow(row) if row else None
 
     async def by_id(self, tenant: str, workflow_id: str) -> Workflow | None:
         async with await self._tx() as tx:
-            row = await tx.fetchone(f"SELECT {_COLS} FROM workflows WHERE tenant_id = ? AND id = ?", tenant, workflow_id)
+            row = await tx.fetchone(
+                f"SELECT {_COLS} FROM workflows WHERE tenant_id = ? AND id = ?", tenant, workflow_id
+            )
         return _workflow(row) if row else None
 
     async def list(self, tenant: str, user: str) -> list[Workflow]:
         async with await self._tx() as tx:
-            rows = await tx.fetchall(f"SELECT {_COLS} FROM workflows WHERE tenant_id = ? AND user_id = ? ORDER BY created_at", tenant, user)
+            rows = await tx.fetchall(
+                f"SELECT {_COLS} FROM workflows WHERE tenant_id = ? AND user_id = ? ORDER BY created_at",
+                tenant,
+                user,
+            )
         return [_workflow(r) for r in rows]
 
     async def change(self, tenant: str, workflow_id: str, **fields: Any) -> None:
@@ -128,50 +141,92 @@ class WorkflowsStore:
         sets = ", ".join(f"{k} = ?" for k in fields)
         async with await self._tx() as tx:
             await tx.execute(
-                f"UPDATE workflows SET {sets}, updated_at = ? WHERE tenant_id = ? AND id = ?", *fields.values(), time.time(), tenant, workflow_id
+                f"UPDATE workflows SET {sets}, updated_at = ? WHERE tenant_id = ? AND id = ?",
+                *fields.values(),
+                time.time(),
+                tenant,
+                workflow_id,
             )
 
     async def delete(self, tenant: str, user: str, workflow_id: str) -> bool:
         async with await self._tx() as tx:
-            gone = await tx.execute("DELETE FROM workflows WHERE tenant_id = ? AND user_id = ? AND id = ?", tenant, user, workflow_id)
+            gone = await tx.execute(
+                "DELETE FROM workflows WHERE tenant_id = ? AND user_id = ? AND id = ?",
+                tenant,
+                user,
+                workflow_id,
+            )
             if gone:
-                await tx.execute("DELETE FROM workflow_versions WHERE tenant_id = ? AND workflow_id = ?", tenant, workflow_id)
-                await tx.execute("DELETE FROM workflow_runs WHERE tenant_id = ? AND workflow_id = ?", tenant, workflow_id)
+                await tx.execute(
+                    "DELETE FROM workflow_versions WHERE tenant_id = ? AND workflow_id = ?",
+                    tenant,
+                    workflow_id,
+                )
+                await tx.execute(
+                    "DELETE FROM workflow_runs WHERE tenant_id = ? AND workflow_id = ?",
+                    tenant,
+                    workflow_id,
+                )
         return bool(gone)
 
     async def erase(self, tenant: str, user: str | None) -> int:
         async with await self._tx() as tx:
-            where, args = ("tenant_id = ?", [tenant]) if user is None else ("tenant_id = ? AND user_id = ?", [tenant, user])
-            ids = [r["id"] for r in await tx.fetchall(f"SELECT id FROM workflows WHERE {where}", *args)]
+            where, args = (
+                ("tenant_id = ?", [tenant])
+                if user is None
+                else ("tenant_id = ? AND user_id = ?", [tenant, user])
+            )
+            ids = [
+                r["id"] for r in await tx.fetchall(f"SELECT id FROM workflows WHERE {where}", *args)
+            ]
             for workflow_id in ids:
-                await tx.execute("DELETE FROM workflow_versions WHERE tenant_id = ? AND workflow_id = ?", tenant, workflow_id)
-                await tx.execute("DELETE FROM workflow_runs WHERE tenant_id = ? AND workflow_id = ?", tenant, workflow_id)
+                await tx.execute(
+                    "DELETE FROM workflow_versions WHERE tenant_id = ? AND workflow_id = ?",
+                    tenant,
+                    workflow_id,
+                )
+                await tx.execute(
+                    "DELETE FROM workflow_runs WHERE tenant_id = ? AND workflow_id = ?",
+                    tenant,
+                    workflow_id,
+                )
             await tx.execute(f"DELETE FROM workflows WHERE {where}", *args)
         return len(ids)
 
     # ── versions: written once ──────────────────────────────────────────────
-    async def add_version(self, tenant: str, workflow_id: str, version: int, definition: dict[str, Any], by: str) -> None:
+    async def add_version(
+        self, tenant: str, workflow_id: str, version: int, definition: dict[str, Any], by: str
+    ) -> None:
         async with await self._tx() as tx:
             await tx.execute(
                 "INSERT INTO workflow_versions (tenant_id, workflow_id, version, definition_json, published_by, published_at) VALUES (?, ?, ?, ?, ?, ?)",
                 tenant, workflow_id, version, json.dumps(definition), by, time.time(),
             )  # fmt: skip
 
-    async def version(self, tenant: str, workflow_id: str, version: int) -> tuple[dict[str, Any], str, float] | None:
+    async def version(
+        self, tenant: str, workflow_id: str, version: int
+    ) -> tuple[dict[str, Any], str, float] | None:
         async with await self._tx() as tx:
             r = await tx.fetchone(
                 "SELECT definition_json, published_by, published_at FROM workflow_versions WHERE tenant_id = ? AND workflow_id = ? AND version = ?",
                 tenant, workflow_id, version,
             )  # fmt: skip
-        return (json.loads(r["definition_json"]), r["published_by"], r["published_at"]) if r else None
+        return (
+            (json.loads(r["definition_json"]), r["published_by"], r["published_at"]) if r else None
+        )
 
-    async def versions(self, tenant: str, workflow_id: str) -> list[tuple[int, dict[str, Any], str, float]]:
+    async def versions(
+        self, tenant: str, workflow_id: str
+    ) -> list[tuple[int, dict[str, Any], str, float]]:
         async with await self._tx() as tx:
             rows = await tx.fetchall(
                 "SELECT version, definition_json, published_by, published_at FROM workflow_versions WHERE tenant_id = ? AND workflow_id = ? ORDER BY version DESC",
                 tenant, workflow_id,
             )  # fmt: skip
-        return [(r["version"], json.loads(r["definition_json"]), r["published_by"], r["published_at"]) for r in rows]
+        return [
+            (r["version"], json.loads(r["definition_json"]), r["published_by"], r["published_at"])
+            for r in rows
+        ]
 
     # ── runs ────────────────────────────────────────────────────────────────
     async def add_run(self, tenant: str, run: Run) -> None:
@@ -184,11 +239,31 @@ class WorkflowsStore:
     async def run(self, tenant: str, run_id: str) -> Run | None:
         async with await self._tx() as tx:
             r = await tx.fetchone(
-                "SELECT run_id, workflow_id, version, started_by, cause, started_at FROM workflow_runs WHERE tenant_id = ? AND run_id = ?", tenant, run_id
+                "SELECT run_id, workflow_id, version, started_by, cause, started_at FROM workflow_runs WHERE tenant_id = ? AND run_id = ?",
+                tenant,
+                run_id,
             )
-        return Run(**{k: r[k] for k in ("run_id", "workflow_id", "version", "started_by", "cause", "started_at")}) if r else None
+        return (
+            Run(
+                **{
+                    k: r[k]
+                    for k in (
+                        "run_id",
+                        "workflow_id",
+                        "version",
+                        "started_by",
+                        "cause",
+                        "started_at",
+                    )
+                }
+            )
+            if r
+            else None
+        )
 
-    async def runs(self, tenant: str, workflow_id: str | None = None, *, since: float = 0.0, limit: int = 100) -> list[Run]:
+    async def runs(
+        self, tenant: str, workflow_id: str | None = None, *, since: float = 0.0, limit: int = 100
+    ) -> list[Run]:
         where, args = ["tenant_id = ?", "started_at >= ?"], [tenant, since]
         if workflow_id is not None:
             where.append("workflow_id = ?")
@@ -199,4 +274,19 @@ class WorkflowsStore:
                 "ORDER BY started_at DESC LIMIT ?",
                 *args, limit,
             )  # fmt: skip
-        return [Run(**{k: r[k] for k in ("run_id", "workflow_id", "version", "started_by", "cause", "started_at")}) for r in rows]
+        return [
+            Run(
+                **{
+                    k: r[k]
+                    for k in (
+                        "run_id",
+                        "workflow_id",
+                        "version",
+                        "started_by",
+                        "cause",
+                        "started_at",
+                    )
+                }
+            )
+            for r in rows
+        ]
