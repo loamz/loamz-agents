@@ -11,6 +11,10 @@ pub const ENV: &[&str] = &[
     "HOME=/workspace",
     "LANG=C.UTF-8",
     "TMPDIR=/tmp",
+    // Keep NumPy's OpenBLAS worker stacks inside the guest's address-space budget.
+    "OPENBLAS_NUM_THREADS=1",
+    "MPLBACKEND=Agg",
+    "MPLCONFIGDIR=/tmp/matplotlib",
 ];
 pub const CAPABILITIES: &[&str] = &[
     "bounding",
