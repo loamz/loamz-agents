@@ -105,16 +105,9 @@ async fn a_message_streams_an_answer_and_the_thread_keeps_it() {
         "{}",
         r.content_type
     );
-    let names: Vec<_> = r.events().into_iter().map(|(n, _)| n).collect();
-    assert_eq!(
-        names,
-        [
-            "run.started",
-            "message.delta",
-            "message.delta",
-            "run.completed"
-        ]
-    );
+    let mut names: Vec<_> = r.events().into_iter().map(|(n, _)| n).collect();
+    names.dedup(); // pieces of the answer are written in batches: how many is up to timing
+    assert_eq!(names, ["run.started", "message.delta", "run.completed"]);
     let done = r.events().pop().expect("last").1;
     assert_eq!(done["text"], "you gave 1 messages");
     assert_eq!(done["output_tokens"], 3);

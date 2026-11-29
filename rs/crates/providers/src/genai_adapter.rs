@@ -22,11 +22,11 @@ use loamz_agents_kernel::{
 };
 use loamz_agents_knowledge::{EmbedError, Embedder};
 
-/// Which vendor a model name belongs to. `genai` decides from the name when this is `None` (and routes some OpenAI models to the
+/// Which vendor a model name belongs to. `genai` decides from the name when this is `None` (and routes some `OpenAI` models to the
 /// newer Responses API); naming the protocol keeps the wire the same everywhere.
 #[derive(Clone, Copy, Debug)]
 pub enum Vendor {
-    /// OpenAI's chat completions, which many other services also speak.
+    /// `OpenAI`'s chat completions, which many other services also speak.
     OpenAiChat,
 }
 
@@ -121,7 +121,6 @@ pub struct GenAi {
 impl GenAi {
     /// `model` is the vendor's name for it; `key` its API key (kept out of every message); `endpoint` and `vendor` only to point at a
     /// service that speaks a known protocol at another address.
-    #[must_use]
     pub fn new(
         model: &str,
         key: &str,
@@ -178,7 +177,6 @@ pub struct GenAiEmbedder {
 }
 
 impl GenAiEmbedder {
-    #[must_use]
     pub fn new(
         model: &str,
         key: &str,
