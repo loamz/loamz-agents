@@ -1,0 +1,195 @@
+//! Topics through the API: a message published to a topic starts a run of every workflow that listens to it, and only the right people
+//! may publish or set what a workflow listens to.
+#![allow(clippy::expect_used, clippy::too_many_lines)]
+
+mod common;
+
+use axum::http::StatusCode;
+use common::{Server, server, token};
+use serde_json::json;
+
+const BASE: &str = "/api/v1/workspaces/w1";
+
+async fn listening_workflow(s: &Server) -> String {
+    let ana = token("ana");
+    let agent = s
+        .call(
+            "POST",
+            &format!("{BASE}/agents"),
+            Some(&ana),
+            Some(json!({"name": "clerk", "instructions": "You handle orders."})),
+        )
+        .await
+        .json()["id"]
+        .as_str()
+        .expect("agent")
+        .to_owned();
+    s.call(
+        "POST",
+        &format!("{BASE}/agents/{agent}/publish"),
+        Some(&ana),
+        Some(json!({"version": 1})),
+    )
+    .await;
+    let made = s
+        .call(
+            "POST",
+            &format!("{BASE}/workflows"),
+            Some(&ana),
+            Some(json!({"name": "orders", "definition": {"steps": [
+                {"id": "handle", "kind": "agent", "agent_id": agent, "prompt": "Handle order {{ input.order }}"}
+            ]}})),
+        )
+        .await;
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    made.json()["id"].as_str().expect("id").to_owned()
+}
+
+async fn runs_of(s: &Server, who: &str) -> Vec<serde_json::Value> {
+    s.call(
+        "GET",
+        &format!("{BASE}/workflow-runs"),
+        Some(&token(who)),
+        None,
+    )
+    .await
+    .json()["items"]
+        .as_array()
+        .expect("items")
+        .clone()
+}
+
+#[tokio::test]
+async fn a_message_on_a_topic_starts_a_run_of_each_workflow_that_listens_and_nobody_else_is_touched()
+ {
+    let s = server(None).await;
+    let (ana, bob, carol) = (token("ana"), token("bob"), token("carol"));
+    let id = listening_workflow(&s).await;
+    let triggers = format!("{BASE}/workflows/{id}/triggers");
+    let publish = |topic: &str| format!("{BASE}/topics/{topic}/messages");
+
+    // Only its maker sets what a workflow listens to, and only to plain topic names.
+    assert_eq!(
+        s.call(
+            "PUT",
+            &triggers,
+            Some(&bob),
+            Some(json!({"topics": ["orders"]}))
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND, // not published yet: bob cannot even see it
+    );
+    for bad in [
+        json!({"topics": ["a b"]}),
+        json!({"topics": [""]}),
+        json!({"topics": (0..21).map(|i| format!("t{i}")).collect::<Vec<_>>()}),
+    ] {
+        assert_eq!(
+            s.call("PUT", &triggers, Some(&ana), Some(bad)).await.status,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    let set = s
+        .call(
+            "PUT",
+            &triggers,
+            Some(&ana),
+            Some(json!({"topics": ["orders", "alerts"]})),
+        )
+        .await;
+    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    assert_eq!(set.json()["topics"], json!(["alerts", "orders"]));
+
+    // Published, anyone who builds in the workspace may send a message; a viewer may not.
+    s.call(
+        "POST",
+        &format!("{BASE}/workflows/{id}/publish"),
+        Some(&ana),
+        Some(json!({"version": 1})),
+    )
+    .await;
+    assert_eq!(
+        s.call("PUT", &triggers, Some(&bob), Some(json!({"topics": []})))
+            .await
+            .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        s.call(
+            "POST",
+            &publish("orders"),
+            Some(&carol),
+            Some(json!({"body": {}}))
+        )
+        .await
+        .status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        s.call(
+            "POST",
+            &publish("a%20b"),
+            Some(&bob),
+            Some(json!({"body": {}}))
+        )
+        .await
+        .status,
+        StatusCode::BAD_REQUEST
+    );
+
+    let sent = s
+        .call(
+            "POST",
+            &publish("orders"),
+            Some(&bob),
+            Some(json!({"kind": "order.created", "body": {"order": 42}})),
+        )
+        .await;
+    assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", sent.body);
+    assert_eq!(sent.json()["delivered"], 1);
+    let nobody = s
+        .call(
+            "POST",
+            &publish("unheard"),
+            Some(&bob),
+            Some(json!({"body": 1})),
+        )
+        .await;
+    assert_eq!(nobody.json()["delivered"], 0);
+
+    // The engine picks the message up and a run starts, as the person who published it.
+    let mut found = vec![];
+    for _ in 0..200 {
+        found = runs_of(&s, "bob").await;
+        if found.iter().any(|r| r["state"] == "succeeded") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["state"], "succeeded");
+    assert!(runs_of(&s, "carol").await.is_empty());
+
+    // The workflow going away takes its triggers with it: the same message now reaches nobody.
+    assert_eq!(
+        s.call(
+            "DELETE",
+            &format!("{BASE}/workflows/{id}"),
+            Some(&ana),
+            None
+        )
+        .await
+        .status,
+        StatusCode::NO_CONTENT
+    );
+    let after = s
+        .call(
+            "POST",
+            &publish("orders"),
+            Some(&bob),
+            Some(json!({"body": {"order": 43}})),
+        )
+        .await;
+    assert_eq!(after.json()["delivered"], 0);
+}

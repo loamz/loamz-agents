@@ -240,7 +240,7 @@ async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> 
     Ok(())
 }
 
-async fn visible(app: &Shared, m: &Member, id: &str) -> Result<Workflow> {
+pub(crate) async fn visible(app: &Shared, m: &Member, id: &str) -> Result<Workflow> {
     let w = app.workflows.get(&m.ws, id).await?.ok_or(Error::NotFound)?;
     if w.owner == m.caller.subject || w.published_version > 0 {
         Ok(w)
@@ -415,7 +415,33 @@ async fn delete(
     let w = visible(&app, &m, &id).await?;
     only_the_owner(&w, &m)?;
     app.workflows.delete(&w, &m.caller.subject).await?;
+    if let Ok(actor) = loamz_agents_kernel::Actor::new("workflow", &w.id) {
+        app.bus.forget(&w.workspace, &actor).await?;
+    }
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Starts a run of `version` of a workflow for `by` with `input`: the run keeps a copy of the definition and every step starts pending.
+pub(crate) async fn begin(
+    app: &Shared,
+    w: &Workflow,
+    version: i64,
+    by: &str,
+    input: &Value,
+) -> Result<String> {
+    let v = app
+        .workflows
+        .version(&w.id, version)
+        .await?
+        .ok_or(Error::Internal)?;
+    let definition: Definition =
+        serde_json::from_str(&v.definition).map_err(|_| Error::Internal)?;
+    let ids: Vec<String> = definition.steps.iter().map(|s| s.id.clone()).collect();
+    let input = serde_json::to_string(input).map_err(|_| Error::Internal)?;
+    Ok(app
+        .workflows
+        .start_run(w, version, &v.definition, &ids, by, &input)
+        .await?)
 }
 
 #[utoipa::path(
@@ -448,19 +474,7 @@ async fn start_run(
     } else {
         return Err(Error::Conflict("the workflow is not published".into()));
     };
-    let v = app
-        .workflows
-        .version(&w.id, version)
-        .await?
-        .ok_or(Error::Internal)?;
-    let definition: Definition =
-        serde_json::from_str(&v.definition).map_err(|_| Error::Internal)?;
-    let ids: Vec<String> = definition.steps.iter().map(|s| s.id.clone()).collect();
-    let input = serde_json::to_string(&req.input).map_err(|_| Error::Internal)?;
-    let run_id = app
-        .workflows
-        .start_run(&w, version, &v.definition, &ids, &m.caller.subject, &input)
-        .await?;
+    let run_id = begin(&app, &w, version, &m.caller.subject, &req.input).await?;
     let run = app
         .workflows
         .run(&m.ws, &m.caller.subject, &run_id)

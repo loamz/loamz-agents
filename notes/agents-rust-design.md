@@ -43,3 +43,12 @@ Human-written files are the source of truth; the database holds state and what i
 ## Open questions for the owner (none block C1)
 1. Provider crate or own thin client for OpenAI (leaning own: the surface is small and streaming and tool calls are the whole job).
 2. Where the shared server crate lives (`loamz-rs/crates/loamz-kernel`) and how Data adopts it without breaking its rule of no Agents code.
+
+## Addresses, topics and triggers (added 2026-11-29)
+
+The Python runtime had `Actor{type,key}` and `Topic` as pure addresses, with an actor's state in its event log and a topic's listeners in a follow graph. The Rust server keeps that idea and drops the rest of that runtime (workers, supervision, actor classes):
+
+- `kernel::address`: `Actor{kind,key}` and `Topic`, values only, validated, no state.
+- `stores::bus`: `subscriptions` (who listens to which topic) and `mailbox` (a message is a row). Publishing writes one message per listener in one transaction with its audit entry; handling is by claim with a lease (a message is handled once, a lost one comes back, one given up on after three tries is `dead` and stays on record).
+- First consumer: the `workflow` actor kind. A workflow lists the topics it listens to (`PUT .../workflows/{id}/triggers`); a message on one starts a run of the published version with the message as `input`. The workflow engine claims these each tick, so any server can do it.
+- Next consumers (not built): Data events published into topics by a bridge, approval notifications to the person, agent-to-agent messages (`agent` kind).

@@ -38,6 +38,7 @@ pub fn spawn(app: Shared, every: Duration) -> tokio::task::JoinHandle<()> {
 /// One look: put lost steps back, close what is over, and start what may start.
 pub async fn step_once(app: &Shared) -> Result<(), loamz_agents_stores::DbError> {
     app.workflows.reclaim_expired().await?;
+    deliver(app).await?;
     for run in app.workflows.active_runs().await? {
         let Ok(definition) = serde_json::from_str::<Definition>(&run.definition) else {
             app.workflows.finish_run(&run, "failed").await?;
@@ -80,6 +81,52 @@ pub async fn step_once(app: &Shared) -> Result<(), loamz_agents_stores::DbError>
         }
     }
     Ok(())
+}
+
+/// Messages for workflows: each starts a run of the workflow it is for, with the message as the input. A message is handled once however
+/// many servers look; one whose server was lost comes back.
+async fn deliver(app: &Shared) -> Result<(), loamz_agents_stores::DbError> {
+    for _ in 0..MAX_PER_TICK {
+        let Some(message) = app.bus.claim("workflow", LEASE_MS_FOR_MESSAGES).await? else {
+            break;
+        };
+        let outcome = start_for(app, &message).await;
+        match &outcome {
+            Ok(()) => app.bus.finish(&message.id, Ok(())).await?,
+            Err(why) => {
+                tracing::warn!(message = %message.id, reason = %why, "a message for a workflow could not start a run");
+                app.bus.finish(&message.id, Err(why)).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+const MAX_PER_TICK: usize = 20;
+const LEASE_MS_FOR_MESSAGES: i64 = 30_000;
+
+async fn start_for(app: &Shared, message: &loamz_agents_stores::Delivery) -> Result<(), String> {
+    let workflow = app
+        .workflows
+        .get(&message.workspace, message.to.key())
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("the workflow is gone")?;
+    if workflow.published_version == 0 {
+        return Err("the workflow is not published".into());
+    }
+    let input: serde_json::Value =
+        serde_json::from_str(&message.body).unwrap_or(serde_json::Value::Null);
+    crate::workflows::begin(
+        app,
+        &workflow,
+        workflow.published_version,
+        message.from.strip_prefix("user/").unwrap_or(&message.from),
+        &input,
+    )
+    .await
+    .map(|_| ())
+    .map_err(|e| e.to_string())
 }
 
 async fn execute(

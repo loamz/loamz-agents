@@ -9,7 +9,9 @@ use loamz_agents_server::{
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Budgets, Connections, Db, Knowledge, Threads, Workflows};
+use loamz_agents_stores::{
+    Agents, Audit, Budgets, Bus, Connections, Db, Knowledge, Threads, Workflows,
+};
 use tracing_subscriber::{
     EnvFilter, Layer as _, filter::filter_fn, layer::SubscriberExt as _,
     util::SubscriberInitExt as _,
@@ -103,6 +105,7 @@ async fn serve() -> Result<(), String> {
         )?),
         threads: Threads::new(db.clone()).reserving(reserve),
         budgets: Budgets::new(db.clone()),
+        bus: Bus::new(db.clone()),
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),

@@ -15,6 +15,7 @@ pub mod openapi;
 pub mod state;
 pub mod threads;
 pub mod tools;
+pub mod topics;
 pub mod workflows;
 
 use axum::{Router, http::StatusCode, routing::get};
@@ -29,6 +30,7 @@ pub fn routes() -> Routes {
         .merge(workflows::routes())
         .merge(audit::routes())
         .merge(budget::routes())
+        .merge(topics::routes())
         .merge(knowledge::routes())
         .merge(mcp::routes())
 }

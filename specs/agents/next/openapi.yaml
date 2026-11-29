@@ -1116,6 +1116,55 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/topics/{topic}/messages:
+    post:
+      tags:
+      - topics
+      summary: Publish a message to a topic. Every workflow that listens to it starts a run.
+      operationId: topics_publish
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: topic
+        in: path
+        description: 'The topic''s name: 1 to 128 letters, digits and `.` `-` `_` `:`.'
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewMessage'
+        required: true
+      responses:
+        '202':
+          description: Written for each listener; they are handled shortly.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Published'
+        '400':
+          description: The topic or the body is not valid, or the caller may only read in this workspace.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/workflow-runs:
     get:
       tags:
@@ -1575,6 +1624,91 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/workflows/{id}/triggers:
+    get:
+      tags:
+      - workflows
+      summary: The topics that start this workflow.
+      operationId: workflows_triggers_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The topics.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Triggers'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+      - workflows
+      summary: Set the topics that start this workflow, replacing the list. Only the person who made it.
+      operationId: workflows_triggers_set
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The workflow's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Triggers'
+        required: true
+      responses:
+        '200':
+          description: The topics now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Triggers'
+        '400':
+          description: A topic is not valid, there are too many, or the workflow is not the caller's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
 components:
   schemas:
     AgentDetail:
@@ -2001,6 +2135,15 @@ components:
           type: integer
           format: int64
           description: The version to publish, or 0 to take the agent back from the workspace.
+    Published:
+      type: object
+      required:
+      - delivered
+      properties:
+        delivered:
+          type: integer
+          description: How many listeners the message was written for.
+          minimum: 0
     Question:
       type: object
       required:
@@ -2305,6 +2448,16 @@ components:
           type: string
         name:
           type: string
+    Triggers:
+      type: object
+      required:
+      - topics
+      properties:
+        topics:
+          type: array
+          items:
+            type: string
+          description: The topics whose messages start a run of the workflow.
     Verified:
       type: object
       required:

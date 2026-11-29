@@ -13,6 +13,7 @@ pub fn generated() -> utoipa::openapi::OpenApi {
     doc.merge(crate::workflows::Doc::openapi());
     doc.merge(crate::audit::Doc::openapi());
     doc.merge(crate::budget::Doc::openapi());
+    doc.merge(crate::topics::Doc::openapi());
     doc.merge(crate::knowledge::Doc::openapi());
     doc.merge(crate::mcp::Doc::openapi());
     doc.info = utoipa::openapi::InfoBuilder::new()

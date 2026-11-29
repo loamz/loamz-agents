@@ -43,7 +43,9 @@ use loamz_agents_server::{
     router,
     state::App,
 };
-use loamz_agents_stores::{Agents, Audit, Budgets, Connections, Db, Knowledge, Threads, Workflows};
+use loamz_agents_stores::{
+    Agents, Audit, Budgets, Bus, Connections, Db, Knowledge, Threads, Workflows,
+};
 use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -406,6 +408,7 @@ pub async fn server_with_mcp(
         },
         threads: Threads::new(db.clone()).reserving(1000),
         budgets: Budgets::new(db.clone()),
+        bus: Bus::new(db.clone()),
         mcp: Arc::new(match mcp {
             Some((endpoints, secrets)) => loamz_agents_server::mcp::Mcp::with_endpoints(
                 Connections::new(db.clone()),
