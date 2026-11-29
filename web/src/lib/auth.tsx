@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createAgentsClient } from "./api";
+import { createAgentsClient, type MeInfo, type SpaceView } from "./api";
 import { adoptHostColours, allowedHost, HOST_ORIGINS } from "./hosts";
 import { beginSignIn, endSignIn, finishSignIn, renew, type Token } from "./oidc";
 import { startTheme } from "./theme";
@@ -19,10 +19,14 @@ interface AuthState {
   token: string | null;
   workspace: string;
   me: Me | null;
+  serverMe: MeInfo | null;
+  workspaces: SpaceView[];
+  isWorkspaceAdmin: boolean;
   error: string | null;
   signIn: () => void;
   signOut: () => void;
   setWorkspace: (ws: string) => void;
+  refreshWorkspaces: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -76,6 +80,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [idToken, setIdToken] = useState<string | null>(null);
   const [workspace, setWorkspaceState] = useState<string>("default");
+  const [serverMe, setServerMe] = useState<MeInfo | null>(null);
+  const [workspaces, setWorkspaces] = useState<SpaceView[]>([]);
+  const [isWorkspaceAdmin, setIsWorkspaceAdmin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hostOriginRef = useRef<string | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -163,6 +170,76 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [scheduleRefresh]);
 
+  const setWorkspace = useCallback((ws: string) => {
+    setWorkspaceState(ws);
+    try {
+      localStorage.setItem(WS_KEY, ws);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const refreshWorkspaces = useCallback(async () => {
+    if (!token) return;
+    const api = createAgentsClient(token);
+    const res = await api.GET("/api/v1/workspaces");
+    if (res.data) {
+      setWorkspaces(res.data.items);
+      if (res.data.items.length > 0 && !res.data.items.some((s) => s.id === workspace)) {
+        setWorkspace(res.data.items[0].id);
+      }
+    }
+  }, [token, workspace, setWorkspace]);
+
+  // Fetch /api/v1/me when token is available to detect standalone mode
+  useEffect(() => {
+    if (!token) {
+      setServerMe(null);
+      setWorkspaces([]);
+      return;
+    }
+    let cancelled = false;
+    const api = createAgentsClient(token);
+    void (async () => {
+      const meRes = await api.GET("/api/v1/me");
+      if (cancelled || !meRes.data) return;
+      setServerMe(meRes.data);
+      if (meRes.data.standalone) {
+        const wsRes = await api.GET("/api/v1/workspaces");
+        if (!cancelled && wsRes.data) {
+          setWorkspaces(wsRes.data.items);
+          if (wsRes.data.items.length > 0 && !wsRes.data.items.some((s) => s.id === workspace)) {
+            setWorkspace(wsRes.data.items[0].id);
+          }
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, workspace, setWorkspace]);
+
+  // Probe admin access on current workspace (budget_get returns 404 for non-admins)
+  useEffect(() => {
+    if (!token || !workspace) {
+      setIsWorkspaceAdmin(false);
+      return;
+    }
+    let cancelled = false;
+    const api = createAgentsClient(token);
+    void (async () => {
+      const res = await api.GET("/api/v1/workspaces/{ws}/budget", {
+        params: { path: { ws: workspace } },
+      });
+      if (!cancelled) {
+        setIsWorkspaceAdmin(Boolean(res.data && !res.error));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, workspace]);
+
   const signIn = useCallback(() => {
     setError(null);
     void beginSignIn();
@@ -176,20 +253,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     endSignIn(idToken);
   }, [framed, idToken]);
 
-  const setWorkspace = useCallback((ws: string) => {
-    setWorkspaceState(ws);
-    try {
-      localStorage.setItem(WS_KEY, ws);
-    } catch {
-      /* ignore */
-    }
-  }, []);
-
   const me = useMemo(() => (token ? meFromToken(token) : null), [token]);
 
   const value = useMemo<AuthState>(
-    () => ({ ready, framed, token, workspace, me, error, signIn, signOut, setWorkspace }),
-    [ready, framed, token, workspace, me, error, signIn, signOut, setWorkspace],
+    () => ({
+      ready,
+      framed,
+      token,
+      workspace,
+      me,
+      serverMe,
+      workspaces,
+      isWorkspaceAdmin,
+      error,
+      signIn,
+      signOut,
+      setWorkspace,
+      refreshWorkspaces,
+    }),
+    [ready, framed, token, workspace, me, serverMe, workspaces, isWorkspaceAdmin, error, signIn, signOut, setWorkspace, refreshWorkspaces],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

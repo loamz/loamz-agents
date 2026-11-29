@@ -141,4 +141,25 @@ describe("streamThreadMessage", () => {
       { type: "run.failed", reason: "stopped" },
     ]);
   });
+
+  it("surfaces a plain budget-spent message on 429", async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ title: "Too Many Requests" }), {
+        status: 429,
+        headers: { "content-type": "application/problem+json" },
+      }),
+    );
+
+    await expect(
+      streamThreadMessage({
+        ws: "ws-1",
+        threadId: "th-1",
+        text: "Hi",
+        token: "tok",
+        baseUrl: "http://localhost:8001",
+        fetchFn: fetchMock as unknown as typeof fetch,
+        onEvent() {},
+      }),
+    ).rejects.toThrow(/30-day token budget/);
+  });
 });

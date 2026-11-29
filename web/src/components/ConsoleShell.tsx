@@ -4,40 +4,86 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  Bot,
+  Activity,
   BookOpen,
+  Bot,
+  CheckSquare,
+  Copy,
+  GitBranch,
   LogOut,
   MessageSquare,
   Moon,
   PanelLeft,
   Plug,
+  Plus,
+  Settings,
   Sun,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
 import {
-  Badge,
   Button,
   ConfirmHost,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  Select,
   SidebarItem,
   Toaster,
   Tooltip,
   TooltipProvider,
   cn,
+  toast,
 } from "@/src/design";
-import { useAuth } from "@/src/lib/auth";
+import { formatProblem } from "@/src/lib/api";
+import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { effectiveTheme, setThemePreference } from "@/src/lib/theme";
 
-const NAV_ITEMS = [
-  { href: "/chat/", label: "Chat", icon: MessageSquare, match: "/chat", soon: false },
-  { href: "/agents/", label: "Agents", icon: Bot, match: "/agents", soon: false },
-  { href: null, label: "Knowledge", icon: BookOpen, match: "/knowledge", soon: true },
-  { href: null, label: "Connections", icon: Plug, match: "/connections", soon: true },
-] as const;
+interface NavDef {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  match: string;
+}
+
+const BASE_NAV: readonly NavDef[] = [
+  { href: "/chat", label: "Chat", icon: MessageSquare, match: "/chat" },
+  { href: "/agents", label: "Agents", icon: Bot, match: "/agents" },
+  { href: "/knowledge", label: "Knowledge", icon: BookOpen, match: "/knowledge" },
+  { href: "/connections", label: "Connections", icon: Plug, match: "/connections" },
+  { href: "/workflows", label: "Workflows", icon: GitBranch, match: "/workflows" },
+  { href: "/approvals", label: "Approvals", icon: CheckSquare, match: "/approvals" },
+  { href: "/runs", label: "Runs", icon: Activity, match: "/runs" },
+];
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
-  const { ready, framed, token, me, error, signIn, signOut, workspace } = useAuth();
+  const {
+    ready,
+    framed,
+    token,
+    me,
+    serverMe,
+    workspaces,
+    isWorkspaceAdmin,
+    error,
+    signIn,
+    signOut,
+    workspace,
+    setWorkspace,
+    refreshWorkspaces,
+  } = useAuth();
+  const api = useAgentsApi();
+
   const [collapsed, setCollapsed] = useState(false);
   const [dark, setDark] = useState(false);
+  const [newWsOpen, setNewWsOpen] = useState(false);
+  const [newWsName, setNewWsName] = useState("");
+  const [creatingWs, setCreatingWs] = useState(false);
 
   useEffect(() => {
     const sync = () => setDark(effectiveTheme() === "dark");
@@ -45,6 +91,28 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     window.addEventListener("chat-theme", sync);
     return () => window.removeEventListener("chat-theme", sync);
   }, []);
+
+  const handleCreateWorkspace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!api || !newWsName.trim()) return;
+    setCreatingWs(true);
+    try {
+      const res = await api.POST("/api/v1/workspaces", {
+        body: { name: newWsName.trim() },
+      });
+      if (res.error || !res.data) {
+        toast.error(formatProblem(res.error, "Could not create workspace"));
+        return;
+      }
+      await refreshWorkspaces();
+      setWorkspace(res.data.id);
+      setNewWsName("");
+      setNewWsOpen(false);
+      toast.success(`Created workspace ${res.data.name}`);
+    } finally {
+      setCreatingWs(false);
+    }
+  };
 
   if (!ready) {
     return (
@@ -84,6 +152,17 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     );
   }
 
+  const navItems: NavDef[] = [
+    ...BASE_NAV,
+    ...(serverMe?.standalone && isWorkspaceAdmin
+      ? [{ href: "/members", label: "Members", icon: Users, match: "/members" }]
+      : []),
+    { href: "/settings", label: "Settings", icon: Settings, match: "/settings" },
+  ];
+
+  const subject = serverMe?.subject || me?.user || "";
+  const displayName = serverMe?.name || me?.name || me?.email || "Account";
+
   return (
     <TooltipProvider>
       <div className="console-root flex h-dvh w-full overflow-hidden bg-background text-foreground">
@@ -112,39 +191,42 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             </Tooltip>
           </div>
 
+          {/* Standalone workspace switcher */}
+          {!collapsed && serverMe?.standalone && (
+            <div className="flex items-center gap-1 border-b border-border/60 px-2 pb-2">
+              <div className="min-w-0 flex-1">
+                <Select
+                  value={workspace}
+                  onValueChange={setWorkspace}
+                  options={
+                    workspaces.length > 0
+                      ? workspaces.map((w) => ({ value: w.id, label: w.name }))
+                      : [{ value: workspace, label: workspace }]
+                  }
+                  aria-label="Workspace"
+                />
+              </div>
+              {serverMe.may_create_workspaces && (
+                <Tooltip label="New workspace" side="right">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setNewWsOpen(true)}
+                    aria-label="New workspace"
+                    className="size-8 shrink-0 px-0"
+                  >
+                    <Plus />
+                  </Button>
+                </Tooltip>
+              )}
+            </div>
+          )}
+
           {/* Nav items: 32px rows */}
-          <nav className="flex flex-1 flex-col gap-1 px-2 py-1" aria-label="Primary">
-            {NAV_ITEMS.map((item) => {
+          <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-1.5" aria-label="Primary">
+            {navItems.map((item) => {
               const Icon = item.icon;
               const active = pathname.startsWith(item.match);
-
-              if (item.soon || !item.href) {
-                const row = (
-                  <div
-                    key={item.label}
-                    aria-disabled="true"
-                    className={cn(
-                      "flex h-8 items-center gap-2.5 rounded-md px-2 text-sm text-muted-foreground opacity-60 select-none",
-                      collapsed && "justify-center px-0",
-                    )}
-                  >
-                    <Icon className="shrink-0" />
-                    {!collapsed && (
-                      <>
-                        <span className="flex-1 truncate">{item.label}</span>
-                        <Badge className="text-2xs">Soon</Badge>
-                      </>
-                    )}
-                  </div>
-                );
-                return collapsed ? (
-                  <Tooltip key={item.label} label={`${item.label} (Coming soon)`} side="right">
-                    {row}
-                  </Tooltip>
-                ) : (
-                  row
-                );
-              }
 
               if (collapsed) {
                 return (
@@ -194,22 +276,52 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                 </button>
               </Tooltip>
             )}
-            <Tooltip label={me?.name || me?.email || "Sign out"} side="right">
-              <button
-                type="button"
-                onClick={signOut}
-                aria-label="Sign out"
-                className={cn(
-                  "flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-muted transition-colors hover:bg-card-hover hover:text-foreground",
-                  collapsed && "w-8 justify-center px-0",
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Account"
+                  className={cn(
+                    "flex h-8 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm text-muted transition-colors hover:bg-card-hover hover:text-foreground",
+                    collapsed && "w-8 justify-center px-0",
+                  )}
+                >
+                  <LogOut className="shrink-0" />
+                  {!collapsed && <span className="truncate">{displayName}</span>}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent side="right" align="end" className="w-64 space-y-3 p-3">
+                <div>
+                  <div className="text-xs font-semibold text-foreground">{displayName}</div>
+                  {me?.email && <div className="text-2xs text-muted">{me.email}</div>}
+                </div>
+                {subject && (
+                  <div className="space-y-1">
+                    <div className="text-2xs font-medium text-muted">Your subject ID</div>
+                    <div className="flex items-center gap-1.5 rounded border border-border bg-surface px-2 py-1">
+                      <code className="flex-1 truncate font-mono text-2xs text-foreground">
+                        {subject}
+                      </code>
+                      <button
+                        type="button"
+                        aria-label="Copy subject ID"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(subject);
+                          toast.success("Copied subject ID");
+                        }}
+                        className="cursor-pointer text-muted hover:text-foreground"
+                      >
+                        <Copy className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
                 )}
-              >
-                <LogOut className="shrink-0" />
-                {!collapsed && (
-                  <span className="truncate">{me?.name || me?.email || "Sign out"}</span>
-                )}
-              </button>
-            </Tooltip>
+                <Button size="sm" variant="secondary" className="w-full" onClick={signOut}>
+                  <LogOut />
+                  <span>Sign out</span>
+                </Button>
+              </PopoverContent>
+            </Popover>
           </div>
         </aside>
 
@@ -217,6 +329,31 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
+
+      <Dialog open={newWsOpen} onOpenChange={setNewWsOpen}>
+        <DialogContent title="New workspace">
+          <form onSubmit={handleCreateWorkspace} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">Workspace name</label>
+              <Input
+                value={newWsName}
+                onChange={(e) => setNewWsName(e.target.value)}
+                placeholder="e.g. Research"
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setNewWsOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={creatingWs || !newWsName.trim()}>
+                {creatingWs ? "Creating…" : "Create"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <ConfirmHost />
       <Toaster />
     </TooltipProvider>

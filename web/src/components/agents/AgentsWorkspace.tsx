@@ -77,6 +77,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
           instructions: values.instructions,
           tools: values.tools,
           catalogs: values.catalogs,
+          knowledge: values.knowledge,
         },
       });
       if (res.error) {
@@ -194,6 +195,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
                   instructions: latestVersion?.instructions ?? "",
                   tools: latestVersion?.tools ?? [],
                   catalogs: latestVersion?.catalogs ?? [],
+                  knowledge: latestVersion?.knowledge ?? [],
                 }}
                 nameEditable={false}
                 submitLabel="Save new version"
@@ -211,6 +213,9 @@ function AgentDetailView({ agentId }: { agentId: string }) {
                 </div>
                 <div className="text-xs text-muted">
                   Catalogs: {latestVersion?.catalogs.length ? latestVersion.catalogs.join(", ") : "None (reads no data)"}
+                </div>
+                <div className="text-xs text-muted">
+                  Knowledge: {latestVersion?.knowledge?.length ? latestVersion.knowledge.join(", ") : "None"}
                 </div>
               </div>
             )}

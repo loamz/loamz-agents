@@ -120,6 +120,11 @@ export async function streamThreadMessage(opts: StreamOptions): Promise<void> {
             );
 
       if (!res.ok) {
+        if (res.status === 429) {
+          throw new Error(
+            "This workspace has spent its 30-day token budget. Ask a workspace admin to raise or clear the limit in Settings.",
+          );
+        }
         let msg = `Stream failed (${res.status})`;
         try {
           const problem = (await res.json()) as { detail?: string; title?: string };

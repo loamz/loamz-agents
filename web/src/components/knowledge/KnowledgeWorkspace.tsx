@@ -1,0 +1,567 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowLeft, BookOpen, FileUp, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import {
+  Badge,
+  Button,
+  DataTable,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  Input,
+  Textarea,
+  confirmAction,
+  toast,
+  type Column,
+} from "@/src/design";
+import {
+  formatProblem,
+  formatTime,
+  type CollectionView,
+  type DocumentView,
+  type Imported,
+  type PassageView,
+} from "@/src/lib/api";
+import { useAgentsApi, useAuth } from "@/src/lib/auth";
+
+function CollectionDetailView({ collectionId }: { collectionId: string }) {
+  const router = useRouter();
+  const { workspace, serverMe } = useAuth();
+  const api = useAgentsApi();
+  const standalone = Boolean(serverMe?.standalone);
+
+  const [collection, setCollection] = useState<CollectionView | null>(null);
+  const [docs, setDocs] = useState<DocumentView[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [docSource, setDocSource] = useState("");
+  const [docText, setDocText] = useState("");
+  const [adding, setAdding] = useState(false);
+
+  const [importOpen, setImportOpen] = useState(false);
+  const [volumeId, setVolumeId] = useState("");
+  const [volumePath, setVolumePath] = useState("/");
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState<Imported | null>(null);
+
+  const [question, setQuestion] = useState("");
+  const [searching, setSearching] = useState(false);
+  const [passages, setPassages] = useState<PassageView[] | null>(null);
+
+  const load = useCallback(async () => {
+    if (!api) return;
+    setLoading(true);
+    try {
+      const [cRes, dRes] = await Promise.all([
+        api.GET("/api/v1/workspaces/{ws}/collections", { params: { path: { ws: workspace } } }),
+        api.GET("/api/v1/workspaces/{ws}/collections/{id}/documents", {
+          params: { path: { ws: workspace, id: collectionId } },
+        }),
+      ]);
+      if (cRes.data) {
+        setCollection(cRes.data.find((c) => c.id === collectionId) ?? null);
+      }
+      if (dRes.data) setDocs(dRes.data);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, workspace, collectionId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleAddDoc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!api || !docSource.trim() || !docText.trim()) return;
+    setAdding(true);
+    try {
+      const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/documents", {
+        params: { path: { ws: workspace, id: collectionId } },
+        body: { source: docSource.trim(), text: docText },
+      });
+      if (res.error) {
+        toast.error(formatProblem(res.error, "Could not add document"));
+        return;
+      }
+      toast.success("Document indexed");
+      setDocSource("");
+      setDocText("");
+      setAddOpen(false);
+      await load();
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!api || !volumeId.trim()) return;
+    setImporting(true);
+    setImportResult(null);
+    try {
+      const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/import", {
+        params: { path: { ws: workspace, id: collectionId } },
+        body: { volume: volumeId.trim(), path: volumePath.trim() || "/" },
+      });
+      if (res.error || !res.data) {
+        toast.error(formatProblem(res.error, "Import failed"));
+        return;
+      }
+      setImportResult(res.data);
+      toast.success(`Imported ${res.data.documents.length} document(s)`);
+      await load();
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleDeleteDoc = async (doc: DocumentView) => {
+    if (!api) return;
+    const ok = await confirmAction({
+      title: `Remove "${doc.source}"?`,
+      description: "This removes the document and its indexed passages from the collection.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await api.DELETE("/api/v1/workspaces/{ws}/collections/{id}/documents/{doc}", {
+      params: { path: { ws: workspace, id: collectionId, doc: doc.id } },
+    });
+    if (res.error) {
+      toast.error(formatProblem(res.error, "Could not remove document"));
+      return;
+    }
+    toast.success("Document removed");
+    await load();
+  };
+
+  const handleDeleteCollection = async () => {
+    if (!api || !collection) return;
+    const ok = await confirmAction({
+      title: `Delete collection "${collection.name}"?`,
+      description: "All documents and indexed passages in this collection will be removed.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await api.DELETE("/api/v1/workspaces/{ws}/collections/{id}", {
+      params: { path: { ws: workspace, id: collectionId } },
+    });
+    if (res.error) {
+      toast.error(formatProblem(res.error, "Could not delete collection"));
+      return;
+    }
+    toast.success("Collection deleted");
+    router.replace("/knowledge");
+  };
+
+  const handleSearch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!api || !question.trim()) return;
+    setSearching(true);
+    try {
+      const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/search", {
+        params: { path: { ws: workspace, id: collectionId } },
+        body: { question: question.trim(), limit: 5 },
+      });
+      if (res.error) {
+        toast.error(formatProblem(res.error, "Search failed"));
+        return;
+      }
+      setPassages(res.data ?? []);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const columns: Column<DocumentView>[] = [
+    {
+      key: "source",
+      header: "Source",
+      width: "fill",
+      cell: (d) => <span className="font-mono text-xs text-foreground">{d.source}</span>,
+    },
+    {
+      key: "hash",
+      header: "Hash",
+      cell: (d) => (
+        <span className="font-mono text-2xs text-muted">{d.content_hash.slice(0, 12)}</span>
+      ),
+    },
+    {
+      key: "created",
+      header: "Indexed",
+      cell: (d) => <span className="text-xs text-muted">{formatTime(d.created_ms)}</span>,
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      cell: (d) => (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => void handleDeleteDoc(d)}
+          aria-label={`Remove ${d.source}`}
+        >
+          <Trash2 className="text-danger" />
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Link
+            href="/knowledge"
+            aria-label="Back to Knowledge"
+            className="flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-card-hover hover:text-foreground"
+          >
+            <ArrowLeft />
+          </Link>
+          <h1 className="truncate text-sm font-semibold text-foreground">
+            {collection?.name ?? "Collection"}
+          </h1>
+          <Badge>{docs.length} docs</Badge>
+        </div>
+        <div className="flex items-center gap-2">
+          {!standalone && (
+            <Button size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
+              <FileUp />
+              <span>Import volume</span>
+            </Button>
+          )}
+          <Button size="sm" onClick={() => setAddOpen(true)}>
+            <Plus />
+            <span>Add document</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void handleDeleteCollection()}
+            aria-label="Delete collection"
+          >
+            <Trash2 className="text-danger" />
+          </Button>
+        </div>
+      </header>
+
+      <div className="flex-1 space-y-6 overflow-y-auto p-6">
+        {importResult && (
+          <div className="space-y-3 rounded-xl border border-border bg-card p-4 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-foreground">Import summary</span>
+              <Button size="sm" variant="ghost" onClick={() => setImportResult(null)}>
+                Dismiss
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Badge tone="success">{importResult.documents.length} indexed</Badge>
+              {importResult.incomplete.length > 0 && (
+                <Badge tone="warning">{importResult.incomplete.length} incomplete</Badge>
+              )}
+              {importResult.left_out.length > 0 && (
+                <Badge tone="danger">{importResult.left_out.length} left out</Badge>
+              )}
+            </div>
+            {importResult.incomplete.length > 0 && (
+              <div className="space-y-1">
+                <div className="font-medium text-warning">Incomplete files (unread pages)</div>
+                <ul className="list-inside list-disc text-muted">
+                  {importResult.incomplete.map((item) => (
+                    <li key={item.path}>
+                      <span className="font-mono text-foreground">{item.path}</span> —{" "}
+                      {item.unread_pages} unread page(s)
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {importResult.left_out.length > 0 && (
+              <div className="space-y-1">
+                <div className="font-medium text-danger">Left out</div>
+                <ul className="list-inside list-disc text-muted">
+                  {importResult.left_out.map((item) => (
+                    <li key={item.path}>
+                      <span className="font-mono text-foreground">{item.path}</span>: {item.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        <section className="space-y-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Documents</h2>
+          {loading && docs.length === 0 ? (
+            <p className="text-sm text-muted">Loading documents…</p>
+          ) : docs.length === 0 ? (
+            <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted">
+              No documents indexed yet. Add text or import files from a Data volume.
+            </div>
+          ) : (
+            <DataTable rows={docs} columns={columns} rowKey={(d) => d.id} />
+          )}
+        </section>
+
+        <section className="space-y-3">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Test search</h2>
+          <form onSubmit={handleSearch} className="flex items-center gap-2">
+            <Input
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              placeholder="Ask a question to test retrieval…"
+              className="flex-1"
+            />
+            <Button type="submit" size="sm" disabled={searching || !question.trim()}>
+              <Search />
+              <span>{searching ? "Searching…" : "Search"}</span>
+            </Button>
+          </form>
+          {passages && (
+            <div className="space-y-2">
+              {passages.length === 0 ? (
+                <p className="text-xs text-muted">No matching passages found.</p>
+              ) : (
+                passages.map((p, idx) => (
+                  <div key={idx} className="rounded-lg border border-border bg-card p-3 text-xs">
+                    <div className="mb-1 flex items-center justify-between text-2xs text-muted">
+                      <span className="font-mono">{p.source}</span>
+                      <span>score {p.score.toFixed(3)}</span>
+                    </div>
+                    <p className="whitespace-pre-wrap text-foreground">{p.text}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent title="Add document">
+          <form onSubmit={handleAddDoc} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">Source name</label>
+              <Input
+                value={docSource}
+                onChange={(e) => setDocSource(e.target.value)}
+                placeholder="e.g. handbook.md"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">Text</label>
+              <Textarea
+                value={docText}
+                onChange={(e) => setDocText(e.target.value)}
+                rows={8}
+                placeholder="Paste document text…"
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={adding || !docSource.trim() || !docText.trim()}>
+                {adding ? "Indexing…" : "Index document"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent title="Import from Data volume">
+          <form onSubmit={handleImport} className="space-y-4">
+            <p className="text-xs text-muted">
+              Reads PDF, Office, OpenDocument, HTML, CSV, JSON, images, and text (up to 32 files).
+              Large imports may take a few minutes.
+            </p>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">Volume ID</label>
+              <Input
+                value={volumeId}
+                onChange={(e) => setVolumeId(e.target.value)}
+                placeholder="Volume securable ID"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">Folder path</label>
+              <Input
+                value={volumePath}
+                onChange={(e) => setVolumePath(e.target.value)}
+                placeholder="/"
+              />
+            </div>
+            {importing && (
+              <div className="flex items-center gap-2 rounded-md bg-surface px-3 py-2 text-xs text-muted">
+                <Loader2 className="animate-spin text-accent" />
+                <span>Reading and indexing files — this can take a few minutes…</span>
+              </div>
+            )}
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setImportOpen(false)} disabled={importing}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={importing || !volumeId.trim()}>
+                {importing ? "Importing…" : "Import"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+export function KnowledgeWorkspace() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const selectedId = searchParams.get("id");
+
+  const { workspace } = useAuth();
+  const api = useAgentsApi();
+
+  const [collections, setCollections] = useState<CollectionView[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!api) return;
+    setLoading(true);
+    try {
+      const res = await api.GET("/api/v1/workspaces/{ws}/collections", {
+        params: { path: { ws: workspace } },
+      });
+      if (res.data) setCollections(res.data);
+    } finally {
+      setLoading(false);
+    }
+  }, [api, workspace]);
+
+  useEffect(() => {
+    if (!selectedId) void load();
+  }, [selectedId, load]);
+
+  if (selectedId) {
+    return <CollectionDetailView collectionId={selectedId} />;
+  }
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!api || !name.trim()) return;
+    setCreating(true);
+    try {
+      const res = await api.POST("/api/v1/workspaces/{ws}/collections", {
+        params: { path: { ws: workspace } },
+        body: { name: name.trim() },
+      });
+      if (res.error || !res.data) {
+        toast.error(formatProblem(res.error, "Could not create collection"));
+        return;
+      }
+      toast.success(`Created ${res.data.name}`);
+      setName("");
+      setCreateOpen(false);
+      router.push(`/knowledge?id=${encodeURIComponent(res.data.id)}`);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const columns: Column<CollectionView>[] = [
+    {
+      key: "name",
+      header: "Collection",
+      width: "fill",
+      cell: (c) => (
+        <div className="flex items-center gap-2 font-medium text-foreground">
+          <BookOpen className="text-muted" />
+          <span>{c.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: "id",
+      header: "ID",
+      cell: (c) => <span className="font-mono text-2xs text-muted">{c.id}</span>,
+    },
+    {
+      key: "created",
+      header: "Created",
+      cell: (c) => <span className="text-xs text-muted">{formatTime(c.created_ms)}</span>,
+    },
+  ];
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
+        <h1 className="text-sm font-semibold text-foreground">Knowledge</h1>
+        <Button size="sm" onClick={() => setCreateOpen(true)}>
+          <Plus />
+          <span>Create collection</span>
+        </Button>
+      </header>
+
+      <div className="flex-1 overflow-y-auto p-6">
+        {loading && collections.length === 0 ? (
+          <p className="text-sm text-muted">Loading collections…</p>
+        ) : collections.length === 0 ? (
+          <div className="rounded-xl border border-border bg-card p-8 text-center">
+            <p className="text-sm font-medium text-foreground">No knowledge collections</p>
+            <p className="mt-1 text-xs text-muted">
+              Create a collection to index documents and share them with agents.
+            </p>
+            <Button size="sm" className="mt-4" onClick={() => setCreateOpen(true)}>
+              Create collection
+            </Button>
+          </div>
+        ) : (
+          <DataTable
+            rows={collections}
+            columns={columns}
+            rowKey={(c) => c.id}
+            onOpen={(c) => router.push(`/knowledge?id=${encodeURIComponent(c.id)}`)}
+          />
+        )}
+      </div>
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent title="Create collection">
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium text-foreground">Name</label>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Product docs"
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={creating || !name.trim()}>
+                {creating ? "Creating…" : "Create"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
