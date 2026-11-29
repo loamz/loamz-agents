@@ -178,7 +178,7 @@ async fn http_sessions_reuse_python_and_keep_host_access_narrow() {
     );
     client.close("readonly").await.unwrap();
 
-    let memory = run(&client, "main", "try:\n bytearray(768 << 20)\nexcept MemoryError:\n print('memory bounded')\nelse:\n raise AssertionError('unbounded allocation')").await;
+    let memory = run(&client, "main", "try:\n bytearray(1536 << 20)\nexcept MemoryError:\n print('memory bounded')\nelse:\n raise AssertionError('unbounded allocation')").await;
     assert_eq!(memory.stdout.trim(), "memory bounded");
     check_process_budget(&client).await;
 
@@ -201,7 +201,7 @@ async fn check_python_packages(client: &HttpCodeRunner) {
 from io import BytesIO
 from resource import RLIMIT_AS, getrlimit
 
-assert getrlimit(RLIMIT_AS) == (512 << 20, 512 << 20)
+assert getrlimit(RLIMIT_AS) == (1 << 30, 1 << 30)
 
 import numpy as np
 assert (np.arange(6).reshape(2, 3) @ np.ones(3)).tolist() == [3, 12]
@@ -226,7 +226,7 @@ sheet.seek(0)
 loaded = load_workbook(sheet, read_only=True)
 assert list(loaded.active.values) == [('total', 9)]
 loaded.close()
-print('numpy, pandas, matplotlib and openpyxl passed under the 512 MiB limit')
+print('numpy, pandas, matplotlib and openpyxl passed under the memory limit')
 ";
     // This first use includes native extension loading and Matplotlib's font scan.
     let result = client
@@ -242,7 +242,7 @@ print('numpy, pandas, matplotlib and openpyxl passed under the 512 MiB limit')
     assert!(result.ok, "sandbox package check failed: {}", result.stderr);
     assert_eq!(
         result.stdout.trim(),
-        "numpy, pandas, matplotlib and openpyxl passed under the 512 MiB limit"
+        "numpy, pandas, matplotlib and openpyxl passed under the memory limit"
     );
     eprintln!("{}", result.stdout.trim());
 }
@@ -510,7 +510,7 @@ assert 24 < reached < 64, reached
         };
         let reply = client.exec("pids", request).await;
         let reply = reply.unwrap_or_else(|error| {
-            panic!("{step}: the sandbox died ({error}): a host limit is tighter than the guest's")
+            panic!("{step}: the sandbox died ({error}); the service's log above says which host limit it hit")
         });
         assert!(reply.ok, "{step}: {}", reply.stderr);
     }

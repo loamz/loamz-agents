@@ -216,6 +216,32 @@ async fn verify_limits(path: &Path, pid_path: &Path, limits: Limits) -> bool {
     false
 }
 
+/// Logs a session that ran into its host limits: the cgroup's own counts of processes killed for memory and forks refused.
+fn report_limits_hit(path: &Path) {
+    let group = Path::new(CGROUP_ROOT).join(path.strip_prefix("/").unwrap_or(path));
+    let count = |file: &str, name: &str| {
+        fs::read_to_string(group.join(file))
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix(name)?.trim().parse::<u64>().ok())
+            })
+            .unwrap_or_default()
+    };
+    let (out_of_memory, out_of_tasks) = (
+        count("memory.events", "oom_kill "),
+        count("pids.events", "max "),
+    );
+    if out_of_memory > 0 || out_of_tasks > 0 {
+        tracing::error!(
+            out_of_memory,
+            out_of_tasks,
+            ?group,
+            "a sandbox hit its host limits"
+        );
+    }
+}
+
 fn limits_active(group: &Path, pid_path: &Path, limits: Limits) -> bool {
     let read = |file| fs::read_to_string(group.join(file));
     let same =
@@ -377,6 +403,9 @@ impl Worker {
     }
 
     pub async fn stop(mut self, runtime: &Runtime) -> String {
+        if let Some(parent) = &runtime.cgroup_parent {
+            report_limits_hit(&parent.join(&self.id));
+        }
         let deleted = runtime.delete(&self.id).await;
         if timeout(STOP_LIMIT, self.child.wait()).await.is_err() {
             let _ = self.child.kill().await;
@@ -457,7 +486,7 @@ mod tests {
         let limits = Limits::default();
         let files = [
             ("cpu.max", "100000 100000"),
-            ("memory.max", "536870912"),
+            ("memory.max", "1073741824"),
             ("memory.swap.max", "0"),
             ("pids.max", "768"),
             ("cgroup.procs", "3311\n42\n"),

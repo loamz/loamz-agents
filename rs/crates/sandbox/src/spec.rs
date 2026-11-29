@@ -45,7 +45,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            memory_bytes: 512 << 20,
+            memory_bytes: 1 << 30,
             processes: 64,
             cpu_millis: 1000,
             output_bytes: 256 << 10,
@@ -56,6 +56,9 @@ impl Default for Limits {
 /// gVisor itself uses some forty host tasks when idle and about eight for each process of the guest (measured with `ptrace`).
 const HOST_TASKS_IDLE: u64 = 128;
 const HOST_TASKS_PER_PROCESS: u64 = 10;
+/// About 10 MiB of real memory for each process, whatever it holds (measured with `ptrace`), over what an idle sandbox takes.
+const MEMORY_PER_PROCESS: u64 = 12 << 20;
+const MEMORY_IDLE: u64 = 128 << 20;
 
 impl Limits {
     /// The cgroup's `pids.max`: a backstop above what the guest's own limit can ever cost. Were it the tighter of the two, the
@@ -69,6 +72,8 @@ impl Limits {
     pub fn valid(self) -> bool {
         ((128 << 20)..=(8 << 30)).contains(&self.memory_bytes)
             && (8..=256).contains(&self.processes)
+            // The process limit must be what stops a process bomb: were memory to run out first, the sandbox would die instead.
+            && self.processes * MEMORY_PER_PROCESS + MEMORY_IDLE <= self.memory_bytes
             && self.memory_bytes.is_multiple_of(1 << 20)
             && (10..=8000).contains(&self.cpu_millis)
             && (1024..=(1 << 20)).contains(&self.output_bytes)
@@ -169,7 +174,13 @@ pub(crate) mod tests {
     #[test]
     fn config_has_every_limit_and_no_network() {
         let c = good();
-        assert_eq!(c["linux"]["resources"]["memory"]["limit"], 512u64 << 20);
+        assert_eq!(c["linux"]["resources"]["memory"]["limit"], 1u64 << 30);
+        assert!(Limits::default().valid());
+        let small = Limits {
+            memory_bytes: 512 << 20,
+            ..Limits::default()
+        };
+        assert!(!small.valid(), "64 processes do not fit in 512 MiB");
         assert_eq!(c["linux"]["resources"]["pids"]["limit"], 768);
         assert_eq!(c["root"]["readonly"], true);
         assert_eq!(c["process"]["noNewPrivileges"], true);
