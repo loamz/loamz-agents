@@ -1,0 +1,335 @@
+openapi: 3.1.0
+info:
+  title: Loamz Sandbox
+  description: The Loamz Python session service, isolated by gVisor
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+  version: 1.0.0
+paths:
+  /healthz:
+    get:
+      tags:
+      - sandbox
+      operationId: sandboxHealth
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '401':
+          description: Missing or invalid bearer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '503':
+          description: Runtime unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+  /v1/sessions:
+    post:
+      tags:
+      - sandbox
+      operationId: openSession
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenSession'
+        required: true
+      responses:
+        '201':
+          description: Session opened, or the same session already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '400':
+          description: Invalid id, mount or request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '401':
+          description: Missing or invalid bearer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '409':
+          description: Id already open with different mounts
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '410':
+          description: Session stopped and must be closed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '413':
+          description: Request too large
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '429':
+          description: Session cap reached
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '503':
+          description: Runtime unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+  /v1/sessions/{id}:
+    delete:
+      tags:
+      - sandbox
+      operationId: closeSession
+      parameters:
+      - name: id
+        in: path
+        description: Caller-assigned session id
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Session closed
+        '400':
+          description: Invalid id
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '401':
+          description: Missing or invalid bearer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '404':
+          description: Session missing or expired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '409':
+          description: Session busy
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '503':
+          description: Runtime unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+  /v1/sessions/{id}/exec:
+    post:
+      tags:
+      - sandbox
+      operationId: executeInSession
+      parameters:
+      - name: id
+        in: path
+        description: Caller-assigned session id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExecRequest'
+        required: true
+      responses:
+        '200':
+          description: Python execution result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecResult'
+        '400':
+          description: Invalid id or request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '401':
+          description: Missing or invalid bearer
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '404':
+          description: Session missing or expired
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '409':
+          description: Session busy
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '410':
+          description: Python stopped; close the session before reopening
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '413':
+          description: Request or code too large
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '503':
+          description: Runtime unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+        '504':
+          description: Deadline expired and session stopped
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/SandboxProblem'
+components:
+  schemas:
+    ExecRequest:
+      type: object
+      required:
+      - code
+      - timeout_ms
+      properties:
+        code:
+          type: string
+          description: Python source, at most 256 KiB in UTF-8.
+        timeout_ms:
+          type: integer
+          format: int64
+          maximum: 120000
+          minimum: 1
+      additionalProperties: false
+    ExecResult:
+      type: object
+      required:
+      - ok
+      - stdout
+      - stderr
+      - truncated
+      - files
+      properties:
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/FileChange'
+        ok:
+          type: boolean
+        stderr:
+          type: string
+        stdout:
+          type: string
+        truncated:
+          type: boolean
+    FileChange:
+      type: object
+      required:
+      - path
+      - size
+      properties:
+        path:
+          type: string
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+    Health:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+    Mount:
+      type: object
+      required:
+      - target
+      - source
+      - read_only
+      properties:
+        read_only:
+          type: boolean
+        source:
+          type: string
+          description: A directory relative to the sandbox service's data root.
+        target:
+          type: string
+          description: /workspace or a named read-only directory directly under /inputs.
+      additionalProperties: false
+    OpenSession:
+      type: object
+      required:
+      - id
+      - mounts
+      properties:
+        id:
+          type: string
+          maxLength: 64
+          minLength: 1
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        mounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Mount'
+          maxItems: 9
+      additionalProperties: false
+    SandboxProblem:
+      type: object
+      required:
+      - type
+      - title
+      - status
+      - detail
+      properties:
+        detail:
+          type: string
+        status:
+          type: integer
+          format: int32
+          minimum: 0
+        title:
+          type: string
+        type:
+          type: string
+    Session:
+      type: object
+      required:
+      - id
+      properties:
+        id:
+          type: string
+  securitySchemes:
+    sandboxBearer:
+      type: http
+      scheme: bearer
+security:
+- sandboxBearer: []
+tags:
+- name: sandbox
+  description: Stateful Python sessions in gVisor
