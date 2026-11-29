@@ -287,11 +287,12 @@ async fn check_isolation(client: &HttpCodeRunner, scratch: &Scratch) {
         r"
 import errno, os, socket
 assert open('/inputs/ro/read.txt').read() == 'input data'
-for path in ('/inputs/ro/write.txt', '/read-only.txt'):
+# The mount is refused as read-only. The root is too, but in production the guest is not its owner and is refused for that first.
+for path, refusals in (('/inputs/ro/write.txt', (errno.EROFS,)), ('/read-only.txt', (errno.EROFS, errno.EACCES))):
     try:
         open(path, 'w').close()
     except OSError as error:
-        assert error.errno == errno.EROFS, error
+        assert error.errno in refusals, error
     else:
         raise AssertionError(path)
 assert {canary:?} not in os.environ
