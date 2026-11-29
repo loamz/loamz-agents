@@ -15,6 +15,7 @@ pub mod knowledge;
 pub mod mcp;
 pub mod member;
 pub mod openapi;
+pub mod spaces;
 pub mod state;
 pub mod threads;
 pub mod tools;
@@ -33,6 +34,7 @@ pub fn routes() -> Routes {
         .merge(workflows::routes())
         .merge(audit::routes())
         .merge(budget::routes())
+        .merge(spaces::routes())
         .merge(erase::routes())
         .merge(identity::routes())
         .merge(topics::routes())

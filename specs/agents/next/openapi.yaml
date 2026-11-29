@@ -4,6 +4,123 @@ info:
   description: Agents that act for a person on governed data. Every call carries a Keycloak bearer token for the audience `loamz-agents`. Errors are RFC 9457 problem documents. A caller who may not see a thing is told it does not exist (404).
   version: 1.0.0
 paths:
+  /api/v1/me:
+    get:
+      tags:
+      - workspaces
+      summary: Who the caller is.
+      operationId: me_get
+      responses:
+        '200':
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces:
+    get:
+      tags:
+      - workspaces
+      summary: The caller's workspaces (a server without Loamz Data).
+      operationId: workspaces_list
+      responses:
+        '200':
+          description: The workspaces.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: This server's workspaces are Loamz Data's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - workspaces
+      summary: Create a workspace; the caller is its admin. Only the installation's admins.
+      operationId: workspaces_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewSpace'
+        required: true
+      responses:
+        '201':
+          description: The workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceView'
+        '400':
+          description: The name is not valid, or the caller may not create workspaces.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: This server's workspaces are Loamz Data's.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The name is taken.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}:
+    get:
+      tags:
+      - workspaces
+      summary: One workspace and the caller's role in it (a server without Loamz Data).
+      operationId: workspaces_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The workspace.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SpaceView'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The caller is not in it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/agents:
     get:
       tags:
@@ -870,6 +987,126 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '409':
           description: Something of theirs is still running; it was told to stop.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/members:
+    get:
+      tags:
+      - workspaces
+      summary: Who is in the workspace. Admins.
+      operationId: members_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Not the caller's to see.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/members/{subject}:
+    put:
+      tags:
+      - workspaces
+      summary: Add a person or change their role. Admins.
+      operationId: members_set
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: subject
+        in: path
+        description: The person's subject, as their token says it (`GET /me`).
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberRole'
+        required: true
+      responses:
+        '204':
+          description: Done.
+        '400':
+          description: The role or subject is not valid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Not the caller's to change.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: It would leave no admin.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - workspaces
+      summary: Take a person out of the workspace. Admins.
+      operationId: members_remove
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: subject
+        in: path
+        description: The person's subject, as their token says it (`GET /me`).
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Not the caller's to change, or not a member.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: It would leave no admin.
           content:
             application/problem+json:
               schema:
@@ -2333,6 +2570,56 @@ components:
             type: string
         name:
           type: string
+    Me:
+      type: object
+      required:
+      - subject
+      - name
+      - standalone
+      - may_create_workspaces
+      properties:
+        may_create_workspaces:
+          type: boolean
+          description: Whether the caller may create workspaces here.
+        name:
+          type: string
+        standalone:
+          type: boolean
+          description: Whether the server has its own workspaces (no Loamz Data).
+        subject:
+          type: string
+          description: 'Who the caller is: what a member is added by.'
+    MemberList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberView'
+    MemberRole:
+      type: object
+      required:
+      - role
+      properties:
+        role:
+          type: string
+          description: '`admin`, `member` or `viewer`.'
+    MemberView:
+      type: object
+      required:
+      - subject
+      - role
+      - added_ms
+      properties:
+        added_ms:
+          type: integer
+          format: int64
+        role:
+          type: string
+        subject:
+          type: string
     MessageView:
       type: object
       description: One thing said in a thread, or done in it.
@@ -2432,6 +2719,13 @@ components:
       - text
       properties:
         text:
+          type: string
+    NewSpace:
+      type: object
+      required:
+      - name
+      properties:
+        name:
           type: string
     NewThread:
       type: object
@@ -2628,6 +2922,33 @@ components:
         version:
           type: integer
           format: int64
+    SpaceList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SpaceView'
+    SpaceView:
+      type: object
+      required:
+      - id
+      - name
+      - role
+      - created_ms
+      properties:
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        name:
+          type: string
+        role:
+          type: string
+          description: '`admin`, `member` or `viewer`.'
     StartRun:
       type: object
       properties:

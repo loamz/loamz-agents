@@ -12,31 +12,13 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::error::{Error, Result};
+use crate::{
+    error::{Error, Result},
+    member::{Membership, Standing},
+};
 
 /// How long an exchanged token or a membership answer is believed.
 const FRESH: Duration = Duration::from_mins(1);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Standing {
-    Admin,
-    Member,
-    Viewer,
-}
-
-impl Standing {
-    /// Making and changing agents.
-    #[must_use]
-    pub fn may_build(self) -> bool {
-        matches!(self, Self::Admin | Self::Member)
-    }
-
-    /// Reading the audit trail.
-    #[must_use]
-    pub fn may_audit(self) -> bool {
-        self == Self::Admin
-    }
-}
 
 /// What was last heard of a person's standing in a workspace, and when.
 type Standings = HashMap<(String, String), (Instant, Option<Standing>)>;
@@ -162,7 +144,7 @@ impl Data {
     }
 
     /// The person's standing in a workspace, or `None` when they do not belong to it (Data's own answer: it decides).
-    pub async fn standing(
+    async fn standing_in_data(
         &self,
         subject: &str,
         user_token: &str,
@@ -280,5 +262,17 @@ impl Data {
                 .to_owned());
         }
         Ok(value)
+    }
+}
+
+#[async_trait::async_trait]
+impl Membership for Data {
+    async fn standing(
+        &self,
+        subject: &str,
+        token: &str,
+        workspace: &str,
+    ) -> Result<Option<Standing>> {
+        self.standing_in_data(subject, token, workspace).await
     }
 }

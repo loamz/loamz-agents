@@ -437,13 +437,13 @@ struct Gathered {
 /// Reads and indexes each selected file of `volume`, one after another. A file that cannot be read is left out and named; a service
 /// that cannot be reached stops the import.
 async fn gather(
-    app: &Shared,
+    api: &KnowledgeApi,
+    data: &Data,
     token: &str,
     base: &reqwest::Url,
     volume: &str,
     selected: Vec<File>,
 ) -> Result<Gathered> {
-    let api = &app.knowledge;
     let (mut docs, mut left_out, mut incomplete) = (Vec::new(), Vec::new(), Vec::new());
     let mut remaining = MAX_IMP_BYTES;
     for file in selected {
@@ -465,7 +465,7 @@ async fn gather(
         url.path_segments_mut()
             .map_err(|()| Error::Internal)?
             .extend(file.path.split('/'));
-        let response = data_get(&app.data, token, url, None).await?;
+        let response = data_get(data, token, url, None).await?;
         let bytes = limited(response, remaining.min(MAX_FILE_BYTES)).await?;
         remaining -= bytes.len();
         let read = match api.reader.read(&file.path, bytes).await {
@@ -529,9 +529,14 @@ async fn import(
     if !prefix.is_empty() && !clean_path(prefix) {
         return Err(Error::Invalid("invalid folder path".into()));
     }
-    let token = app.data.token_for(&m.caller.token).await?;
-    let base = files_url(&app.data, &m.ws, &req.volume)?;
-    let selected: Vec<_> = files(&app.data, &token, base.clone(), None)
+    let data = app.data.as_ref().ok_or_else(|| {
+        Error::Invalid(
+            "importing from a volume needs Loamz Data; add the text of a document instead".into(),
+        )
+    })?;
+    let token = data.token_for(&m.caller.token).await?;
+    let base = files_url(data, &m.ws, &req.volume)?;
+    let selected: Vec<_> = files(data, &token, base.clone(), None)
         .await?
         .into_iter()
         .filter(|f| clean_path(&f.path))
@@ -552,7 +557,7 @@ async fn import(
         docs,
         left_out,
         incomplete,
-    } = gather(&app, &token, &base, &req.volume, selected).await?;
+    } = gather(api, data, &token, &base, &req.volume, selected).await?;
     let saved = api
         .store
         .replace_documents(&m.ws, &m.caller.subject, &p.id, &docs)
@@ -607,11 +612,12 @@ async fn documents(
     }
     collection(api, &m, &p.id, false).await?;
     let docs = api.store.documents(&m.ws, &p.id).await?;
-    let allowed = if docs.iter().any(|d| !d.volume.is_empty()) {
-        let token = app.data.token_for(&m.caller.token).await?;
-        allowed_files(&app.data, &token, &m.ws, &docs, None).await?
-    } else {
-        HashMap::new()
+    let allowed = match &app.data {
+        Some(data) if docs.iter().any(|d| !d.volume.is_empty()) => {
+            let token = data.token_for(&m.caller.token).await?;
+            allowed_files(data, &token, &m.ws, &docs, None).await?
+        }
+        _ => HashMap::new(),
     };
     let visible = docs.into_iter().filter(|d| {
         d.volume.is_empty()
@@ -623,7 +629,8 @@ async fn documents(
 }
 
 pub struct SearchAccess<'a> {
-    pub data: &'a Data,
+    /// Without Loamz Data no document comes from a volume, and there is nothing to ask it.
+    pub data: Option<&'a Data>,
     pub token: &'a str,
     pub workspace: &'a str,
     pub catalogs: Option<&'a [String]>,
@@ -638,14 +645,12 @@ impl KnowledgeApi {
         limit: usize,
     ) -> Result<Vec<Match>> {
         let docs = self.store.documents(access.workspace, id).await?;
-        let files = allowed_files(
-            access.data,
-            access.token,
-            access.workspace,
-            &docs,
-            access.catalogs,
-        )
-        .await?;
+        let files = match access.data {
+            Some(data) => {
+                allowed_files(data, access.token, access.workspace, &docs, access.catalogs).await?
+            }
+            None => HashMap::new(),
+        };
         let mut vectors = embed(self.embedder.as_ref(), &[question.into()]).await?;
         let embedding = vectors.pop().ok_or_else(available)?;
         Ok(self
@@ -680,9 +685,9 @@ async fn search(
     collection(api, &m, &p.id, false).await?;
     let req = body(req)?;
     let question = label(&req.question, 4096)?;
-    let token = app.data.token_for(&m.caller.token).await?;
+    let token = crate::tools::data_token(&app, &m.caller.token).await?;
     let access = SearchAccess {
-        data: &app.data,
+        data: app.data.as_deref(),
         token: &token,
         workspace: &m.ws,
         catalogs: None,
@@ -720,7 +725,7 @@ pub struct Doc;
 
 pub(crate) struct SearchTool {
     pub api: KnowledgeApi,
-    pub data: Arc<Data>,
+    pub data: Option<Arc<Data>>,
     pub token: String,
     pub workspace: String,
     pub catalogs: Vec<String>,
@@ -753,7 +758,7 @@ impl loamz_agents_kernel::Tool for SearchTool {
             .and_then(|q| label(q, 4096).ok())
             .ok_or_else(|| ToolError("provide a question of up to 4096 bytes".into()))?;
         let access = SearchAccess {
-            data: &self.data,
+            data: self.data.as_deref(),
             token: &self.token,
             workspace: &self.workspace,
             catalogs: Some(&self.catalogs),

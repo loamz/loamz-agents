@@ -564,7 +564,7 @@ async fn send(
     let tools = if setup.tool_names.is_empty() {
         vec![]
     } else {
-        let token = app.data.token_for(&m.caller.token).await?;
+        let token = crate::tools::data_token(&app, &m.caller.token).await?;
         crate::tools::assemble(
             &app,
             &m.ws,

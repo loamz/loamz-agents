@@ -234,12 +234,15 @@ async fn answer(
         Message::new(Role::System, v.instructions),
         Message::new(Role::User, text),
     ];
-    let token = if pinned.is_some() && !v.tools.is_empty() {
+    let token = if pinned.is_none() || v.tools.is_empty() {
+        None
+    } else if app.data.is_none() {
+        // Without Loamz Data there is nobody to read as: the approved tools (knowledge, MCP) need no token.
+        Some(String::new())
+    } else {
         crate::identity::token(app, &run.workspace)
             .await
             .map_err(|e| e.to_string())?
-    } else {
-        None
     };
     let tools = match token {
         Some(token) => crate::tools::assemble(

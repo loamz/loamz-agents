@@ -1,4 +1,5 @@
-//! Who is calling: a Keycloak token, checked against the realm's keys. Exactly RS256 (never the algorithm a token asks for, which is how
+//! Who is calling: a token of the configured `OpenID` provider (Keycloak, or any that signs RS256 access tokens for our audience),
+//! checked against its published keys. Exactly RS256 (never the algorithm a token asks for, which is how
 //! forged tokens get accepted), the issuer and this service's audience, and an expiry.
 
 use std::{collections::HashMap, sync::RwLock, time::Duration};
@@ -61,7 +62,8 @@ impl Verifier {
     #[must_use]
     pub fn new(issuer: &str, audience: &str) -> Self {
         Self {
-            issuer: issuer.trim_end_matches('/').to_owned(),
+            // Compared with a token's `iss` exactly as given: some providers end theirs with a slash.
+            issuer: issuer.to_owned(),
             audience: audience.to_owned(),
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(10))
@@ -91,7 +93,10 @@ impl Verifier {
     pub async fn refresh(&self) -> Result<(), String> {
         let found: Discovery = self
             .http
-            .get(format!("{}/.well-known/openid-configuration", self.issuer))
+            .get(format!(
+                "{}/.well-known/openid-configuration",
+                self.issuer.trim_end_matches('/')
+            ))
             .send()
             .await
             .map_err(|e| e.to_string())?

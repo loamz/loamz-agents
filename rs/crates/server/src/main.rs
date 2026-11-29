@@ -7,12 +7,13 @@ use loamz_agents_server::{
     auth::Verifier,
     data::{Data, Exchange},
     knowledge::KnowledgeApi,
+    member::Membership,
     router,
-    state::App,
+    state::{App, Local},
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Feed, Identities, Knowledge, Threads,
-    Workflows,
+    Agents, Audit, Budgets, Bus, Connections, Db, Directory, Eraser, Feed, Identities, Knowledge,
+    Threads, Workflows,
 };
 use tracing_subscriber::{
     EnvFilter, Layer as _, filter::filter_fn, layer::SubscriberExt as _,
@@ -75,13 +76,42 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Loamz Data, when it is configured: `LOAMZ_AGENTS_DATA_URL` and the client this server exchanges a person's token with.
+fn data_settings(issuer: &str) -> Result<Option<Arc<Data>>, String> {
+    let Some(url) = setting("LOAMZ_AGENTS_DATA_URL") else {
+        return Ok(None);
+    };
+    let audience = setting("LOAMZ_AGENTS_DATA_AUDIENCE").unwrap_or_else(|| "loamz-data".into());
+    let client_id =
+        setting("LOAMZ_AGENTS_EXCHANGE_CLIENT_ID").unwrap_or_else(|| "loamz-agents".into());
+    let secret_file = setting("LOAMZ_AGENTS_EXCHANGE_CLIENT_SECRET_FILE").ok_or("LOAMZ_AGENTS_EXCHANGE_CLIENT_SECRET_FILE is not set (the file holding this server's client secret for token exchange)")?;
+    let client_secret = std::fs::read_to_string(&secret_file)
+        .map_err(|e| format!("{secret_file}: {e}"))?
+        .trim()
+        .to_owned();
+    Ok(Some(Arc::new(Data::new(
+        &url,
+        &audience,
+        Exchange {
+            // Keycloak's address for it, as Loamz Data's sign-in is.
+            endpoint: format!(
+                "{}/protocol/openid-connect/token",
+                issuer.trim_end_matches('/')
+            ),
+            client_id,
+            client_secret,
+        },
+    ))))
+}
+
 async fn serve() -> Result<(), String> {
     let listen = setting("LOAMZ_AGENTS_LISTEN").unwrap_or_else(|| "127.0.0.1:8001".into());
     let database = secret("LOAMZ_AGENTS_DATABASE_URL")?.ok_or(
         "LOAMZ_AGENTS_DATABASE_URL is not set (sqlite:path?mode=rwc or postgres://..., or _FILE)",
     )?;
-    let issuer = setting("LOAMZ_AGENTS_OIDC_ISSUER")
-        .ok_or("LOAMZ_AGENTS_OIDC_ISSUER is not set (the Keycloak realm)")?;
+    let issuer = setting("LOAMZ_AGENTS_OIDC_ISSUER").ok_or(
+        "LOAMZ_AGENTS_OIDC_ISSUER is not set (the OpenID provider, such as a Keycloak realm)",
+    )?;
     let audience = setting("LOAMZ_AGENTS_OIDC_AUDIENCE").unwrap_or_else(|| "loamz-agents".into());
     let key = secret("LOAMZ_AGENTS_OPENAI_API_KEY")?
         .ok_or("LOAMZ_AGENTS_OPENAI_API_KEY is not set (or _FILE)")?;
@@ -89,18 +119,18 @@ async fn serve() -> Result<(), String> {
     let base =
         setting("LOAMZ_AGENTS_OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into());
 
-    let data_url = setting("LOAMZ_AGENTS_DATA_URL")
-        .ok_or("LOAMZ_AGENTS_DATA_URL is not set (the Loamz Data server)")?;
-    let data_audience =
-        setting("LOAMZ_AGENTS_DATA_AUDIENCE").unwrap_or_else(|| "loamz-data".into());
-    let client_id =
-        setting("LOAMZ_AGENTS_EXCHANGE_CLIENT_ID").unwrap_or_else(|| "loamz-agents".into());
-    let secret_file = setting("LOAMZ_AGENTS_EXCHANGE_CLIENT_SECRET_FILE").ok_or("LOAMZ_AGENTS_EXCHANGE_CLIENT_SECRET_FILE is not set (the file holding this server's Keycloak client secret)")?;
-    let client_secret = std::fs::read_to_string(&secret_file)
-        .map_err(|e| format!("{secret_file}: {e}"))?
-        .trim()
-        .to_owned();
-
+    // With Loamz Data, workspaces and members are Data's and agents can read its tables; without it, the server keeps its own.
+    let data = data_settings(&issuer)?;
+    let admins: Vec<String> = setting("LOAMZ_AGENTS_ADMINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if data.is_none() && admins.is_empty() {
+        return Err("set LOAMZ_AGENTS_DATA_URL to run with Loamz Data, or LOAMZ_AGENTS_ADMINS (the subjects who may create workspaces) to run without it".into());
+    }
     let db = Db::connect(&database).await.map_err(|e| e.to_string())?;
     let verifier = Verifier::new(&issuer, &audience);
     verifier
@@ -127,6 +157,14 @@ async fn serve() -> Result<(), String> {
             "LOAMZ_AGENTS_READER_URL is not set: knowledge imports read only text and Markdown"
         );
     }
+    let local = data.is_none().then(|| Local {
+        directory: Directory::new(db.clone()),
+        admins,
+    });
+    let membership: Arc<dyn Membership> = match &data {
+        Some(data) => data.clone(),
+        None => Arc::new(Directory::new(db.clone())),
+    };
     let app = Arc::new(App {
         knowledge: KnowledgeApi {
             reader: Arc::new(Readers(readers)),
@@ -146,18 +184,9 @@ async fn serve() -> Result<(), String> {
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
         slots: Arc::new(tokio::sync::Semaphore::new(8)),
-        data: Arc::new(Data::new(
-            &data_url,
-            &data_audience,
-            Exchange {
-                endpoint: format!(
-                    "{}/protocol/openid-connect/token",
-                    issuer.trim_end_matches('/')
-                ),
-                client_id,
-                client_secret,
-            },
-        )),
+        membership,
+        local,
+        data,
         model: Arc::new(OpenAi::new(&base, key, &model)),
         verifier,
         limits,

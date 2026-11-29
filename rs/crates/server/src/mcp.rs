@@ -20,10 +20,10 @@ use tokio::sync::Mutex;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
-    data::Standing,
     error::{Error, Result},
     http::{Problem, Routes},
     member::Member,
+    member::Standing,
     state::Shared,
 };
 

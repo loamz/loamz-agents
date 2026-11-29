@@ -11,6 +11,8 @@ use crate::data::Data;
 
 /// The names an agent can be given.
 pub const NAMES: [&str; 4] = ["list_tables", "describe_table", "query", "search_knowledge"];
+/// Those of them that read Loamz Data.
+pub const DATA_NAMES: [&str; 3] = ["list_tables", "describe_table", "query"];
 
 /// Up to this many characters of a tool's answer go back to the model.
 const MAX_ANSWER: usize = 20_000;
@@ -25,6 +27,17 @@ pub(crate) fn clip(text: String) -> String {
     format!("{cut}\n[the answer was cut here: ask for fewer rows or columns]")
 }
 
+/// What Data is called with for a person: their token exchanged. Without Data there is nothing to call and the token is empty.
+pub(crate) async fn data_token(
+    app: &crate::state::Shared,
+    person: &str,
+) -> crate::error::Result<String> {
+    match &app.data {
+        Some(data) => data.token_for(person).await,
+        None => Ok(String::new()),
+    }
+}
+
 /// Every tool an agent is given for one run, of every kind: the data tools, the knowledge search and the MCP tools. `token` is what Data
 /// is called with (the person's exchanged token, or the workspace's workflow identity); it is the only authority the tools carry.
 pub(crate) async fn assemble(
@@ -35,7 +48,10 @@ pub(crate) async fn assemble(
     catalogs: &[String],
     knowledge: &[String],
 ) -> crate::error::Result<Vec<Arc<dyn Tool>>> {
-    let mut tools = data_tools(&app.data, token, workspace, catalogs, names);
+    // The data tools exist only with Loamz Data.
+    let mut tools = app.data.as_ref().map_or_else(Vec::new, |data| {
+        data_tools(data, token, workspace, catalogs, names)
+    });
     if names.iter().any(|t| t == "search_knowledge") {
         tools.push(Arc::new(crate::knowledge::SearchTool {
             api: app.knowledge.clone(),

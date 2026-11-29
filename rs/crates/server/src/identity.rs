@@ -127,9 +127,11 @@ async fn set(State(app): State<Shared>, m: Member, body: Bytes) -> Result<Json<I
             "the token is a Data service principal's (lsp_…)".into(),
         ));
     }
+    let data = app.data.as_ref().ok_or_else(|| {
+        Error::Invalid("a workflow identity is Loamz Data's; this server runs without it".into())
+    })?;
     // Data says whether the token is good and is this workspace's: only then is it kept.
-    app.data
-        .get(&req.token, &format!("/api/v1/workspaces/{}", m.ws), &[])
+    data.get(&req.token, &format!("/api/v1/workspaces/{}", m.ws), &[])
         .await
         .map_err(|_| Error::Invalid("Data does not accept that token for this workspace".into()))?;
     let reference = reference(&m.ws);

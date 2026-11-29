@@ -9,7 +9,7 @@ use loamz_agents_stores::Item;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::state::Shared;
+use crate::{data::Data, state::Shared};
 
 /// Topics that start so are Data's: nobody else publishes to them.
 pub const PREFIX: &str = "data.";
@@ -45,6 +45,9 @@ pub fn spawn(app: Shared, every: Duration) -> tokio::task::JoinHandle<()> {
 }
 
 async fn look(app: &Shared) -> Result<(), String> {
+    let Some(data) = &app.data else {
+        return Ok(());
+    };
     let topics: Vec<String> = KINDS.iter().map(|k| format!("{PREFIX}{k}")).collect();
     let topics: Vec<&str> = topics.iter().map(String::as_str).collect();
     for workspace in app
@@ -54,14 +57,14 @@ async fn look(app: &Shared) -> Result<(), String> {
         .map_err(|e| e.to_string())?
     {
         // One workspace that cannot be read does not stop the others.
-        if let Err(why) = read(app, &workspace).await {
+        if let Err(why) = read(app, data, &workspace).await {
             tracing::warn!(%workspace, reason = %why, "could not read the workspace's events");
         }
     }
     Ok(())
 }
 
-async fn read(app: &Shared, workspace: &str) -> Result<(), String> {
+async fn read(app: &Shared, data: &Data, workspace: &str) -> Result<(), String> {
     let Some(token) = crate::identity::token(app, workspace)
         .await
         .map_err(|e| e.to_string())?
@@ -76,7 +79,7 @@ async fn read(app: &Shared, workspace: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())?
     else {
         // Start from now: what happened before anyone listened starts nothing.
-        let now = page(app, &token, &format!("{feed}?latest=true")).await?;
+        let now = page(data, &token, &format!("{feed}?latest=true")).await?;
         return app
             .feed
             .begin(workspace, &now.next)
@@ -91,7 +94,7 @@ async fn read(app: &Shared, workspace: &str) -> Result<(), String> {
         {
             return Err("Data's cursor was not readable".into());
         }
-        let got = page(app, &token, &format!("{feed}?limit=100&after={from}")).await?;
+        let got = page(data, &token, &format!("{feed}?limit=100&after={from}")).await?;
         if got.next == from {
             break;
         }
@@ -109,8 +112,8 @@ async fn read(app: &Shared, workspace: &str) -> Result<(), String> {
     Ok(())
 }
 
-async fn page(app: &Shared, token: &str, path: &str) -> Result<Page, String> {
-    let value = app.data.as_principal(token, path).await?;
+async fn page(data: &Data, token: &str, path: &str) -> Result<Page, String> {
+    let value = data.as_principal(token, path).await?;
     serde_json::from_value(value).map_err(|e| format!("Data's events were not readable: {e}"))
 }
 

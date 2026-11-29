@@ -2,11 +2,11 @@ use std::sync::Arc;
 
 use loamz_agents_kernel::{Limits, Model};
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Eraser, Feed, Identities, Threads, Workflows,
+    Agents, Audit, Budgets, Bus, Directory, Eraser, Feed, Identities, Threads, Workflows,
 };
 use tokio::sync::{Semaphore, broadcast};
 
-use crate::{auth::Verifier, data::Data};
+use crate::{auth::Verifier, data::Data, member::Membership};
 
 /// Nothing a person could lose is held here: runs, their events, stops and the audit are in the database. What is here is how to reach
 /// the database, Data and the model, and a nudge for streams that are waiting (the database is read again on a timer either way).
@@ -26,10 +26,22 @@ pub struct App {
     pub slots: Arc<Semaphore>,
     pub model: Arc<dyn Model>,
     pub verifier: Verifier,
-    pub data: Arc<Data>,
+    /// Loamz Data, when the server runs with it: the tables agents read, volume files, workflow identities and events.
+    pub data: Option<Arc<Data>>,
+    /// Who is in a workspace.
+    pub membership: Arc<dyn Membership>,
+    /// The server's own workspaces, when it runs without Data.
+    pub local: Option<Local>,
     pub limits: Limits,
     /// The id of a run that has new events, so a stream that waits wakes at once.
     pub wake: broadcast::Sender<String>,
 }
 
 pub type Shared = Arc<App>;
+
+/// What a server without Loamz Data keeps of workspaces.
+pub struct Local {
+    pub directory: Directory,
+    /// The subjects of the installation's admins: who creates workspaces.
+    pub admins: Vec<String>,
+}

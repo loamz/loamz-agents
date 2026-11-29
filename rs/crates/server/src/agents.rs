@@ -15,7 +15,7 @@ use crate::{
     http::{Problem, Routes},
     member::Member,
     state::Shared,
-    tools::NAMES,
+    tools::{DATA_NAMES, NAMES},
 };
 
 const MAX_NAME: usize = 80;
@@ -175,9 +175,19 @@ async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> 
         return Err(Error::Invalid("select at most 32 tools".into()));
     }
     for tool in &definition.tools {
+        if app.data.is_none() && DATA_NAMES.contains(&tool.as_str()) {
+            return Err(Error::Invalid(format!(
+                "the tool {tool} reads Loamz Data, which this server runs without"
+            )));
+        }
         if !NAMES.contains(&tool.as_str()) && !app.mcp.tool_exists(&m.ws, tool).await? {
             return Err(Error::Invalid("a selected tool does not exist".into()));
         }
+    }
+    if app.data.is_none() && !definition.catalogs.is_empty() {
+        return Err(Error::Invalid(
+            "catalogs are Loamz Data's, which this server runs without".into(),
+        ));
     }
     if definition.catalogs.len() > MAX_CATALOGS
         || definition
@@ -242,6 +252,7 @@ async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
         ),
     ]
     .into_iter()
+    .filter(|(name, _)| app.data.is_some() || !DATA_NAMES.contains(name))
     .map(|(name, description)| ToolView {
         name: name.into(),
         description: description.into(),
@@ -394,7 +405,7 @@ async fn publish(
     body: axum::body::Bytes,
 ) -> Result<StatusCode> {
     let agent = visible(&app, &m, &id).await?;
-    if agent.owner != m.caller.subject && m.standing != crate::data::Standing::Admin {
+    if agent.owner != m.caller.subject && m.standing != crate::member::Standing::Admin {
         return Err(Error::Invalid(
             "only the person who made an agent, or a workspace admin, publishes it".into(),
         ));
@@ -428,7 +439,7 @@ async fn delete(
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
     let agent = visible(&app, &m, &id).await?;
-    if agent.owner != m.caller.subject && m.standing != crate::data::Standing::Admin {
+    if agent.owner != m.caller.subject && m.standing != crate::member::Standing::Admin {
         return Err(Error::Invalid(
             "only the person who made an agent, or a workspace admin, deletes it".into(),
         ));

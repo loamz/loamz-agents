@@ -407,14 +407,21 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
     server_with_mcp(gate, mode, None).await
 }
 
-pub async fn server_with_mcp(
-    gate: Option<Arc<Notify>>,
-    mode: Mode,
-    mcp: Option<(
-        loamz_agents_mcp::Endpoints,
-        Arc<dyn loamz_agents_server::mcp::SecretStore>,
-    )>,
-) -> Server {
+type Mcp = Option<(
+    loamz_agents_mcp::Endpoints,
+    Arc<dyn loamz_agents_server::mcp::SecretStore>,
+)>;
+
+pub async fn server_with_mcp(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp) -> Server {
+    build(gate, mode, mcp, false).await
+}
+
+/// A server with no Loamz Data: its own workspaces, `ana` the installation's admin.
+pub async fn standalone(mode: Mode) -> Server {
+    build(None, mode, None, true).await
+}
+
+async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool) -> Server {
     let dir = std::env::temp_dir().join(format!("loamz-agents-api-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let file = dir.join(format!(
@@ -436,6 +443,25 @@ pub async fn server_with_mcp(
     let exchanges = Arc::new(Mutex::new(vec![]));
     let requests = Arc::new(Mutex::new(vec![]));
     let (keycloak, data) = fake_world(seen.clone(), exchanges.clone()).await;
+    let data_client = (!alone).then(|| {
+        Arc::new(Data::new(
+            &data,
+            "loamz-data",
+            Exchange {
+                endpoint: format!("{keycloak}/protocol/openid-connect/token"),
+                client_id: "loamz-agents".into(),
+                client_secret: "s3cret".into(),
+            },
+        ))
+    });
+    let local = alone.then(|| loamz_agents_server::state::Local {
+        directory: loamz_agents_stores::Directory::new(db.clone()),
+        admins: vec!["ana".into()],
+    });
+    let membership: Arc<dyn loamz_agents_server::member::Membership> = match &data_client {
+        Some(client) => client.clone(),
+        None => Arc::new(loamz_agents_stores::Directory::new(db.clone())),
+    };
     let app = Arc::new(App {
         knowledge: KnowledgeApi {
             reader: Arc::new(loamz_agents_knowledge::Readers(vec![
@@ -472,15 +498,9 @@ pub async fn server_with_mcp(
             requests: requests.clone(),
         }),
         verifier,
-        data: Arc::new(Data::new(
-            &data,
-            "loamz-data",
-            Exchange {
-                endpoint: format!("{keycloak}/protocol/openid-connect/token"),
-                client_id: "loamz-agents".into(),
-                client_secret: "s3cret".into(),
-            },
-        )),
+        membership,
+        local,
+        data: data_client,
         limits: Limits {
             timeout: Duration::from_secs(20),
             ..Limits::default()

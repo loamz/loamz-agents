@@ -61,7 +61,10 @@ const UNPUBLISHED: [&str; 2] = [
 ];
 
 /// Where their name stays on something the workspace keeps.
-const NAMES: [&str; 9] = [
+const NAMES: [&str; 12] = [
+    "DELETE FROM members WHERE workspace = $1 AND subject = $2",
+    "UPDATE members SET added_by = 'erased' WHERE workspace = $1 AND added_by = $2",
+    "UPDATE workspaces SET created_by = 'erased' WHERE id = $1 AND created_by = $2",
     "UPDATE agent_versions SET created_by = 'erased' WHERE created_by = $2 AND agent_id IN (SELECT id FROM agents WHERE workspace = $1)",
     "UPDATE agents SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE workflow_versions SET created_by = 'erased' WHERE created_by = $2 AND workflow_id IN (SELECT id FROM workflows WHERE workspace = $1)",
