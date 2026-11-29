@@ -1362,7 +1362,13 @@ class RuntimeStore(Channels, Accounts):
             agents = {r["agent"] for r in rows}
             for r in rows:
                 run_id = r["run_id"]
-                for table in ("rt_events", "rt_run_wake", "rt_signals", "rt_signal_claims"):
+                for table in (
+                    "rt_events",
+                    "rt_run_wake",
+                    "rt_signals",
+                    "rt_signal_claims",
+                    "rt_spend_reservations",
+                ):
                     await tx.execute(f"DELETE FROM {table} WHERE run_id = ?", run_id)
                 await tx.execute("DELETE FROM rt_spawns WHERE child_run_id = ?", run_id)
                 await tx.execute("DELETE FROM rt_run_accounts WHERE run_id = ?", run_id)
@@ -1413,7 +1419,13 @@ class RuntimeStore(Channels, Accounts):
                 cutoff,
             )
             for r in old:
-                for table in ("rt_events", "rt_run_wake", "rt_signals", "rt_signal_claims"):
+                for table in (
+                    "rt_events",
+                    "rt_run_wake",
+                    "rt_signals",
+                    "rt_signal_claims",
+                    "rt_spend_reservations",
+                ):
                     await tx.execute(f"DELETE FROM {table} WHERE run_id = ?", r["run_id"])
                 await tx.execute("DELETE FROM rt_runs WHERE run_id = ?", r["run_id"])
             await tx.execute(
