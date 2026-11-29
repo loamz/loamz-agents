@@ -1,0 +1,73 @@
+name: Rust
+
+# The Rust workspace (`rs/`). Only official actions are used (checkout, cache): a third-party action runs with our token.
+on:
+  pull_request:
+    paths: ["rs/**", "specs/agents/next/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
+  push:
+    branches: [main]
+    paths: ["rs/**", "specs/agents/next/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
+
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rs
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agents_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain (the one rs/rust-toolchain.toml pins)
+        run: rustup show active-toolchain
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rs/target
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-audit
+          key: rust-${{ runner.os }}-${{ hashFiles('rs/Cargo.lock', 'rs/rust-toolchain.toml') }}
+          restore-keys: rust-${{ runner.os }}-
+      - name: Dependency rules
+        working-directory: .
+        run: python3 scripts/check-deps.py
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test on SQLite
+        run: cargo test --workspace --locked
+      - name: Test on PostgreSQL
+        env:
+          LOAMZ_TEST_POSTGRES: postgres://postgres:postgres@localhost:5432/agents_test
+        run: cargo test --workspace --locked
+      - name: Supply chain (licences, sources, known advisories)
+        run: |
+          command -v cargo-deny >/dev/null || cargo install --locked cargo-deny
+          command -v cargo-audit >/dev/null || cargo install --locked cargo-audit
+          cargo deny check
+          cargo audit
+      - name: The production feature set (PostgreSQL only, no SQLite code) compiles
+        run: cargo check --locked -p loamz-agents-server --no-default-features --features postgres
