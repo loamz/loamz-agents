@@ -117,14 +117,15 @@ async fn serve() -> Result<(), String> {
         setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
     // Plain text is read here; everything else by the document reader, when there is one.
     let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
-    match setting("LOAMZ_AGENTS_READER_URL") {
-        Some(url) => readers.push(Arc::new(HttpReader::new(
+    if let Some(url) = setting("LOAMZ_AGENTS_READER_URL") {
+        readers.push(Arc::new(HttpReader::new(
             &url,
             secret("LOAMZ_AGENTS_READER_TOKEN")?,
-        ))),
-        None => tracing::warn!(
+        )));
+    } else {
+        tracing::warn!(
             "LOAMZ_AGENTS_READER_URL is not set: knowledge imports read only text and Markdown"
-        ),
+        );
     }
     let app = Arc::new(App {
         knowledge: KnowledgeApi {
