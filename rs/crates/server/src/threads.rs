@@ -572,6 +572,7 @@ async fn send(
             &setup.tool_names,
             &setup.catalogs,
             &setup.knowledge,
+            &crate::code::Session::Conversation(id.clone()),
         )
         .await?
     };

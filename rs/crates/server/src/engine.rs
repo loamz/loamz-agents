@@ -244,6 +244,8 @@ async fn answer(
             .await
             .map_err(|e| e.to_string())?
     };
+    // A step has an interpreter of its own, with no folder, closed when the step is answered.
+    let session = crate::code::Session::Step(uuid::Uuid::new_v4().to_string());
     let tools = match token {
         Some(token) => crate::tools::assemble(
             app,
@@ -252,12 +254,23 @@ async fn answer(
             &v.tools,
             &v.catalogs,
             &v.knowledge,
+            &session,
         )
         .await
         .map_err(|e| e.to_string())?,
         None => vec![],
     };
-    let mut events = Box::pin(run_model(app, tools, history));
+    let answered = collect(run_model(app, tools, history)).await;
+    if let Some(code) = &app.code {
+        code.close(&session).await;
+    }
+    answered
+}
+
+async fn collect(
+    events: impl futures_util::Stream<Item = RunEvent> + Send,
+) -> Result<Answer, String> {
+    let mut events = Box::pin(events);
     while let Some(event) = events.next().await {
         match event {
             RunEvent::Completed { text, usage, .. } => {

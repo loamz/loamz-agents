@@ -5,6 +5,7 @@ use loamz_agents_knowledge::{DocumentReader, PlainText, Readers};
 use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder};
 use loamz_agents_server::{
     auth::Verifier,
+    code::Code,
     data::{Data, Exchange},
     files::{Files, LocalFiles},
     knowledge::KnowledgeApi,
@@ -16,6 +17,7 @@ use loamz_agents_stores::{
     Agents, Audit, Budgets, Bus, Connections, Db, Directory, Eraser, Feed, Identities, Knowledge,
     Threads, Workflows,
 };
+use loamz_sandbox::HttpCodeRunner;
 use tracing_subscriber::{
     EnvFilter, Layer as _, filter::filter_fn, layer::SubscriberExt as _,
     util::SubscriberInitExt as _,
@@ -130,6 +132,36 @@ fn file_settings(data: Option<&Arc<Data>>) -> Result<FileSettings, String> {
     Ok((Some(files), Some(local)))
 }
 
+/// The code interpreter: a sandbox service of its own. Without Data, its data folder must be `LOAMZ_AGENTS_FILES_DIR`, so that a
+/// conversation's files are the same for both.
+fn code_settings(files: Option<LocalFiles>) -> Result<Option<Arc<Code>>, String> {
+    let Some(url) = setting("LOAMZ_AGENTS_SANDBOX_URL") else {
+        return Ok(None);
+    };
+    let token = setting("LOAMZ_AGENTS_SANDBOX_TOKEN_FILE").ok_or(
+        "LOAMZ_AGENTS_SANDBOX_TOKEN_FILE is not set (the token the sandbox service reads too)",
+    )?;
+    let runner = HttpCodeRunner::new(&url, std::path::Path::new(&token))
+        .map_err(|e| format!("the sandbox service: {e}"))?;
+    Ok(Some(Arc::new(Code::new(Arc::new(runner), files))))
+}
+
+/// Plain text is read here; everything else by the document reader, when there is one.
+fn reader_settings() -> Result<Readers, String> {
+    let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
+    if let Some(url) = setting("LOAMZ_AGENTS_READER_URL") {
+        readers.push(Arc::new(HttpReader::new(
+            &url,
+            secret("LOAMZ_AGENTS_READER_TOKEN")?,
+        )));
+    } else {
+        tracing::warn!(
+            "LOAMZ_AGENTS_READER_URL is not set: knowledge imports read only text and Markdown"
+        );
+    }
+    Ok(Readers(readers))
+}
+
 async fn serve() -> Result<(), String> {
     let listen = setting("LOAMZ_AGENTS_LISTEN").unwrap_or_else(|| "127.0.0.1:8001".into());
     let database = secret("LOAMZ_AGENTS_DATABASE_URL")?.ok_or(
@@ -171,30 +203,20 @@ async fn serve() -> Result<(), String> {
     let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
     let embedding_model =
         setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
-    // Plain text is read here; everything else by the document reader, when there is one.
-    let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
-    if let Some(url) = setting("LOAMZ_AGENTS_READER_URL") {
-        readers.push(Arc::new(HttpReader::new(
-            &url,
-            secret("LOAMZ_AGENTS_READER_TOKEN")?,
-        )));
-    } else {
-        tracing::warn!(
-            "LOAMZ_AGENTS_READER_URL is not set: knowledge imports read only text and Markdown"
-        );
-    }
+    let readers = reader_settings()?;
     let local = data.is_none().then(|| Local {
         directory: Directory::new(db.clone()),
         admins,
     });
     let (files, local_files) = file_settings(data.as_ref())?;
+    let code = code_settings(local_files.clone())?;
     let membership: Arc<dyn Membership> = match &data {
         Some(data) => data.clone(),
         None => Arc::new(Directory::new(db.clone())),
     };
     let app = Arc::new(App {
         knowledge: KnowledgeApi {
-            reader: Arc::new(Readers(readers)),
+            reader: Arc::new(readers),
             store: Knowledge::new(db.clone()),
             embedder: Arc::new(OpenAiEmbedder::new(&base, key.clone(), &embedding_model)),
         },
@@ -216,6 +238,7 @@ async fn serve() -> Result<(), String> {
         data,
         files,
         local_files,
+        code,
         model: Arc::new(OpenAi::new(&base, key, &model)),
         verifier,
         limits,

@@ -435,6 +435,12 @@ async fn import(
     if !clean_path(&req.volume) || req.volume.contains('/') {
         return Err(Error::Invalid("name a volume id".into()));
     }
+    // A conversation's folder is private; a collection is shared with the workspace.
+    if req.volume.starts_with(crate::code::CONVERSATION_PREFIX) {
+        return Err(Error::Invalid(
+            "a conversation's files cannot be imported".into(),
+        ));
+    }
     let prefix = req.path.trim_end_matches('/');
     if !prefix.is_empty() && !clean_path(prefix) {
         return Err(Error::Invalid("invalid folder path".into()));

@@ -10,7 +10,13 @@ use serde_json::{Value, json};
 use crate::data::Data;
 
 /// The names an agent can be given.
-pub const NAMES: [&str; 4] = ["list_tables", "describe_table", "query", "search_knowledge"];
+pub const NAMES: [&str; 5] = [
+    "list_tables",
+    "describe_table",
+    "query",
+    "search_knowledge",
+    crate::code::NAME,
+];
 /// Those of them that read Loamz Data.
 pub const DATA_NAMES: [&str; 3] = ["list_tables", "describe_table", "query"];
 
@@ -47,6 +53,7 @@ pub(crate) async fn assemble(
     names: &[String],
     catalogs: &[String],
     knowledge: &[String],
+    session: &crate::code::Session,
 ) -> crate::error::Result<Vec<Arc<dyn Tool>>> {
     // The data tools exist only with Loamz Data.
     let mut tools = app.data.as_ref().map_or_else(Vec::new, |data| {
@@ -61,6 +68,11 @@ pub(crate) async fn assemble(
             catalogs: catalogs.to_vec(),
             collections: knowledge.to_vec(),
         }));
+    }
+    if let Some(code) = &app.code
+        && names.iter().any(|t| t == crate::code::NAME)
+    {
+        tools.push(code.tool(workspace, session));
     }
     if names
         .iter()

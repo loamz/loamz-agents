@@ -37,6 +37,8 @@ pub struct App {
     pub files: Option<Arc<dyn Files>>,
     /// The folders of a server without Data, which members upload to.
     pub local_files: Option<LocalFiles>,
+    /// The code interpreter, when a sandbox service is configured.
+    pub code: Option<Arc<crate::code::Code>>,
     /// Who is in a workspace.
     pub membership: Arc<dyn Membership>,
     /// The server's own workspaces, when it runs without Data.

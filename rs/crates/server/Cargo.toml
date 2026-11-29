@@ -26,6 +26,7 @@ postgres = ["loamz-agents-stores/postgres"]
 loamz-agents-knowledge = { path = "../knowledge" }
 loamz-agents-mcp = { path = "../mcp" }
 loamz-agents-kernel = { path = "../kernel" }
+loamz-sandbox = { path = "../sandbox", default-features = false }
 loamz-agents-providers = { path = "../providers" }
 loamz-agents-stores = { path = "../stores", default-features = false }
 loamz-agents-workflows = { path = "../workflows" }

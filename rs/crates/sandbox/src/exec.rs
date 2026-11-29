@@ -20,7 +20,7 @@ use tokio::{
 use crate::{
     Error, ExecRequest, ExecResult, Mount, check,
     files::{Bundle, Snapshot, clean_bundle, directory, runtime_error},
-    spec::{self, Limits, SANDBOX_UID},
+    spec::{self, Limits},
 };
 
 const START_LIMIT: Duration = Duration::from_secs(15);
@@ -51,6 +51,7 @@ pub struct Runtime {
     pub platform: Platform,
     pub limits: Limits,
     pub cgroup_parent: Option<PathBuf>,
+    pub uid: u32,
     pub healthy: AtomicBool,
     pub _lock: File,
 }
@@ -143,7 +144,7 @@ impl Runtime {
     pub async fn start(&self, mounts: &[Mount]) -> Result<Worker, Error> {
         let id = format!("session-{}", uuid::Uuid::new_v4().simple());
         let uid = if self.cgroup_parent.is_some() {
-            SANDBOX_UID
+            self.uid
         } else {
             0
         };

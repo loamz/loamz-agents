@@ -136,6 +136,8 @@ pub enum Mode {
     QueriesThenSays,
     SearchesThenSays,
     McpThenSays,
+    /// Asks for `run_python`, then says what it answered.
+    RunsPythonThenSays,
 }
 
 pub struct Scripted {
@@ -170,7 +172,9 @@ impl Model for Scripted {
                     })),
                 ]));
             }
-            let (name, arguments) = if self.mode == Mode::SearchesThenSays {
+            let (name, arguments) = if self.mode == Mode::RunsPythonThenSays {
+                ("run_python", json!({"code": "print(6 * 7)"}))
+            } else if self.mode == Mode::SearchesThenSays {
                 ("search_knowledge", json!({"question": "tulips"}))
             } else if self.mode == Mode::McpThenSays {
                 ("mcp.library.hello", json!({"name": "Ada"}))
@@ -423,7 +427,22 @@ pub async fn standalone(mode: Mode) -> Server {
     build(None, mode, None, true).await
 }
 
+/// A server without Data whose code interpreter is `runner`.
+pub async fn standalone_with_code(runner: Arc<dyn loamz_sandbox::CodeRunner>) -> Server {
+    build_with(None, Mode::RunsPythonThenSays, None, true, Some(runner)).await
+}
+
 async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool) -> Server {
+    build_with(gate, mode, mcp, alone, None).await
+}
+
+async fn build_with(
+    gate: Option<Arc<Notify>>,
+    mode: Mode,
+    mcp: Mcp,
+    alone: bool,
+    runner: Option<Arc<dyn loamz_sandbox::CodeRunner>>,
+) -> Server {
     let dir = std::env::temp_dir().join(format!("loamz-agents-api-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let file = dir.join(format!(
@@ -513,7 +532,13 @@ async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool) -> 
         local,
         data: data_client,
         files,
-        local_files,
+        local_files: local_files.clone(),
+        code: runner.map(|runner| {
+            Arc::new(loamz_agents_server::code::Code::new(
+                runner,
+                local_files.clone(),
+            ))
+        }),
         limits: Limits {
             timeout: Duration::from_secs(20),
             ..Limits::default()

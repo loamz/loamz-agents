@@ -4,7 +4,24 @@ use async_trait::async_trait;
 use reqwest::{Client, Url};
 use serde::de::DeserializeOwned;
 
-use crate::{Error, ExecRequest, ExecResult, OpenSession, Session, api::Token, model::plain_id};
+use crate::{Error, ExecRequest, ExecResult, OpenSession, Session, model::plain_id, token::Token};
+
+impl Error {
+    fn from_status(status: reqwest::StatusCode) -> Self {
+        match status {
+            reqwest::StatusCode::BAD_REQUEST => Self::Invalid,
+            reqwest::StatusCode::UNAUTHORIZED => Self::Unauthorized,
+            reqwest::StatusCode::NOT_FOUND => Self::NotFound,
+            reqwest::StatusCode::CONFLICT => Self::Conflict,
+            reqwest::StatusCode::GONE => Self::Gone,
+            reqwest::StatusCode::METHOD_NOT_ALLOWED => Self::Method,
+            reqwest::StatusCode::PAYLOAD_TOO_LARGE => Self::TooLarge,
+            reqwest::StatusCode::TOO_MANY_REQUESTS => Self::AtCapacity,
+            reqwest::StatusCode::GATEWAY_TIMEOUT => Self::Timeout,
+            _ => Self::Unavailable,
+        }
+    }
+}
 
 #[async_trait]
 pub trait CodeRunner: Send + Sync {

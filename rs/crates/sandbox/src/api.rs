@@ -1,6 +1,8 @@
 //! HTTP contract for the standalone interpreter.
 
-use std::{path::Path, sync::Arc};
+use std::sync::Arc;
+
+pub use crate::token::Token;
 
 use axum::{
     Json, Router,
@@ -22,37 +24,6 @@ use crate::{
     Error, ExecRequest, ExecResult, Health, OpenSession, Session, model::BODY_LIMIT,
     service::Service,
 };
-
-pub struct Token(String);
-
-impl Token {
-    pub fn from_file(path: &Path) -> std::io::Result<Self> {
-        use std::io::Read;
-        let mut raw = String::new();
-        std::fs::File::open(path)?
-            .take(1025)
-            .read_to_string(&mut raw)?;
-        let value = raw.trim_end_matches(['\r', '\n']);
-        if raw.len() > 1024
-            || value.len() < 32
-            || !value.bytes().all(|b| {
-                b.is_ascii_alphanumeric()
-                    || matches!(b, b'-' | b'.' | b'_' | b'~' | b'+' | b'/' | b'=')
-            })
-        {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "invalid sandbox bearer token file",
-            ));
-        }
-        raw.truncate(value.len());
-        Ok(Self(raw))
-    }
-
-    pub(crate) fn value(&self) -> &str {
-        &self.0
-    }
-}
 
 #[derive(Serialize, ToSchema)]
 #[schema(as = SandboxProblem)]
@@ -95,23 +66,6 @@ impl IntoResponse for Error {
             );
         }
         response
-    }
-}
-
-impl Error {
-    pub(crate) fn from_status(status: StatusCode) -> Self {
-        match status {
-            StatusCode::BAD_REQUEST => Self::Invalid,
-            StatusCode::UNAUTHORIZED => Self::Unauthorized,
-            StatusCode::NOT_FOUND => Self::NotFound,
-            StatusCode::CONFLICT => Self::Conflict,
-            StatusCode::GONE => Self::Gone,
-            StatusCode::METHOD_NOT_ALLOWED => Self::Method,
-            StatusCode::PAYLOAD_TOO_LARGE => Self::TooLarge,
-            StatusCode::TOO_MANY_REQUESTS => Self::AtCapacity,
-            StatusCode::GATEWAY_TIMEOUT => Self::Timeout,
-            _ => Self::Unavailable,
-        }
     }
 }
 

@@ -1297,6 +1297,7 @@ dependencies = [
  "loamz-agents-providers",
  "loamz-agents-stores",
  "loamz-agents-workflows",
+ "loamz-sandbox",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "rmcp",

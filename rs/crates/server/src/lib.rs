@@ -4,6 +4,7 @@ pub mod agents;
 pub mod audit;
 pub mod auth;
 pub mod budget;
+pub mod code;
 pub mod data;
 pub mod engine;
 pub mod erase;

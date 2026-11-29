@@ -21,7 +21,10 @@ use crate::{
     model::plain_id,
 };
 
-pub use crate::{exec::Platform, spec::Limits};
+pub use crate::{
+    exec::Platform,
+    spec::{Limits, SANDBOX_UID},
+};
 
 pub struct Config {
     pub runsc: PathBuf,
@@ -30,6 +33,8 @@ pub struct Config {
     pub state_dir: PathBuf,
     pub platform: Platform,
     pub development: bool,
+    /// The user the guest runs as in production; files it writes into a mount belong to it. Never 0.
+    pub uid: u32,
     pub cgroup_parent: Option<PathBuf>,
     pub limits: Limits,
     pub max_sessions: usize,
@@ -63,6 +68,7 @@ impl Service {
         if !config.limits.valid()
             || !(1..=128).contains(&config.max_sessions)
             || config.idle.is_zero()
+            || config.uid == 0
         {
             return Err(Error::Invalid);
         }
@@ -105,6 +111,7 @@ impl Service {
             platform: config.platform,
             limits: config.limits,
             cgroup_parent,
+            uid: config.uid,
             healthy: AtomicBool::new(true),
             _lock: lock,
         };

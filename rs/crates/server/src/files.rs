@@ -184,8 +184,11 @@ fn io(error: &std::io::Error) -> Error {
     Error::NotFound
 }
 
+/// Folders deeper than this are not walked: whoever fills a folder must not be able to exhaust the stack.
+const MAX_DEPTH: usize = 32;
+
 /// Everything under `dir`, links left out.
-fn walk(dir: &Dir, prefix: &str, found: &mut Vec<FileEntry>) -> std::io::Result<()> {
+fn walk(dir: &Dir, prefix: &str, depth: usize, found: &mut Vec<FileEntry>) -> std::io::Result<()> {
     for entry in dir.entries()? {
         let entry = entry?;
         let Ok(name) = entry.file_name().into_string() else {
@@ -197,8 +200,8 @@ fn walk(dir: &Dir, prefix: &str, found: &mut Vec<FileEntry>) -> std::io::Result<
         } else {
             format!("{prefix}/{name}")
         };
-        if kind.is_dir() {
-            walk(&entry.open_dir()?, &path, found)?;
+        if kind.is_dir() && depth < MAX_DEPTH {
+            walk(&entry.open_dir()?, &path, depth + 1, found)?;
         } else if kind.is_file() && found.len() <= MAX_LISTED {
             found.push(FileEntry {
                 path,
@@ -207,6 +210,27 @@ fn walk(dir: &Dir, prefix: &str, found: &mut Vec<FileEntry>) -> std::io::Result<
         }
     }
     Ok(())
+}
+
+/// The bytes of every file under `dir`, links left out. Counts them all, however many; a tree too deep to walk counts as full.
+fn size_of(dir: Dir) -> std::io::Result<u64> {
+    let mut total = 0u64;
+    let mut pending = vec![(dir, 0)];
+    while let Some((dir, depth)) = pending.pop() {
+        for entry in dir.entries()? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                if depth == MAX_DEPTH {
+                    return Ok(u64::MAX);
+                }
+                pending.push((entry.open_dir()?, depth + 1));
+            } else if kind.is_file() {
+                total = total.saturating_add(entry.metadata()?.len());
+            }
+        }
+    }
+    Ok(total)
 }
 
 impl LocalFiles {
@@ -238,19 +262,42 @@ impl LocalFiles {
     }
 
     fn used(&self, workspace: &str) -> Result<u64> {
-        let mut found = Vec::new();
         match self.root.open_dir(workspace) {
-            Ok(dir) => walk(&dir, "", &mut found).map_err(|e| io(&e))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(io(&e)),
+            Ok(dir) => size_of(dir).map_err(|e| io(&e)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+            Err(e) => Err(io(&e)),
         }
-        Ok(found.iter().map(|f| f.size).sum())
+    }
+
+    /// Makes a volume if it is not there, and says whether the workspace is within its quota.
+    pub async fn prepare(&self, workspace: &str, volume: &str) -> Result<()> {
+        let (workspace, volume) = (workspace.to_owned(), volume.to_owned());
+        self.off(move |f| {
+            if f.used(&workspace)? > f.quota {
+                return Err(Error::Exhausted(
+                    "the workspace's file storage is full".into(),
+                ));
+            }
+            f.volume(&workspace, &volume, true).map(drop)
+        })
+        .await
+    }
+
+    /// Deletes a volume and everything in it; one that is not there is already deleted.
+    pub async fn remove_volume(&self, workspace: &str, volume: &str) -> Result<()> {
+        let (workspace, volume) = (workspace.to_owned(), volume.to_owned());
+        self.off(move |f| match f.volume(&workspace, &volume, false) {
+            Ok(dir) => dir.remove_open_dir_all().map_err(|e| io(&e)),
+            Err(Error::NotFound) => Ok(()),
+            Err(e) => Err(e),
+        })
+        .await
     }
 
     fn list_now(&self, workspace: &str, volume: &str) -> Result<Vec<FileEntry>> {
         let dir = self.volume(workspace, volume, false)?;
         let mut found = Vec::new();
-        walk(&dir, "", &mut found).map_err(|e| io(&e))?;
+        walk(&dir, "", 0, &mut found).map_err(|e| io(&e))?;
         if found.len() > MAX_LISTED {
             return Err(Error::Invalid(format!(
                 "a volume of more than {MAX_LISTED} files is not listed"
@@ -265,7 +312,12 @@ impl LocalFiles {
             return Err(Error::Invalid("invalid file path".into()));
         }
         let dir = self.volume(workspace, volume, false)?;
-        let size = dir.metadata(path).map_err(|e| io(&e))?.len();
+        let meta = dir.metadata(path).map_err(|e| io(&e))?;
+        // Opening a pipe would wait for ever; only files are read.
+        if !meta.is_file() {
+            return Err(Error::NotFound);
+        }
+        let size = meta.len();
         if usize::try_from(size).map_or(true, |size| size > max) {
             return Err(Error::Invalid("the file is too large".into()));
         }
@@ -373,6 +425,18 @@ fn local(app: &Shared) -> Result<&LocalFiles> {
     app.local_files.as_ref().ok_or(Error::NotFound)
 }
 
+/// A conversation's folder is for the person whose conversation it is; to anyone else it does not exist.
+async fn own(app: &Shared, m: &Member, volume: &str) -> Result<()> {
+    let Some(thread) = volume.strip_prefix(crate::code::CONVERSATION_PREFIX) else {
+        return Ok(());
+    };
+    app.threads
+        .get(&m.ws, &m.caller.subject, thread)
+        .await?
+        .map(drop)
+        .ok_or(Error::NotFound)
+}
+
 fn writer(m: &Member) -> Result<()> {
     if m.standing.may_build() {
         Ok(())
@@ -391,6 +455,7 @@ async fn list(
     m: Member,
     UrlPath((_, volume)): UrlPath<(String, String)>,
 ) -> Result<Json<FileList>> {
+    own(&app, &m, &volume).await?;
     let (ws, files) = (m.ws.clone(), local(&app)?);
     let items = files.off(move |f| f.list_now(&ws, &volume)).await?;
     Ok(Json(FileList { items }))
@@ -414,6 +479,7 @@ async fn write(
     body: Bytes,
 ) -> Result<StatusCode> {
     writer(&m)?;
+    own(&app, &m, &volume).await?;
     let files = local(&app)?;
     let target = format!("{volume}/{path}");
     let (ws, size) = (m.ws.clone(), body.len());
@@ -442,6 +508,7 @@ async fn read(
     m: Member,
     UrlPath((_, volume, path)): UrlPath<(String, String, String)>,
 ) -> Result<Response> {
+    own(&app, &m, &volume).await?;
     let (ws, files) = (m.ws.clone(), local(&app)?);
     let bytes = files
         .off(move |f| f.read_now(&ws, &volume, &path, MAX_FILE_BYTES))
@@ -469,6 +536,7 @@ async fn remove(
     UrlPath((_, volume, path)): UrlPath<(String, String, String)>,
 ) -> Result<StatusCode> {
     writer(&m)?;
+    own(&app, &m, &volume).await?;
     let files = local(&app)?;
     let target = format!("{volume}/{path}");
     let ws = m.ws.clone();

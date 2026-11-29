@@ -77,6 +77,7 @@ fn fixture(scratch: &Scratch) -> Config {
             Platform::Ptrace
         },
         development: !production,
+        uid: 65534,
         cgroup_parent: env::var_os("LOAMZ_SANDBOX_CGROUP_PARENT").map(PathBuf::from),
         limits: Limits {
             output_bytes: 4096,

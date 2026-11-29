@@ -60,7 +60,7 @@ for raw in requests:
     ok = True
     try:
         exec(compile(code, "<session>", "exec"), variables)
-    except Exception:
+    except BaseException:  # sys.exit() ends the call, not the interpreter
         ok = False
         traceback.print_exc(file=sys.__stderr__)
     finally:

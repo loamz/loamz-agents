@@ -1,0 +1,207 @@
+//! The code interpreter. `run_python` runs in the sandbox service, a separate process with no model key, database or token; this
+//! server only speaks the `CodeRunner` contract to it. With this server's own files, a conversation has a folder both sides see: what
+//! the person uploads there is in `/workspace`, and what the code writes there can be downloaded.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
+use loamz_sandbox::{CodeRunner, Error, ExecRequest, ExecResult, Mount, OpenSession};
+use serde_json::{Value, json};
+
+use crate::{files::LocalFiles, state::Shared};
+
+pub const NAME: &str = "run_python";
+pub const DESCRIPTION: &str = "Runs Python in a private sandbox with no network.";
+/// Volumes with this prefix are conversations' folders: their owner's alone.
+pub const CONVERSATION_PREFIX: &str = "chat-";
+
+const TIMEOUT_MS: u64 = 60_000;
+const MAX_STDOUT: usize = 14_000;
+const MAX_STDERR: usize = 4_000;
+const MAX_FILES_SHOWN: usize = 50;
+
+/// Whose interpreter a call runs in.
+#[derive(Clone, Debug)]
+pub enum Session {
+    /// One per conversation, by its id: variables and files stay between messages.
+    Conversation(String),
+    /// One per workflow step, gone with it and without a folder.
+    Step(String),
+}
+
+impl Session {
+    fn id(&self) -> &str {
+        match self {
+            Self::Conversation(id) | Self::Step(id) => id,
+        }
+    }
+
+    fn volume(&self) -> Option<String> {
+        match self {
+            Self::Conversation(id) => Some(format!("{CONVERSATION_PREFIX}{id}")),
+            Self::Step(_) => None,
+        }
+    }
+}
+
+pub struct Code {
+    runner: Arc<dyn CodeRunner>,
+    files: Option<LocalFiles>,
+}
+
+impl Code {
+    #[must_use]
+    pub fn new(runner: Arc<dyn CodeRunner>, files: Option<LocalFiles>) -> Self {
+        Self { runner, files }
+    }
+
+    #[must_use]
+    pub fn tool(self: &Arc<Self>, workspace: &str, session: &Session) -> Arc<dyn Tool> {
+        Arc::new(RunPython {
+            code: self.clone(),
+            workspace: workspace.to_owned(),
+            session: session.clone(),
+        })
+    }
+
+    /// Ends a session; one that never started, or has expired, is already ended.
+    pub async fn close(&self, session: &Session) {
+        match self.runner.close(session.id()).await {
+            Ok(()) | Err(Error::NotFound) => {}
+            // The service closes idle sessions by itself.
+            Err(error) => tracing::warn!(%error, "could not close an interpreter"),
+        }
+    }
+}
+
+/// Deletes what a conversation left in the interpreter and on disk.
+pub(crate) async fn forget(
+    app: &Shared,
+    workspace: &str,
+    thread: &str,
+) -> crate::error::Result<()> {
+    let session = Session::Conversation(thread.to_owned());
+    if let Some(code) = &app.code {
+        code.close(&session).await;
+    }
+    if let (Some(files), Some(volume)) = (&app.local_files, session.volume()) {
+        files.remove_volume(workspace, &volume).await?;
+    }
+    Ok(())
+}
+
+struct RunPython {
+    code: Arc<Code>,
+    workspace: String,
+    session: Session,
+}
+
+fn failure(error: Error) -> ToolError {
+    ToolError(match error {
+        Error::Timeout => format!(
+            "the code ran longer than {} seconds; the interpreter was stopped and its variables are gone",
+            TIMEOUT_MS / 1000
+        ),
+        Error::Gone => "the interpreter stopped (out of memory, or the code ended the process); its variables are gone".into(),
+        Error::TooLarge => "the code is too long".into(),
+        Error::Conflict => "the interpreter is busy with another call; call again after it".into(),
+        Error::AtCapacity => "every interpreter is in use; try again later".into(),
+        other => {
+            tracing::warn!(error = %other, "the sandbox service");
+            "the code interpreter is not available".into()
+        }
+    })
+}
+
+impl RunPython {
+    /// Opens the session, replacing one whose interpreter stopped.
+    async fn open(&self) -> Result<(), ToolError> {
+        let mut mounts = Vec::new();
+        if let (Some(files), Some(volume)) = (&self.code.files, self.session.volume()) {
+            files
+                .prepare(&self.workspace, &volume)
+                .await
+                .map_err(|e| ToolError(e.to_string()))?;
+            mounts.push(Mount {
+                target: "/workspace".into(),
+                source: format!("{}/{volume}", self.workspace),
+                read_only: false,
+            });
+        }
+        let request = OpenSession {
+            id: self.session.id().to_owned(),
+            mounts,
+        };
+        match self.code.runner.open(request.clone()).await {
+            Err(Error::Gone) => {
+                self.code.close(&self.session).await;
+                self.code.runner.open(request).await
+            }
+            opened => opened,
+        }
+        .map(drop)
+        .map_err(failure)
+    }
+}
+
+/// The start of `text`, or for an error its end, where Python says what went wrong.
+fn shorten(text: &str, limit: usize, keep_end: bool) -> (String, bool) {
+    let count = text.chars().count();
+    if count <= limit {
+        return (text.to_owned(), false);
+    }
+    let skip = if keep_end { count - limit } else { 0 };
+    (text.chars().skip(skip).take(limit).collect(), true)
+}
+
+fn answer(result: ExecResult) -> String {
+    let (stdout, cut_out) = shorten(&result.stdout, MAX_STDOUT, false);
+    let (stderr, cut_err) = shorten(&result.stderr, MAX_STDERR, true);
+    let more = result.files.len() > MAX_FILES_SHOWN;
+    let files: Vec<Value> = result
+        .files
+        .into_iter()
+        .take(MAX_FILES_SHOWN)
+        .map(|f| json!({"path": f.path, "size": f.size}))
+        .collect();
+    json!({"ok": result.ok, "stdout": stdout, "stderr": stderr, "files": files,
+        "truncated": result.truncated || cut_out || cut_err || more})
+    .to_string()
+}
+
+#[async_trait]
+impl Tool for RunPython {
+    fn spec(&self) -> ToolSpec {
+        let folder = if self.code.files.is_some() && self.session.volume().is_some() {
+            " Files in /workspace stay for this conversation and the person can download them; save results there."
+        } else {
+            ""
+        };
+        ToolSpec {
+            name: NAME.into(),
+            description: format!(
+                "{DESCRIPTION} Only the standard library is certain to be installed. Print whatever you want to see. Variables usually stay between calls, but may be lost.{folder}"
+            ),
+            parameters: json!({"type": "object", "properties": {"code": {"type": "string", "description": "Python to run."}}, "required": ["code"]}),
+        }
+    }
+
+    async fn call(&self, arguments: Value) -> Result<String, ToolError> {
+        let code = arguments["code"]
+            .as_str()
+            .ok_or_else(|| ToolError("code is needed".into()))?
+            .to_owned();
+        self.open().await?;
+        let request = ExecRequest {
+            code,
+            timeout_ms: TIMEOUT_MS,
+        };
+        self.code
+            .runner
+            .exec(self.session.id(), request)
+            .await
+            .map(answer)
+            .map_err(failure)
+    }
+}

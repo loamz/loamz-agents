@@ -180,6 +180,11 @@ async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> 
                 "the tool {tool} reads Loamz Data, which this server runs without"
             )));
         }
+        if app.code.is_none() && tool == crate::code::NAME {
+            return Err(Error::Invalid(
+                "this server has no code interpreter configured".into(),
+            ));
+        }
         if !NAMES.contains(&tool.as_str()) && !app.mcp.tool_exists(&m.ws, tool).await? {
             return Err(Error::Invalid("a selected tool does not exist".into()));
         }
@@ -252,7 +257,9 @@ async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
         ),
     ]
     .into_iter()
+    .chain([(crate::code::NAME, crate::code::DESCRIPTION)])
     .filter(|(name, _)| app.data.is_some() || !DATA_NAMES.contains(name))
+    .filter(|(name, _)| app.code.is_some() || *name != crate::code::NAME)
     .map(|(name, description)| ToolView {
         name: name.into(),
         description: description.into(),

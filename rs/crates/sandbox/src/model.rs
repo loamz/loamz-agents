@@ -3,6 +3,7 @@ use utoipa::ToSchema;
 
 pub(crate) const MAX_CODE: usize = 256 << 10;
 pub(crate) const MAX_TIMEOUT_MS: u64 = 120_000;
+#[cfg(feature = "service")]
 pub(crate) const BODY_LIMIT: usize = 2 << 20;
 
 #[derive(Clone, Deserialize, Serialize, ToSchema)]

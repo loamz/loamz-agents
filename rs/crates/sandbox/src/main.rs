@@ -2,7 +2,7 @@ use std::{env, io, net::SocketAddr, path::PathBuf, time::Duration};
 
 use loamz_sandbox::{
     api::{self, Token},
-    service::{Config, Limits, Platform, Service},
+    service::{Config, Limits, Platform, SANDBOX_UID, Service},
 };
 use tokio::{
     net::TcpListener,
@@ -63,6 +63,7 @@ fn config() -> io::Result<Config> {
         development: setting("LOAMZ_SANDBOX_DEVELOPMENT", false)?,
         cgroup_parent: env::var_os("LOAMZ_SANDBOX_CGROUP_PARENT").map(PathBuf::from),
         platform,
+        uid: setting("LOAMZ_SANDBOX_UID", SANDBOX_UID)?,
         limits: Limits {
             memory_bytes: setting("LOAMZ_SANDBOX_MEMORY_BYTES", limits.memory_bytes)?,
             pids_max: setting("LOAMZ_SANDBOX_PIDS", limits.pids_max)?,
