@@ -221,7 +221,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Probe admin access on current workspace (budget_get returns 404 for non-admins)
   useEffect(() => {
-    if (!token || !workspace) {
+    if (!token || !workspace || !serverMe) {
+      setIsWorkspaceAdmin(false);
+      return;
+    }
+    if (serverMe.standalone && !workspaces.some((w) => w.id === workspace)) {
       setIsWorkspaceAdmin(false);
       return;
     }
@@ -238,7 +242,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [token, workspace]);
+  }, [token, workspace, serverMe, workspaces]);
 
   const signIn = useCallback(() => {
     setError(null);

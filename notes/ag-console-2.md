@@ -22,7 +22,7 @@
   - `web/src/lib/auth.tsx` + `ConsoleShell.tsx` + `web/app/members/page.tsx` + `MembersWorkspace.tsx`: reads `GET /api/v1/me` (`standalone`, `may_create_workspaces`, `subject`), shows workspace switcher and "New workspace" dialog, displays copyable `subject` ID in account popover, hides Data-dependent UI (`catalogs`, `volume import`, `workflow identity`) when `standalone === true`, and provides admin `members_list/set/remove`.
 
 ## Dependencies
-- No new packages added to `web/package.json`.
+- `react-markdown` (MIT, unified/remark ecosystem) + `remark-gfm` (MIT): safe Markdown rendering (tables, lists, code blocks, links) in Chat assistant answers and Workflow step outputs without `rehype-raw` / raw HTML injection.
 - `pnpm audit --prod`: 0 known vulnerabilities found.
 
 ## Verification & Failures

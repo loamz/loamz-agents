@@ -164,15 +164,18 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const subject = serverMe?.subject || me?.user || "";
   const displayName = serverMe?.name || me?.name || me?.email || "Account";
 
+  const hideSidebarInArea = framed && !pathname.startsWith("/chat");
+
   return (
     <TooltipProvider>
       <div className="console-root flex h-dvh w-full overflow-hidden bg-background text-foreground">
-        <aside
-          className={cn(
-            "console-side flex shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-150",
-            collapsed ? "w-12" : framed ? "console-wrap-open w-[11.5rem]" : "w-60",
-          )}
-        >
+        {!hideSidebarInArea && (
+          <aside
+            className={cn(
+              "console-side flex shrink-0 flex-col border-r border-border bg-sidebar transition-[width] duration-150",
+              collapsed ? "w-12" : framed ? "console-wrap-open w-[11.5rem]" : "w-60",
+            )}
+          >
           {/* 48px header */}
           <div className={cn("flex h-12 shrink-0 items-center px-2", collapsed ? "justify-center" : "justify-between")}>
             {!collapsed && (
@@ -325,6 +328,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             </Popover>
           </div>
         </aside>
+        )}
 
         <main className="console-body flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
           {children}
