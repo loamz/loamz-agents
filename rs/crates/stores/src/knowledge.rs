@@ -2,8 +2,10 @@
 
 use std::collections::{HashMap, HashSet};
 
+use async_trait::async_trait;
+use futures_util::TryStreamExt;
 use loamz_agents_knowledge::{
-    Chunk, InMemory, Passage, PassageIndex, hybrid,
+    Bm25, Chunk, Hit, IndexError, Nearest, PassageIndex, hybrid,
     vector::{from_bytes, to_bytes},
 };
 use sha2::{Digest, Sha256};
@@ -169,6 +171,23 @@ impl Knowledge {
             .bind(workspace).bind(id).fetch_all(self.db.pool()).await?.iter().map(document).collect()
     }
 
+    /// The hash of the text indexed for a file with `model`, if it was.
+    pub async fn indexed_hash(
+        &self,
+        collection: &str,
+        volume: &str,
+        source: &str,
+        model: &str,
+    ) -> Result<Option<String>, DbError> {
+        Ok(sqlx::query_scalar("SELECT d.content_hash FROM documents d WHERE d.collection_id = $1 AND d.volume = $2 AND d.source = $3 AND EXISTS (SELECT 1 FROM chunks p WHERE p.document_id = d.id AND p.model = $4)")
+            .bind(collection)
+            .bind(volume)
+            .bind(source)
+            .bind(model)
+            .fetch_optional(self.db.pool())
+            .await?)
+    }
+
     pub async fn replace_documents(
         &self,
         workspace: &str,
@@ -243,65 +262,141 @@ impl Knowledge {
         Ok(true)
     }
 
+    /// The best passages of a collection for a question, by words and by meaning together.
     pub async fn search(
         &self,
         workspace: &str,
         id: &str,
         query: Search<'_>,
     ) -> Result<Vec<Match>, DbError> {
-        let rows = sqlx::query("SELECT d.id, d.source, d.volume, d.file_path, p.position, p.text, p.embedding, p.model FROM chunks p JOIN documents d ON d.id = p.document_id JOIN collections c ON c.id = d.collection_id WHERE c.workspace = $1 AND c.id = $2 ORDER BY d.id, p.position")
-            .bind(workspace).bind(id).fetch_all(self.db.pool()).await?;
-        let mut passages = Vec::with_capacity(rows.len());
-        let mut sources = HashMap::with_capacity(rows.len());
-        for row in rows {
-            let volume: String = row.try_get("volume")?;
-            if !volume.is_empty()
-                && !query.files.get(&volume).is_some_and(|paths| {
-                    row.try_get::<String, _>("file_path")
-                        .is_ok_and(|path| paths.contains(&path))
-                })
+        let index = Stored {
+            db: &self.db,
+            workspace,
+            model: query.model,
+            files: query.files,
+        };
+        let hits = hybrid(&index, id, query.question, query.embedding, query.limit)
+            .await
+            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+        let mut found = Vec::with_capacity(hits.len());
+        for hit in hits {
+            let Some((document, position)) = hit.chunk.split_once(':') else {
+                continue;
+            };
+            let position: i64 = position
+                .parse()
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            let row = sqlx::query("SELECT d.source, p.text FROM chunks p JOIN documents d ON d.id = p.document_id WHERE p.document_id = $1 AND p.position = $2")
+                .bind(document)
+                .bind(position)
+                .fetch_optional(self.db.pool())
+                .await?;
+            // A document deleted while it was being searched is no longer there to give.
+            if let Some(row) = row {
+                found.push(Match {
+                    source: row.try_get("source")?,
+                    text: row.try_get("text")?,
+                    score: hit.score,
+                });
+            }
+        }
+        Ok(found)
+    }
+}
+
+const PASSAGES: &str = "FROM chunks p JOIN documents d ON d.id = p.document_id JOIN collections c ON c.id = d.collection_id WHERE c.workspace = $1 AND c.id = $2 ORDER BY d.id, p.position";
+
+/// The `PassageIndex` over the database: rows are read as a stream and scored as they come, each pass reading only the column it
+/// ranks by, so a large collection is never held in memory. A passage's id is `document:position`.
+struct Stored<'a> {
+    db: &'a Db,
+    workspace: &'a str,
+    model: &'a str,
+    files: &'a HashMap<String, HashSet<String>>,
+}
+
+impl Stored<'_> {
+    /// The id of a row's passage, or nothing when it came from a file the person can no longer see.
+    fn passage(&self, row: &AnyRow) -> Result<Option<String>, sqlx::Error> {
+        let volume: String = row.try_get("volume")?;
+        if !volume.is_empty() {
+            let path: String = row.try_get("file_path")?;
+            if !self
+                .files
+                .get(&volume)
+                .is_some_and(|paths| paths.contains(&path))
             {
+                return Ok(None);
+            }
+        }
+        Ok(Some(format!(
+            "{}:{}",
+            row.try_get::<String, _>("id")?,
+            row.try_get::<i64, _>("position")?
+        )))
+    }
+}
+
+fn failed(error: &sqlx::Error) -> IndexError {
+    IndexError(error.to_string())
+}
+
+fn hits(found: Vec<(String, f64)>) -> Vec<Hit> {
+    found
+        .into_iter()
+        .map(|(chunk, score)| Hit { chunk, score })
+        .collect()
+}
+
+#[async_trait]
+impl PassageIndex for Stored<'_> {
+    async fn by_words(
+        &self,
+        collection: &str,
+        question: &str,
+        limit: usize,
+    ) -> Result<Vec<Hit>, IndexError> {
+        let sql = format!("SELECT d.id, d.volume, d.file_path, p.position, p.text {PASSAGES}");
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(self.workspace)
+            .bind(collection)
+            .fetch(self.db.pool());
+        let mut scorer = Bm25::new(question);
+        while let Some(row) = rows.try_next().await.map_err(|e| failed(&e))? {
+            if let Some(id) = self.passage(&row).map_err(|e| failed(&e))? {
+                let text: String = row.try_get("text").map_err(|e| failed(&e))?;
+                scorer.add(id, &text);
+            }
+        }
+        Ok(hits(scorer.best(limit)))
+    }
+
+    async fn by_meaning(
+        &self,
+        collection: &str,
+        question: &[f32],
+        limit: usize,
+    ) -> Result<Vec<Hit>, IndexError> {
+        let sql = format!(
+            "SELECT d.id, d.volume, d.file_path, p.position, p.embedding, p.model {PASSAGES}"
+        );
+        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(self.workspace)
+            .bind(collection)
+            .fetch(self.db.pool());
+        let mut nearest = Nearest::new(question, limit);
+        let mut order = 0;
+        while let Some(row) = rows.try_next().await.map_err(|e| failed(&e))? {
+            // A vector of another embedding model is not comparable.
+            if row.try_get::<String, _>("model").map_err(|e| failed(&e))? != self.model {
                 continue;
             }
-            let key = format!(
-                "{}:{}",
-                row.try_get::<String, _>("id")?,
-                row.try_get::<i64, _>("position")?
-            );
-            let text: String = row.try_get("text")?;
-            let source: String = row.try_get("source")?;
-            let embedding = if row.try_get::<String, _>("model")? == query.model {
-                from_bytes(&row.try_get::<Vec<u8>, _>("embedding")?)
-            } else {
-                vec![]
-            };
-            sources.insert(key.clone(), (source, text.clone()));
-            passages.push(Passage {
-                id: key,
-                text,
-                embedding,
-            });
+            if let Some(id) = self.passage(&row).map_err(|e| failed(&e))? {
+                let bytes: Vec<u8> = row.try_get("embedding").map_err(|e| failed(&e))?;
+                nearest.add(order, id, &from_bytes(&bytes));
+                order += 1;
+            }
         }
-        let index: Box<dyn PassageIndex> = Box::new(InMemory::new([(id.to_owned(), passages)]));
-        let hits = hybrid(
-            index.as_ref(),
-            id,
-            query.question,
-            query.embedding,
-            query.limit,
-        )
-        .await
-        .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-        Ok(hits
-            .into_iter()
-            .filter_map(|hit| {
-                let (source, text) = sources.remove(&hit.chunk)?;
-                Some(Match {
-                    source,
-                    text,
-                    score: hit.score,
-                })
-            })
-            .collect())
+        Ok(hits(nearest.best()))
     }
 }

@@ -12,6 +12,7 @@ mod directory;
 mod erase;
 mod feed;
 mod identities;
+mod imports;
 mod knowledge;
 mod skills;
 mod threads;
@@ -27,6 +28,7 @@ pub use directory::{Directory, Membered, Space, SpaceMember};
 pub use erase::{ERASED, Erased, Eraser, Erasure};
 pub use feed::{Feed, Item};
 pub use identities::Identities;
+pub use imports::{ImportJob, Imports, Progress};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use threads::{

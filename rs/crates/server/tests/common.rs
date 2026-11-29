@@ -527,6 +527,8 @@ async fn build_with(
                 )),
             ])),
             store: Knowledge::new(db.clone()),
+            imports: loamz_agents_stores::Imports::new(db.clone()),
+            importing: Arc::new(tokio::sync::Semaphore::new(2)),
             embedder: Arc::new(TestEmbedder),
         },
         threads: Threads::new(db.clone()).reserving(1000),
@@ -701,4 +703,34 @@ fn acting_role(person: &Value) -> &str {
     } else {
         person.as_str().unwrap_or("user")
     }
+}
+
+/// Starts an import and waits for it to end; the finished job.
+pub async fn imported(server: &Server, collection: &str, who: &str, body: Value) -> Value {
+    let started = server
+        .call(
+            "POST",
+            &format!("{collection}/import"),
+            Some(who),
+            Some(body),
+        )
+        .await;
+    assert_eq!(started.status, StatusCode::ACCEPTED, "{}", started.body);
+    let id = started.json()["id"].as_str().expect("job id").to_owned();
+    for _ in 0..200 {
+        let job = server
+            .call(
+                "GET",
+                &format!("{collection}/imports/{id}"),
+                Some(who),
+                None,
+            )
+            .await
+            .json();
+        if job["state"] != "running" {
+            return job;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the import did not end");
 }

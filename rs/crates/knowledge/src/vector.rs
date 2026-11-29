@@ -1,5 +1,7 @@
 //! Vectors of meaning: length one, so that the dot product is the cosine and a comparison is one pass.
 
+use std::{cmp::Ordering, collections::BinaryHeap};
+
 /// The vector scaled to length one (a vector of zeros stays zeros).
 #[must_use]
 pub fn normalize(mut v: Vec<f32>) -> Vec<f32> {
@@ -38,19 +40,75 @@ pub fn from_bytes(bytes: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-/// The places of the `k` vectors most like `question`, best first, with their cosine. A partial selection (`O(n)`), not a sort of all.
-#[must_use]
-pub fn best_by_meaning(question: &[f32], vectors: &[Vec<f32>], k: usize) -> Vec<(usize, f64)> {
-    let mut scored: Vec<(usize, f64)> = vectors
-        .iter()
-        .enumerate()
-        .map(|(i, v)| (i, cosine(question, v)))
-        .filter(|(_, s)| *s > 0.0)
-        .collect();
-    if scored.len() > k {
-        scored.select_nth_unstable_by(k, |a, b| b.1.total_cmp(&a.1));
-        scored.truncate(k);
+/// The `limit` passages most like a question among those offered one at a time: a heap of that size, so memory does not grow with
+/// the collection (`O(n log k)`).
+pub struct Nearest<K> {
+    question: Vec<f32>,
+    limit: usize,
+    /// The worst of the best on top.
+    best: BinaryHeap<Candidate<K>>,
+}
+
+struct Candidate<K> {
+    score: f64,
+    /// Earlier passages win ties.
+    order: usize,
+    passage: K,
+}
+
+impl<K> PartialEq for Candidate<K> {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other) == Ordering::Equal
     }
-    scored.sort_by(|a, b| b.1.total_cmp(&a.1));
-    scored
+}
+impl<K> Eq for Candidate<K> {}
+impl<K> PartialOrd for Candidate<K> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl<K> Ord for Candidate<K> {
+    /// Greater is worse, so the heap's top is the one to give up first.
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .score
+            .total_cmp(&self.score)
+            .then(self.order.cmp(&other.order))
+    }
+}
+
+impl<K> Nearest<K> {
+    #[must_use]
+    pub fn new(question: &[f32], limit: usize) -> Self {
+        Self {
+            question: question.to_vec(),
+            limit,
+            best: BinaryHeap::new(),
+        }
+    }
+
+    pub fn add(&mut self, order: usize, passage: K, vector: &[f32]) {
+        let score = cosine(&self.question, vector);
+        if score <= 0.0 || self.limit == 0 {
+            return;
+        }
+        self.best.push(Candidate {
+            score,
+            order,
+            passage,
+        });
+        if self.best.len() > self.limit {
+            self.best.pop();
+        }
+    }
+
+    /// Best first, with the cosine of each.
+    #[must_use]
+    pub fn best(self) -> Vec<(K, f64)> {
+        self.best
+            .into_sorted_vec()
+            .into_iter()
+            .map(|c| (c.passage, c.score))
+            .collect()
+    }
 }

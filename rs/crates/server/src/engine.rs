@@ -14,8 +14,8 @@ use loamz_agents_workflows::{
 use crate::state::Shared;
 
 /// A step must say it is alive within this long; the server working on it says so well inside it.
-const LEASE: Duration = Duration::from_mins(1);
-const BEAT: Duration = Duration::from_secs(15);
+const LEASE: Duration = Duration::from_secs(20);
+const BEAT: Duration = Duration::from_secs(5);
 
 fn lease_ms() -> i64 {
     i64::try_from(LEASE.as_millis()).unwrap_or(i64::MAX)

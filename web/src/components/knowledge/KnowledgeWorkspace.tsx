@@ -23,7 +23,7 @@ import {
   formatTime,
   type CollectionView,
   type DocumentView,
-  type Imported,
+  type ImportJob,
   type PassageView,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -47,7 +47,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
   const [volumeId, setVolumeId] = useState("");
   const [volumePath, setVolumePath] = useState("/");
   const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<Imported | null>(null);
+  const [importResult, setImportResult] = useState<ImportJob | null>(null);
 
   const [question, setQuestion] = useState("");
   const [searching, setSearching] = useState(false);
@@ -99,23 +99,73 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
     }
   };
 
+  /** Watches an import until it ends, showing how far it has got. Leaving the page does not stop the import. */
+  const follow = useCallback(
+    async (started: ImportJob, alive: () => boolean = () => true) => {
+      if (!api) return started;
+      let job = started;
+      setImportResult(job);
+      while (job.state === "running" && alive()) {
+        await new Promise((r) => setTimeout(r, 1000));
+        const res = await api.GET("/api/v1/workspaces/{ws}/collections/{id}/imports/{import}", {
+          params: { path: { ws: workspace, id: collectionId, import: job.id } },
+        });
+        if (!res.data) break;
+        job = res.data;
+        if (alive()) setImportResult(job);
+      }
+      return job;
+    },
+    [api, workspace, collectionId],
+  );
+
+  // An import started earlier is still shown when the page is opened again.
+  useEffect(() => {
+    if (!api) return;
+    let alive = true;
+    void (async () => {
+      const res = await api.GET("/api/v1/workspaces/{ws}/collections/{id}/imports", {
+        params: { path: { ws: workspace, id: collectionId } },
+      });
+      const running = res.data?.find((j) => j.state === "running");
+      if (!running || !alive) return;
+      setImporting(true);
+      await follow(running, () => alive);
+      if (alive) {
+        setImporting(false);
+        await load();
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [api, workspace, collectionId, follow, load]);
+
+  const runImport = async (volume: string, path: string) => {
+    if (!api) return null;
+    const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/import", {
+      params: { path: { ws: workspace, id: collectionId } },
+      body: { volume, path },
+    });
+    if (res.error || !res.data) {
+      toast.error(formatProblem(res.error, "Import failed"));
+      return null;
+    }
+    const job = await follow(res.data);
+    if (job.state === "failed") toast.error(job.error || "Import failed");
+    else toast.success(`${job.indexed} indexed, ${job.unchanged} unchanged`);
+    await load();
+    return job;
+  };
+
   const handleImport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!api || !volumeId.trim()) return;
+    if (!volumeId.trim()) return;
     setImporting(true);
     setImportResult(null);
+    setImportOpen(false);
     try {
-      const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/import", {
-        params: { path: { ws: workspace, id: collectionId } },
-        body: { volume: volumeId.trim(), path: volumePath.trim() || "/" },
-      });
-      if (res.error || !res.data) {
-        toast.error(formatProblem(res.error, "Import failed"));
-        return;
-      }
-      setImportResult(res.data);
-      toast.success(`Imported ${res.data.documents.length} document(s)`);
-      await load();
+      await runImport(volumeId.trim(), volumePath.trim().replace(/^\/+/, ""));
     } finally {
       setImporting(false);
     }
@@ -128,39 +178,24 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
     });
   };
 
+  // A passage from a file is shown only while the file exists, so an upload stays as long as its document.
   const handleUpload = async (files: File[]) => {
     if (!api) return;
     setImporting(true);
     setImportResult(null);
-    const total: Imported = { documents: [], left_out: [], incomplete: [] };
     try {
       for (const file of files) {
-        const target = { ws: workspace, volume: collectionId, path: file.name };
         const written = await api.PUT("/api/v1/workspaces/{ws}/files/{volume}/{path}", {
-          params: { path: target },
+          params: { path: { ws: workspace, volume: collectionId, path: file.name } },
           body: [],
           bodySerializer: () => file,
           headers: { "Content-Type": "application/octet-stream" },
         });
-        if (written.error) {
-          total.left_out.push({ path: file.name, reason: formatProblem(written.error, "Could not upload") });
-          continue;
-        }
-        const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/import", {
-          params: { path: { ws: workspace, id: collectionId } },
-          body: { volume: collectionId, path: file.name },
-        });
-        if (res.error || !res.data?.documents.length) await removeFile(file.name);
-        if (res.error || !res.data) {
-          total.left_out.push({ path: file.name, reason: formatProblem(res.error, "Could not read") });
-          continue;
-        }
-        total.documents.push(...res.data.documents);
-        total.left_out.push(...res.data.left_out);
-        total.incomplete.push(...res.data.incomplete);
+        if (written.error) toast.error(formatProblem(written.error, `Could not upload ${file.name}`));
       }
-      setImportResult(total);
-      await load();
+      // One import over the collection's folder: what has not changed is not read again.
+      const job = await runImport(collectionId, "");
+      for (const left of job?.left_out ?? []) await removeFile(left.path);
     } finally {
       setImporting(false);
     }
@@ -310,20 +345,25 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
         {importResult && (
           <div className="space-y-3 rounded-xl border border-border bg-card p-4 text-xs">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-foreground">Import summary</span>
+              <span className="flex items-center gap-2 font-semibold text-foreground">
+                {importResult.state === "running" && <Loader2 className="animate-spin text-accent" />}
+                {importResult.state === "running" ? `Importing ${importResult.done} of ${importResult.total}` : importResult.state === "failed" ? "Import stopped" : "Import summary"}
+              </span>
               <Button size="sm" variant="ghost" onClick={() => setImportResult(null)}>
                 Dismiss
               </Button>
             </div>
             <div className="flex flex-wrap gap-3">
-              <Badge tone="success">{importResult.documents.length} indexed</Badge>
-              {importResult.incomplete.length > 0 && (
-                <Badge tone="warning">{importResult.incomplete.length} incomplete</Badge>
+              <Badge tone="success">{importResult.indexed} indexed</Badge>
+              {importResult.unchanged > 0 && <Badge>{importResult.unchanged} unchanged</Badge>}
+              {importResult.incomplete_total > 0 && (
+                <Badge tone="warning">{importResult.incomplete_total} incomplete</Badge>
               )}
-              {importResult.left_out.length > 0 && (
-                <Badge tone="danger">{importResult.left_out.length} left out</Badge>
+              {importResult.left_out_total > 0 && (
+                <Badge tone="danger">{importResult.left_out_total} left out</Badge>
               )}
             </div>
+            {importResult.error && <p className="text-danger">{importResult.error}</p>}
             {importResult.incomplete.length > 0 && (
               <div className="space-y-1">
                 <div className="font-medium text-warning">Incomplete files (unread pages)</div>
@@ -437,7 +477,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
         <DialogContent title="Import from Data volume">
           <form onSubmit={handleImport} className="space-y-4">
             <p className="text-xs text-muted">
-              Reads PDF, Office, OpenDocument, HTML, CSV, JSON, images, and text (up to 32 files).
+              Reads PDF, Office, OpenDocument, HTML, CSV, JSON, images, and text (up to 2000 files).
               Large imports may take a few minutes.
             </p>
             <div className="space-y-1.5">
@@ -460,7 +500,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
             {importing && (
               <div className="flex items-center gap-2 rounded-md bg-surface px-3 py-2 text-xs text-muted">
                 <Loader2 className="animate-spin text-accent" />
-                <span>Reading and indexing files — this can take a few minutes…</span>
+                <span>Starting…</span>
               </div>
             )}
             <DialogFooter>

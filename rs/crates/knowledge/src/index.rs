@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 
-use crate::{Keywords, best_by_meaning, reciprocal_rank_fusion};
+use crate::{Bm25, Nearest, reciprocal_rank_fusion};
 
 /// A passage that matched, by its id, and how well (a score is only comparable with others of the same engine and kind).
 #[derive(Clone, Debug, PartialEq)]
@@ -70,25 +70,33 @@ pub struct Passage {
     pub embedding: Vec<f32>,
 }
 
-/// Scores whole collections in memory (BM25 for words, cosine for meaning). Right for a collection of up to tens of thousands of passages
-/// and for tests; a database engine takes over when that is too small.
+/// Scores collections held in memory (BM25 for words, cosine for meaning): for tests and small sets. The stores' adapter feeds the
+/// same scorers from the database.
 pub struct InMemory {
-    collections: HashMap<String, (Vec<Passage>, Keywords)>,
+    collections: HashMap<String, Vec<Passage>>,
 }
 
 impl InMemory {
     #[must_use]
     pub fn new(collections: impl IntoIterator<Item = (String, Vec<Passage>)>) -> Self {
-        let collections = collections
-            .into_iter()
-            .map(|(name, passages)| {
-                let texts: Vec<String> = passages.iter().map(|p| p.text.clone()).collect();
-                let keywords = Keywords::new(&texts);
-                (name, (passages, keywords))
-            })
-            .collect();
-        Self { collections }
+        Self {
+            collections: collections.into_iter().collect(),
+        }
     }
+
+    fn passages(&self, collection: &str) -> &[Passage] {
+        self.collections.get(collection).map_or(&[], Vec::as_slice)
+    }
+}
+
+fn hits(found: Vec<(&str, f64)>) -> Vec<Hit> {
+    found
+        .into_iter()
+        .map(|(chunk, score)| Hit {
+            chunk: chunk.to_owned(),
+            score,
+        })
+        .collect()
 }
 
 #[async_trait]
@@ -99,17 +107,11 @@ impl PassageIndex for InMemory {
         question: &str,
         limit: usize,
     ) -> Result<Vec<Hit>, IndexError> {
-        let Some((passages, keywords)) = self.collections.get(collection) else {
-            return Ok(vec![]);
-        };
-        Ok(keywords
-            .search(question, limit)
-            .into_iter()
-            .map(|(i, score)| Hit {
-                chunk: passages[i].id.clone(),
-                score,
-            })
-            .collect())
+        let mut scorer = Bm25::new(question);
+        for passage in self.passages(collection) {
+            scorer.add(passage.id.as_str(), &passage.text);
+        }
+        Ok(hits(scorer.best(limit)))
     }
 
     async fn by_meaning(
@@ -118,16 +120,10 @@ impl PassageIndex for InMemory {
         question: &[f32],
         limit: usize,
     ) -> Result<Vec<Hit>, IndexError> {
-        let Some((passages, _)) = self.collections.get(collection) else {
-            return Ok(vec![]);
-        };
-        let vectors: Vec<Vec<f32>> = passages.iter().map(|p| p.embedding.clone()).collect();
-        Ok(best_by_meaning(question, &vectors, limit)
-            .into_iter()
-            .map(|(i, score)| Hit {
-                chunk: passages[i].id.clone(),
-                score,
-            })
-            .collect())
+        let mut nearest = Nearest::new(question, limit);
+        for (order, passage) in self.passages(collection).iter().enumerate() {
+            nearest.add(order, passage.id.as_str(), &passage.embedding);
+        }
+        Ok(hits(nearest.best()))
     }
 }

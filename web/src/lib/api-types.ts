@@ -270,10 +270,44 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Index the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.
-         * @description At most 32 files of 20 MiB each, 100 MiB together. A file that cannot be read is left out and named; the others are indexed. The call waits while files are read.
+         * Start indexing the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.
+         * @description At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. A file that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.
          */
         post: operations["collections_import"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/collections/{id}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The collection's latest imports, newest first. For its owner. */
+        get: operations["collections_list_imports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/collections/{id}/imports/{import}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far one import has got. For the collection's owner. */
+        get: operations["collections_get_import"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1007,11 +1041,40 @@ export interface components {
             path: string;
             volume: string;
         };
-        Imported: {
-            documents: components["schemas"]["DocumentView"][];
+        /** @description An import of a volume's files, as far as it has got. */
+        ImportView: {
+            /** Format: int64 */
+            created_ms: number;
+            /** Format: int64 */
+            done: number;
+            /** @description Why a failed import stopped; what it had indexed stays. */
+            error: string;
+            /** Format: int64 */
+            finished_ms: number;
+            id: string;
             incomplete: components["schemas"]["Incomplete"][];
-            /** @description Files in the folder that were not indexed; every one is named. */
+            /** Format: int64 */
+            incomplete_total: number;
+            /** Format: int64 */
+            indexed: number;
+            /** @description The first files that were not indexed, and how many there are. */
             left_out: components["schemas"]["LeftOut"][];
+            /** Format: int64 */
+            left_out_total: number;
+            path: string;
+            /** @description `running`, `done` or `failed`. */
+            state: string;
+            /**
+             * Format: int64
+             * @description Files selected, and how many of them have been dealt with.
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description Files whose text had not changed since they were last indexed.
+             */
+            unchanged: number;
+            volume: string;
         };
         /** @description A file indexed without some of its pages. */
         Incomplete: {
@@ -2383,13 +2446,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description What was indexed and what was left out. */
-            201: {
+            /** @description The import has started. */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Imported"];
+                    "application/json": components["schemas"]["ImportView"];
                 };
             };
             /** @description Collection or volume not found. */
@@ -2399,8 +2462,76 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The document reader, Data or the model provider is not reachable. */
+            /** @description The collection is already being imported into. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Data is not reachable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    collections_list_imports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The imports. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportView"][];
+                };
+            };
+            /** @description Collection not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    collections_get_import: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                id: string;
+                import: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportView"];
+                };
+            };
+            /** @description No such import. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

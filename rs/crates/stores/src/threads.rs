@@ -68,7 +68,7 @@ pub enum Busy {
 }
 
 /// A run whose server has not said it is alive for this long was lost with it; it no longer holds its thread.
-const STALE_MS: i64 = 90 * 1000;
+pub(crate) const STALE_MS: i64 = 20 * 1000;
 
 /// One thing a run did, as it was written down.
 #[derive(Clone, Debug, PartialEq, Eq)]

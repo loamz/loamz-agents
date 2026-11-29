@@ -10,10 +10,10 @@ pub mod index;
 pub mod read;
 pub mod vector;
 
-pub use bm25::Keywords;
+pub use bm25::Bm25;
 pub use chunk::{Chunk, Chunker};
 pub use embed::{EmbedError, Embedder};
 pub use fuse::reciprocal_rank_fusion;
 pub use index::{Hit, InMemory, IndexError, Passage, PassageIndex, hybrid};
 pub use read::{DocumentReader, PlainText, ReadError, Readers, Text, extension};
-pub use vector::{best_by_meaning, cosine, normalize};
+pub use vector::{Nearest, cosine, normalize};

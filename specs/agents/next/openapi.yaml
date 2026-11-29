@@ -748,8 +748,8 @@ paths:
     post:
       tags:
       - knowledge
-      summary: 'Index the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.'
-      description: At most 32 files of 20 MiB each, 100 MiB together. A file that cannot be read is left out and named; the others are indexed. The call waits while files are read.
+      summary: 'Start indexing the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.'
+      description: At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. A file that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.
       operationId: collections_import
       parameters:
       - name: ws
@@ -769,16 +769,77 @@ paths:
               $ref: '#/components/schemas/Import'
         required: true
       responses:
-        '201':
-          description: What was indexed and what was left out.
+        '202':
+          description: The import has started.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Imported'
+                $ref: '#/components/schemas/ImportView'
         '404':
           description: Collection or volume not found.
+        '409':
+          description: The collection is already being imported into.
         '503':
-          description: The document reader, Data or the model provider is not reachable.
+          description: Data is not reachable.
+  /api/v1/workspaces/{ws}/collections/{id}/imports:
+    get:
+      tags:
+      - knowledge
+      summary: The collection's latest imports, newest first. For its owner.
+      operationId: collections_list_imports
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The imports.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ImportView'
+        '404':
+          description: Collection not found.
+  /api/v1/workspaces/{ws}/collections/{id}/imports/{import}:
+    get:
+      tags:
+      - knowledge
+      summary: How far one import has got. For the collection's owner.
+      operationId: collections_get_import
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: import
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The import.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportView'
+        '404':
+          description: No such import.
   /api/v1/workspaces/{ws}/collections/{id}/search:
     post:
       tags:
@@ -3032,26 +3093,75 @@ components:
         volume:
           type: string
       additionalProperties: false
-    Imported:
+    ImportView:
       type: object
+      description: An import of a volume's files, as far as it has got.
       required:
-      - documents
+      - id
+      - volume
+      - path
+      - state
+      - total
+      - done
+      - indexed
+      - unchanged
       - left_out
+      - left_out_total
       - incomplete
+      - incomplete_total
+      - error
+      - created_ms
+      - finished_ms
       properties:
-        documents:
-          type: array
-          items:
-            $ref: '#/components/schemas/DocumentView'
+        created_ms:
+          type: integer
+          format: int64
+        done:
+          type: integer
+          format: int64
+        error:
+          type: string
+          description: Why a failed import stopped; what it had indexed stays.
+        finished_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
         incomplete:
           type: array
           items:
             $ref: '#/components/schemas/Incomplete'
+        incomplete_total:
+          type: integer
+          format: int64
+          minimum: 0
+        indexed:
+          type: integer
+          format: int64
         left_out:
           type: array
           items:
             $ref: '#/components/schemas/LeftOut'
-          description: Files in the folder that were not indexed; every one is named.
+          description: The first files that were not indexed, and how many there are.
+        left_out_total:
+          type: integer
+          format: int64
+          minimum: 0
+        path:
+          type: string
+        state:
+          type: string
+          description: '`running`, `done` or `failed`.'
+        total:
+          type: integer
+          format: int64
+          description: Files selected, and how many of them have been dealt with.
+        unchanged:
+          type: integer
+          format: int64
+          description: Files whose text had not changed since they were last indexed.
+        volume:
+          type: string
     Incomplete:
       type: object
       description: A file indexed without some of its pages.

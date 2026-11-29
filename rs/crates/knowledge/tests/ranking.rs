@@ -2,7 +2,7 @@
 #![allow(clippy::expect_used, clippy::float_cmp)]
 
 use loamz_agents_knowledge::{
-    Chunker, Keywords, best_by_meaning, cosine, normalize, reciprocal_rank_fusion, vector,
+    Bm25, Chunker, Nearest, cosine, normalize, reciprocal_rank_fusion, vector,
 };
 
 #[test]
@@ -39,13 +39,23 @@ fn a_question_finds_the_passages_with_its_words_best_first() {
     ]
     .map(String::from)
     .to_vec();
-    let found = Keywords::new(&passages).search("orange", 3);
+    let asked = |question: &str| {
+        let mut scorer = Bm25::new(question);
+        for (i, passage) in passages.iter().enumerate() {
+            scorer.add(i, passage);
+        }
+        scorer
+            .best(3)
+            .into_iter()
+            .map(|(i, _)| i)
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
-        found.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+        asked("orange"),
         vec![2, 0],
         "the passage with the word twice first; the one without it left out"
     );
-    assert!(Keywords::new(&passages).search("zebra", 3).is_empty());
+    assert!(asked("zebra").is_empty());
 }
 
 #[test]
@@ -58,13 +68,17 @@ fn vectors_compare_by_meaning_and_the_best_k_come_without_sorting_everything() {
     assert_eq!(cosine(&a, &[1.0]), -1.0);
     assert_eq!(vector::from_bytes(&vector::to_bytes(&a)), a);
     assert_eq!(normalize(vec![0.0, 0.0]), vec![0.0, 0.0]);
-    let all = vec![
+    let all = [
         c.clone(),
         normalize(vec![1.0, 0.2, 0.0]),
         b.clone(),
         normalize(vec![0.5, 1.0, 0.0]),
     ];
-    let best = best_by_meaning(&a, &all, 2);
+    let mut nearest = Nearest::new(&a, 2);
+    for (i, v) in all.iter().enumerate() {
+        nearest.add(i, i, v);
+    }
+    let best = nearest.best();
     assert_eq!(best.iter().map(|(i, _)| *i).collect::<Vec<_>>(), vec![2, 3]);
 }
 

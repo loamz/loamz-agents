@@ -12,8 +12,12 @@ use axum::{
     http::StatusCode,
 };
 use loamz_agents_knowledge::{Chunker, DocumentReader, Embedder, ReadError, normalize};
-use loamz_agents_stores::{Collection, Document, IndexedDocument, Knowledge, Match, Saved, Search};
+use loamz_agents_stores::{
+    Collection, Document, ImportJob, Imports, IndexedDocument, Knowledge, Match, Progress, Saved,
+    Search,
+};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
@@ -25,10 +29,12 @@ use crate::{
 };
 
 const MAX_TEXT: usize = 128 * 1024;
-const MAX_FILES: usize = 32;
-/// All the files of one import together.
-const MAX_IMP_BYTES: usize = 100 * 1024 * 1024;
-/// Passages one document may become: a collection is searched in memory, so this bounds it.
+const MAX_FILES: usize = 2000;
+/// How many files left out, and how many read in part, an import names; the counts are of all of them.
+const MAX_NAMED: usize = 200;
+/// How often a running import says it is alive.
+const IMPORT_BEAT: Duration = Duration::from_secs(5);
+/// Passages one document may become.
 const MAX_PASSAGES: usize = 1000;
 const MAX_EMBED_BATCH: usize = 32;
 
@@ -38,6 +44,9 @@ pub struct KnowledgeApi {
     pub embedder: Arc<dyn Embedder>,
     /// Turns the files of an import into text.
     pub reader: Arc<dyn DocumentReader>,
+    pub imports: Imports,
+    /// How many imports are read at once on this server; the others wait their turn.
+    pub importing: Arc<Semaphore>,
 }
 
 #[derive(IntoParams, Deserialize)]
@@ -52,6 +61,14 @@ struct CollectionPath {
 #[allow(dead_code)]
 struct WorkspacePath {
     ws: String,
+}
+
+#[derive(IntoParams, Deserialize)]
+#[into_params(parameter_in = Path)]
+struct ImportPath {
+    ws: String,
+    id: String,
+    import: String,
 }
 
 #[derive(IntoParams, Deserialize)]
@@ -320,112 +337,236 @@ async fn delete_document(
 }
 
 /// A file an import did not index, and why.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 struct LeftOut {
     path: String,
     reason: String,
 }
 
 /// A file indexed without some of its pages.
-#[derive(Serialize, ToSchema)]
+#[derive(Serialize, Deserialize, ToSchema)]
 struct Incomplete {
     path: String,
     unread_pages: Vec<u32>,
 }
 
+/// What an import has to say about files that did not go in whole.
+#[derive(Default, Serialize, Deserialize)]
+struct Report {
+    left_out: Vec<LeftOut>,
+    left_out_total: u64,
+    incomplete: Vec<Incomplete>,
+    incomplete_total: u64,
+}
+
+/// An import of a volume's files, as far as it has got.
 #[derive(Serialize, ToSchema)]
-struct Imported {
-    documents: Vec<DocumentView>,
-    /// Files in the folder that were not indexed; every one is named.
+struct ImportView {
+    id: String,
+    volume: String,
+    path: String,
+    /// `running`, `done` or `failed`.
+    state: String,
+    /// Files selected, and how many of them have been dealt with.
+    total: i64,
+    done: i64,
+    indexed: i64,
+    /// Files whose text had not changed since they were last indexed.
+    unchanged: i64,
+    /// The first files that were not indexed, and how many there are.
     left_out: Vec<LeftOut>,
+    left_out_total: u64,
     incomplete: Vec<Incomplete>,
+    incomplete_total: u64,
+    /// Why a failed import stopped; what it had indexed stays.
+    error: String,
+    created_ms: i64,
+    finished_ms: i64,
 }
 
-/// What the files of an import became.
-struct Gathered {
-    docs: Vec<IndexedDocument>,
-    left_out: Vec<LeftOut>,
-    incomplete: Vec<Incomplete>,
+impl From<ImportJob> for ImportView {
+    fn from(job: ImportJob) -> Self {
+        let report: Report = serde_json::from_str(&job.report).unwrap_or_default();
+        Self {
+            id: job.id,
+            volume: job.volume,
+            path: job.path,
+            state: job.state,
+            total: job.total,
+            done: job.done,
+            indexed: job.indexed,
+            unchanged: job.unchanged,
+            left_out: report.left_out,
+            left_out_total: report.left_out_total,
+            incomplete: report.incomplete,
+            incomplete_total: report.incomplete_total,
+            error: job.error,
+            created_ms: job.created_ms,
+            finished_ms: job.finished_ms,
+        }
+    }
 }
 
-/// Reads and indexes each selected file of `volume`, one after another. A file that cannot be read is left out and named; a service
-/// that cannot be reached stops the import.
-async fn gather(
-    api: &KnowledgeApi,
-    files: &dyn Files,
-    access: &Access<'_>,
-    volume: &str,
-    selected: Vec<FileEntry>,
-) -> Result<Gathered> {
-    let (mut docs, mut left_out, mut incomplete) = (Vec::new(), Vec::new(), Vec::new());
-    let mut remaining = MAX_IMP_BYTES;
-    for file in selected {
-        let mut leave = |reason: &str| {
-            left_out.push(LeftOut {
-                path: file.path.clone(),
-                reason: reason.to_owned(),
-            });
+/// One import being worked on: whose it is, where its files are and what it may read them with.
+struct Importing {
+    api: KnowledgeApi,
+    files: Arc<dyn Files>,
+    workspace: String,
+    owner: String,
+    token: String,
+    collection: String,
+    job: String,
+    volume: String,
+}
+
+/// What became of one file.
+enum Outcome {
+    Indexed(Box<IndexedDocument>, Vec<u32>),
+    Unchanged(Vec<u32>),
+    LeftOut(String),
+}
+
+impl Importing {
+    /// One file, read and indexed. A file that cannot be read is left out and said why; a service that cannot be reached ends the
+    /// import.
+    async fn one(&self, file: &FileEntry) -> Result<Outcome> {
+        if !self.api.reader.reads(&file.path) {
+            return Ok(Outcome::LeftOut("not a kind of file that is read".into()));
+        }
+        if usize::try_from(file.size).map_or(true, |size| size > MAX_FILE_BYTES) {
+            return Ok(Outcome::LeftOut("too large".into()));
+        }
+        let access = Access {
+            workspace: &self.workspace,
+            token: &self.token,
+            catalogs: None,
         };
-        if !api.reader.reads(&file.path) {
-            leave("not a kind of file that is read");
-            continue;
-        }
-        if usize::try_from(file.size).map_or(true, |size| size > MAX_FILE_BYTES.min(remaining)) {
-            leave("too large");
-            continue;
-        }
-        let bytes = files
-            .read(access, volume, &file.path, remaining.min(MAX_FILE_BYTES))
+        let bytes = self
+            .files
+            .read(&access, &self.volume, &file.path, MAX_FILE_BYTES)
             .await?;
-        remaining -= bytes.len();
-        let read = match api.reader.read(&file.path, bytes).await {
+        let read = match self.api.reader.read(&file.path, bytes).await {
             Ok(read) => read,
-            Err(ReadError::Unreadable(why)) => {
-                leave(&why);
-                continue;
-            }
+            Err(ReadError::Unreadable(why)) => return Ok(Outcome::LeftOut(why)),
             Err(ReadError::Unavailable(why)) => return Err(Error::Unavailable(why)),
         };
+        let known = self
+            .api
+            .store
+            .indexed_hash(
+                &self.collection,
+                &self.volume,
+                &file.path,
+                self.api.embedder.model(),
+            )
+            .await?;
+        if known.is_some_and(|hash| hash == IndexedDocument::hash(&read.text)) {
+            return Ok(Outcome::Unchanged(read.unread_pages));
+        }
         match index(
-            api.embedder.as_ref(),
+            self.api.embedder.as_ref(),
             &file.path,
             &read.text,
-            volume,
+            &self.volume,
             &file.path,
         )
         .await
         {
-            Ok(doc) => docs.push(doc),
-            Err(Error::Invalid(why)) => {
-                leave(&why);
-                continue;
-            }
-            Err(other) => return Err(other),
-        }
-        if !read.unread_pages.is_empty() {
-            incomplete.push(Incomplete {
-                path: file.path.clone(),
-                unread_pages: read.unread_pages,
-            });
+            Ok(doc) => Ok(Outcome::Indexed(Box::new(doc), read.unread_pages)),
+            Err(Error::Invalid(why)) => Ok(Outcome::LeftOut(why)),
+            Err(other) => Err(other),
         }
     }
-    Ok(Gathered {
-        docs,
-        left_out,
-        incomplete,
-    })
+
+    /// Every file in turn, each saved as soon as it is read, so that what is done stays done.
+    async fn all(&self, selected: Vec<FileEntry>) -> Result<()> {
+        let mut report = Report::default();
+        let mut at = Progress::default();
+        for file in selected {
+            let (unread, left_out) = match self.one(&file).await? {
+                Outcome::Indexed(doc, unread) => {
+                    // The collection can be deleted while it is being filled.
+                    self.api
+                        .store
+                        .replace_documents(
+                            &self.workspace,
+                            &self.owner,
+                            &self.collection,
+                            std::slice::from_ref(&doc),
+                        )
+                        .await?
+                        .ok_or(Error::NotFound)?;
+                    at.indexed += 1;
+                    (unread, None)
+                }
+                Outcome::Unchanged(unread) => {
+                    at.unchanged += 1;
+                    (unread, None)
+                }
+                Outcome::LeftOut(reason) => (vec![], Some(reason)),
+            };
+            if let Some(reason) = left_out {
+                report.left_out_total += 1;
+                if report.left_out.len() < MAX_NAMED {
+                    report.left_out.push(LeftOut {
+                        path: file.path.clone(),
+                        reason,
+                    });
+                }
+            }
+            if !unread.is_empty() {
+                report.incomplete_total += 1;
+                if report.incomplete.len() < MAX_NAMED {
+                    report.incomplete.push(Incomplete {
+                        path: file.path,
+                        unread_pages: unread,
+                    });
+                }
+            }
+            at.done += 1;
+            let written = serde_json::to_string(&report).map_err(|_| Error::Internal)?;
+            self.api.imports.progress(&self.job, at, &written).await?;
+        }
+        Ok(())
+    }
+
+    /// Runs the job to its end, saying all along that it is alive, also while it waits its turn.
+    async fn run(self, selected: Vec<FileEntry>) {
+        let (imports, job) = (self.api.imports.clone(), self.job.clone());
+        let beating = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(IMPORT_BEAT).await;
+                if let Err(error) = imports.beat(&job).await {
+                    tracing::warn!(%error, "could not say an import is alive");
+                }
+            }
+        });
+        let result = match self.api.importing.clone().acquire_owned().await {
+            Ok(_turn) => self.all(selected).await,
+            Err(_) => Err(Error::Internal),
+        };
+        beating.abort();
+        let why = result.err().map(|error| match error {
+            Error::Unauthorized => "your sign-in expired; import again to continue".to_owned(),
+            Error::NotFound => "the collection or a file is gone".to_owned(),
+            other => other.to_string(),
+        });
+        if let Err(error) = self.api.imports.finish(&self.job, why.as_deref()).await {
+            tracing::error!(%error, "could not record how an import ended");
+        }
+    }
 }
 
 #[utoipa::path(post, path = "/api/v1/workspaces/{ws}/collections/{id}/import", operation_id = "collections_import", tag = "knowledge", params(CollectionPath), request_body = Import,
-    summary = "Index the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.",
-    description = "At most 32 files of 20 MiB each, 100 MiB together. A file that cannot be read is left out and named; the others are indexed. The call waits while files are read.",
-    responses((status = 201, description = "What was indexed and what was left out.", body = Imported), (status = 404, description = "Collection or volume not found."), (status = 503, description = "The document reader, Data or the model provider is not reachable.")))]
+    summary = "Start indexing the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.",
+    description = "At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. A file that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.",
+    responses((status = 202, description = "The import has started.", body = ImportView), (status = 404, description = "Collection or volume not found."), (status = 409, description = "The collection is already being imported into."), (status = 503, description = "Data is not reachable.")))]
 async fn import(
     m: Member,
     Path(p): Path<CollectionPath>,
     State(app): State<Shared>,
     req: std::result::Result<Json<Import>, JsonRejection>,
-) -> Result<(StatusCode, Json<Imported>)> {
+) -> Result<(StatusCode, Json<ImportView>)> {
     let api = &app.knowledge;
     if p.ws != m.ws {
         return Err(Error::NotFound);
@@ -445,7 +586,7 @@ async fn import(
     if !prefix.is_empty() && !clean_path(prefix) {
         return Err(Error::Invalid("invalid folder path".into()));
     }
-    let files = app.files.as_ref().ok_or_else(|| {
+    let files = app.files.clone().ok_or_else(|| {
         Error::Invalid(
             "this server keeps no files to import; add the text of a document instead".into(),
         )
@@ -474,24 +615,61 @@ async fn import(
             "import at most {MAX_FILES} files at once: name a smaller folder"
         )));
     }
-    let Gathered {
-        docs,
-        left_out,
-        incomplete,
-    } = gather(api, files.as_ref(), &access, &req.volume, selected).await?;
-    let saved = api
-        .store
-        .replace_documents(&m.ws, &m.caller.subject, &p.id, &docs)
+    let total = i64::try_from(selected.len()).map_err(|_| Error::Internal)?;
+    let job = api
+        .imports
+        .start(&m.ws, &p.id, &m.caller.subject, &req.volume, prefix, total)
+        .await?
+        .ok_or_else(|| Error::Conflict("the collection is already being imported into".into()))?;
+    let work = Importing {
+        api: api.clone(),
+        files,
+        workspace: m.ws.clone(),
+        owner: m.caller.subject.clone(),
+        token,
+        collection: p.id,
+        job: job.id.clone(),
+        volume: req.volume,
+    };
+    tokio::spawn(work.run(selected));
+    Ok((StatusCode::ACCEPTED, Json(job.into())))
+}
+
+#[utoipa::path(get, path = "/api/v1/workspaces/{ws}/collections/{id}/imports", operation_id = "collections_list_imports", tag = "knowledge", params(CollectionPath),
+    summary = "The collection's latest imports, newest first. For its owner.",
+    responses((status = 200, description = "The imports.", body = [ImportView]), (status = 404, description = "Collection not found.")))]
+async fn imports(
+    m: Member,
+    Path(p): Path<CollectionPath>,
+    State(app): State<Shared>,
+) -> Result<Json<Vec<ImportView>>> {
+    if p.ws != m.ws {
+        return Err(Error::NotFound);
+    }
+    collection(&app.knowledge, &m, &p.id, true).await?;
+    let jobs = app.knowledge.imports.list(&p.id).await?;
+    Ok(Json(jobs.into_iter().map(Into::into).collect()))
+}
+
+#[utoipa::path(get, path = "/api/v1/workspaces/{ws}/collections/{id}/imports/{import}", operation_id = "collections_get_import", tag = "knowledge", params(ImportPath),
+    summary = "How far one import has got. For the collection's owner.",
+    responses((status = 200, description = "The import.", body = ImportView), (status = 404, description = "No such import.")))]
+async fn import_status(
+    m: Member,
+    Path(p): Path<ImportPath>,
+    State(app): State<Shared>,
+) -> Result<Json<ImportView>> {
+    if p.ws != m.ws {
+        return Err(Error::NotFound);
+    }
+    collection(&app.knowledge, &m, &p.id, true).await?;
+    let job = app
+        .knowledge
+        .imports
+        .get(&p.id, &p.import)
         .await?
         .ok_or(Error::NotFound)?;
-    Ok((
-        StatusCode::CREATED,
-        Json(Imported {
-            documents: saved.into_iter().map(Into::into).collect(),
-            left_out,
-            incomplete,
-        }),
-    ))
+    Ok(Json(job.into()))
 }
 
 async fn allowed_files(
@@ -645,11 +823,24 @@ pub fn routes() -> Routes {
         .post(&docs, add)
         .delete(&format!("{docs}/{{doc}}"), delete_document)
         .post(&format!("{one}/import"), import)
+        .get(&format!("{one}/imports"), imports)
+        .get(&format!("{one}/imports/{{import}}"), import_status)
         .post(&format!("{one}/search"), search)
 }
 
 #[derive(OpenApi)]
-#[openapi(paths(list, create, delete, documents, add, delete_document, import, search))]
+#[openapi(paths(
+    list,
+    create,
+    delete,
+    documents,
+    add,
+    delete_document,
+    import,
+    imports,
+    import_status,
+    search
+))]
 pub struct Doc;
 
 pub(crate) struct SearchTool {

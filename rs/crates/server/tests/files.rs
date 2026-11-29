@@ -141,21 +141,17 @@ async fn files_are_written_imported_and_stay_inside_their_workspace() {
         .as_str()
         .expect("collection")
         .to_owned();
-    let imported = s
-        .call(
-            "POST",
-            &format!("{one}/collections/{collection}/import"),
-            Some(&ana),
-            Some(json!({"volume": "docs", "path": "flowers"})),
-        )
-        .await;
-    assert_eq!(imported.status, StatusCode::CREATED, "{}", imported.body);
+    let job = common::imported(
+        &s,
+        &format!("{one}/collections/{collection}"),
+        &ana,
+        json!({"volume": "docs", "path": "flowers"}),
+    )
+    .await;
     assert_eq!(
-        imported.json()["documents"]
-            .as_array()
-            .expect("documents")
-            .len(),
-        2
+        (&job["state"], &job["indexed"]),
+        (&json!("done"), &json!(2)),
+        "{job}"
     );
     let search = async || {
         s.call(

@@ -20,7 +20,7 @@ export type MemberView = components["schemas"]["MemberView"];
 
 export type CollectionView = components["schemas"]["CollectionView"];
 export type DocumentView = components["schemas"]["DocumentView"];
-export type Imported = components["schemas"]["Imported"];
+export type ImportJob = components["schemas"]["ImportView"];
 export type PassageView = components["schemas"]["PassageView"];
 
 export type McpConnection = components["schemas"]["McpConnection"];

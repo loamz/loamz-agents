@@ -9,13 +9,10 @@
 
 use sqlx::{AssertSqlSafe, Row};
 
-use crate::{Db, DbError, audit, clock::now_ms};
+use crate::{Db, DbError, audit, clock::now_ms, threads::STALE_MS};
 
 /// The name left where a person's was.
 pub const ERASED: &str = "erased";
-
-/// A conversation run whose server has been silent this long is lost, not going.
-const STALE_MS: i64 = 90 * 1000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Erased {
@@ -62,7 +59,7 @@ const UNPUBLISHED: [&str; 3] = [
 ];
 
 /// Where their name stays on something the workspace keeps.
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "DELETE FROM members WHERE workspace = $1 AND subject = $2",
     "UPDATE members SET added_by = 'erased' WHERE workspace = $1 AND added_by = $2",
     "UPDATE workspaces SET created_by = 'erased' WHERE id = $1 AND created_by = $2",
@@ -74,6 +71,7 @@ const NAMES: [&str; 13] = [
     "UPDATE workflows SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE connections SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE collections SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
+    "UPDATE import_jobs SET owner = 'erased' WHERE owner = $2 AND collection_id IN (SELECT id FROM collections WHERE workspace = $1)",
     "UPDATE budgets SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
     "UPDATE workflow_identities SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
 ];

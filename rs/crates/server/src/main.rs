@@ -16,8 +16,8 @@ use loamz_agents_server::{
     web::{Exa, Web},
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Connections, Db, Directory, Eraser, Feed, Identities, Knowledge,
-    Skills, Threads, Workflows,
+    Agents, Audit, Budgets, Bus, Connections, Db, Directory, Eraser, Feed, Identities, Imports,
+    Knowledge, Skills, Threads, Workflows,
 };
 use loamz_sandbox::HttpCodeRunner;
 use tracing_subscriber::{
@@ -270,6 +270,8 @@ async fn serve() -> Result<(), String> {
         knowledge: KnowledgeApi {
             reader: Arc::new(reader_settings()?),
             store: Knowledge::new(db.clone()),
+            imports: Imports::new(db.clone()),
+            importing: Arc::new(tokio::sync::Semaphore::new(2)),
             embedder: Arc::new(OpenAiEmbedder::new(&base, key.clone(), &embedding_model)),
         },
         mcp: Arc::new(loamz_agents_server::mcp::Mcp::configured(
