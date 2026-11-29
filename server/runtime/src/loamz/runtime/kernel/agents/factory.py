@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from loamz.runtime.kernel.context.compaction.pipeline import CompactionPipeline
@@ -95,6 +96,10 @@ def create_assistant_agent(
     reasoning: ReasoningEffort | None = None,
     channel: ChannelMemberConfig | None = None,
     summarizer: object | None = None,
+    execution_budget: object | None = None,
+    tool_risk_cap: ToolRisk | None = None,
+    audit_denial: Callable[[str, str], Awaitable[None]] | None = None,
+    version: str | None = None,
 ) -> ReActAgent:
     """Create a configured ``ReActAgent`` (a ``ChannelMemberAgent`` when ``channel`` is given: one that
     lives in channels, woken by what is said there and choosing whether to answer).
@@ -177,6 +182,10 @@ def create_assistant_agent(
         "approval_required_risk": approval_required_risk,
         "middleware": MiddlewarePipeline(list(middleware or [])),
         "reasoning": reasoning,
+        "execution_budget": execution_budget,
+        "tool_risk_cap": tool_risk_cap,
+        "audit_denial": audit_denial,
+        "version": version,
     }
     if channel is not None:
         from loamz.runtime.kernel.agents.channel import ChannelMemberAgent

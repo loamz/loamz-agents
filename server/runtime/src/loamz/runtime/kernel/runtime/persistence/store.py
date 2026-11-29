@@ -230,6 +230,16 @@ class RuntimeStore(Channels, Accounts):
                 _schema_entry_data,
                 _schema_engagement,
                 _schema_chat,
+                """
+                CREATE TABLE rt_spend_reservations (
+                    run_id TEXT NOT NULL REFERENCES rt_runs(run_id) ON DELETE CASCADE,
+                    effect_id TEXT NOT NULL,
+                    cost_micros BIGINT NOT NULL,
+                    PRIMARY KEY (run_id, effect_id)
+                );
+                ALTER TABLE rt_signal_claims ADD COLUMN run_id TEXT;
+                CREATE INDEX rt_signal_claims_run ON rt_signal_claims (run_id);
+                """,
             ],
         )
 
@@ -345,6 +355,15 @@ class RuntimeStore(Channels, Accounts):
             entry.dedup_key,
         )
         if entry.spend is not None:
+            tree = await tx.fetchone("SELECT tree_id FROM rt_runs WHERE run_id = ?", run_id)
+            if tree:
+                await tx.lock(f"runtime-spend:{tree['tree_id']}")
+            if entry.spend_reservation is not None:
+                await tx.execute(
+                    "DELETE FROM rt_spend_reservations WHERE run_id = ? AND effect_id = ?",
+                    run_id,
+                    entry.spend_reservation,
+                )
             await tx.execute(
                 "INSERT INTO rt_spend (tree_id, tokens, cost_micros, turns) "
                 "SELECT tree_id, ?, ?, ? FROM rt_runs WHERE run_id = ? "
@@ -1211,9 +1230,10 @@ class RuntimeStore(Channels, Accounts):
                 return None
             await tx.execute("DELETE FROM rt_signals WHERE id = ?", row["id"])
             await tx.execute(
-                "INSERT INTO rt_signal_claims (claim_id, payload_json) VALUES (?, ?)",
+                "INSERT INTO rt_signal_claims (claim_id, payload_json, run_id) VALUES (?, ?, ?)",
                 claim_id,
                 row["payload_json"],
+                str(run_id),
             )
             return json.loads(row["payload_json"])
 
@@ -1279,6 +1299,38 @@ class RuntimeStore(Channels, Accounts):
 
         return await self._tx(do)
 
+    async def reserve_spend(
+        self, run_id: RunId, effect_id: str, cost_micros: int, cap_micros: int
+    ) -> bool:
+        async def do(tx: Tx) -> bool:
+            run = await tx.fetchone("SELECT tree_id FROM rt_runs WHERE run_id = ?", str(run_id))
+            if run is None:
+                return False
+            tree = run["tree_id"]
+            await tx.lock(f"runtime-spend:{tree}")
+            held = await tx.fetchone(
+                "SELECT COALESCE(SUM(s.cost_micros), 0) AS reserved "
+                "FROM rt_spend_reservations s JOIN rt_runs r ON r.run_id = s.run_id "
+                "WHERE r.tree_id = ?",
+                tree,
+            )
+            spent = await tx.fetchone("SELECT cost_micros FROM rt_spend WHERE tree_id = ?", tree)
+            total = int(held["reserved"] if held else 0) + int(spent["cost_micros"] if spent else 0)
+            if total + cost_micros > cap_micros:
+                return False
+            # An orphaned call may have been billed. Do not dispatch it again.
+            return bool(
+                await tx.execute(
+                    "INSERT INTO rt_spend_reservations (run_id, effect_id, cost_micros) "
+                    "VALUES (?, ?, ?) ON CONFLICT (run_id, effect_id) DO NOTHING",
+                    str(run_id),
+                    effect_id,
+                    cost_micros,
+                )
+            )
+
+        return await self._tx(do)
+
     async def tree_spend(self, run_id: RunId) -> Spend:
         async def do(tx: Tx) -> Spend:
             row = await tx.fetchone(
@@ -1310,7 +1362,13 @@ class RuntimeStore(Channels, Accounts):
             agents = {r["agent"] for r in rows}
             for r in rows:
                 run_id = r["run_id"]
-                for table in ("rt_events", "rt_run_wake", "rt_signals"):
+                for table in (
+                    "rt_events",
+                    "rt_run_wake",
+                    "rt_signals",
+                    "rt_signal_claims",
+                    "rt_spend_reservations",
+                ):
                     await tx.execute(f"DELETE FROM {table} WHERE run_id = ?", run_id)
                 await tx.execute("DELETE FROM rt_spawns WHERE child_run_id = ?", run_id)
                 await tx.execute("DELETE FROM rt_run_accounts WHERE run_id = ?", run_id)
@@ -1332,6 +1390,8 @@ class RuntimeStore(Channels, Accounts):
                         f"channel:{ch['channel']}",
                     )
                 await tx.execute("DELETE FROM rt_accounts WHERE account = ?", f"tenant:{tenant}")
+                await tx.execute("DELETE FROM rt_inbox WHERE tenant = ?", tenant)
+                await tx.execute("DELETE FROM rt_dead_letters WHERE tenant = ?", tenant)
             await tx.execute(
                 "DELETE FROM rt_spend WHERE tree_id NOT IN (SELECT tree_id FROM rt_runs)"
             )
@@ -1359,7 +1419,13 @@ class RuntimeStore(Channels, Accounts):
                 cutoff,
             )
             for r in old:
-                for table in ("rt_events", "rt_run_wake", "rt_signals"):
+                for table in (
+                    "rt_events",
+                    "rt_run_wake",
+                    "rt_signals",
+                    "rt_signal_claims",
+                    "rt_spend_reservations",
+                ):
                     await tx.execute(f"DELETE FROM {table} WHERE run_id = ?", r["run_id"])
                 await tx.execute("DELETE FROM rt_runs WHERE run_id = ?", r["run_id"])
             await tx.execute(

@@ -97,6 +97,16 @@
             "title": "Instructions",
             "type": "string"
           },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "look": {
             "anyOf": [
               {
@@ -125,6 +135,16 @@
             "title": "Name",
             "type": "string"
           },
+          "risk_tier": {
+            "default": "low",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
+          },
           "role": {
             "default": "",
             "maxLength": 160,
@@ -150,6 +170,37 @@
           "name"
         ],
         "title": "AgentIn",
+        "type": "object"
+      },
+      "AgentLimits": {
+        "description": "A run's ceilings. An agent may only reduce its workspace's limits.",
+        "properties": {
+          "max_cost_usd": {
+            "default": 1.0,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000.0,
+            "title": "Max Cost Usd",
+            "type": "number"
+          },
+          "max_steps": {
+            "default": 20,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Steps",
+            "type": "integer"
+          },
+          "tool_risk": {
+            "default": "high",
+            "enum": [
+              "safe",
+              "high",
+              "critical"
+            ],
+            "title": "Tool Risk",
+            "type": "string"
+          }
+        },
+        "title": "AgentLimits",
         "type": "object"
       },
       "AgentList": {
@@ -249,6 +300,16 @@
             ],
             "title": "Last Message"
           },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "look": {
             "anyOf": [
               {
@@ -274,6 +335,11 @@
             "title": "Name",
             "type": "string"
           },
+          "owner": {
+            "default": "",
+            "title": "Owner",
+            "type": "string"
+          },
           "pinned_at": {
             "anyOf": [
               {
@@ -285,6 +351,27 @@
               }
             ],
             "title": "Pinned At"
+          },
+          "published_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Version"
+          },
+          "risk_tier": {
+            "default": "low",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "title": "Risk Tier",
+            "type": "string"
           },
           "role": {
             "title": "Role",
@@ -300,6 +387,16 @@
               }
             ],
             "title": "Sees"
+          },
+          "status": {
+            "default": "draft",
+            "enum": [
+              "draft",
+              "published",
+              "retired"
+            ],
+            "title": "Status",
+            "type": "string"
           },
           "thread_id": {
             "anyOf": [
@@ -401,6 +498,16 @@
             ],
             "title": "Instructions"
           },
+          "limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentLimits"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "look": {
             "anyOf": [
               {
@@ -435,6 +542,22 @@
               }
             ],
             "title": "Name"
+          },
+          "risk_tier": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "medium",
+                  "high"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Risk Tier"
           },
           "role": {
             "anyOf": [
@@ -3969,6 +4092,24 @@
         "title": "Preferences",
         "type": "object"
       },
+      "PublishBody": {
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "PublishBody",
+        "type": "object"
+      },
       "QueryRequest": {
         "properties": {
           "document": {
@@ -4175,6 +4316,9 @@
             ],
             "title": "Error"
           },
+          "limits": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
           "llm_calls": {
             "default": 0,
             "title": "Llm Calls",
@@ -4250,6 +4394,23 @@
           "items"
         ],
         "title": "RunDetails",
+        "type": "object"
+      },
+      "RunLimits": {
+        "properties": {
+          "max_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Usd"
+          }
+        },
+        "title": "RunLimits",
         "type": "object"
       },
       "SaveFileRequest": {
@@ -7518,6 +7679,100 @@
         ]
       }
     },
+    "/api/v1/agents/{agent_id}/publish": {
+      "post": {
+        "operationId": "publish_agent_api_v1_agents__agent_id__publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{agent_id}/retire": {
+      "post": {
+        "operationId": "retire_agent_api_v1_agents__agent_id__retire_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retire Agent",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
     "/api/v1/agents/{agent_id}/thread": {
       "post": {
         "operationId": "open_agent_thread_api_v1_agents__agent_id__thread_post",
@@ -7555,6 +7810,53 @@
           }
         },
         "summary": "Open Agent Thread",
+        "tags": [
+          "agents"
+        ]
+      }
+    },
+    "/api/v1/agents/{agent_id}/versions": {
+      "get": {
+        "operationId": "agent_versions_api_v1_agents__agent_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "title": "Agent Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "additionalProperties": true,
+                    "type": "object"
+                  },
+                  "title": "Response Agent Versions Api V1 Agents  Agent Id  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Versions",
         "tags": [
           "agents"
         ]
@@ -8298,6 +8600,181 @@
         "summary": "Text To Speech",
         "tags": [
           "audio"
+        ]
+      }
+    },
+    "/api/v1/audit": {
+      "get": {
+        "operationId": "events_api_v1_audit_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "who",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Who"
+            }
+          },
+          {
+            "in": "query",
+            "name": "what",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "What"
+            }
+          },
+          {
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Until"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "json",
+              "enum": [
+                "json",
+                "ndjson"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Events Api V1 Audit Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events",
+        "tags": [
+          "audit"
         ]
       }
     },
@@ -14601,6 +15078,98 @@
         "summary": "Restore Version",
         "tags": [
           "workspace"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace}/agent-limits": {
+      "get": {
+        "operationId": "get_limits_api_v1_workspaces__workspace__agent_limits_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Limits",
+        "tags": [
+          "audit"
+        ]
+      },
+      "put": {
+        "operationId": "put_limits_api_v1_workspaces__workspace__agent_limits_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "title": "Workspace",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentLimits"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentLimits"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Limits",
+        "tags": [
+          "audit"
         ]
       }
     },

@@ -4,12 +4,10 @@ real MCP with the credential the broker exchanged for that product's audience (n
 from __future__ import annotations
 
 import json
-import threading
-import time
+from functools import partial
 from pathlib import Path
 
 import httpx
-import uvicorn
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -18,6 +16,7 @@ from loamz.runtime.auth.types import AsUser, Auth
 from loamz.runtime.kernel.tools import ToolRisk
 from loamz.runtime.kernel.types.run import RunScope
 from loamz.runtime.kernel.types.user import UserCtx
+from loamz.runtime.toolkit.mcp.client import MCPClient
 from loamz.server.agents.bootstrap.products import ProductTools
 from loamz.server.agents.bootstrap.settings import ProductsSettings
 from loamz.server.agents.features.conversations.chat.builtin import tools_for
@@ -60,48 +59,6 @@ class Seen:
             headers = dict(scope["headers"])
             self.seen.append(headers.get(b"authorization", b"").decode())
         await self.app(scope, receive, send)
-
-
-class Echo:
-    """A real MCP server (streamable HTTP) that records the Authorization header of every request."""
-
-    def __init__(self) -> None:
-        self.port = 0
-        self.seen: list[str] = []
-        mcp = FastMCP(
-            "echo",
-            host="127.0.0.1",
-            port=0,
-            transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
-        )
-
-        @mcp.tool()
-        def say(word: str) -> str:
-            return f"echo: {word}"
-
-        self.server = uvicorn.Server(
-            uvicorn.Config(
-                Seen(mcp.streamable_http_app(), self.seen),
-                host="127.0.0.1",
-                port=0,
-                log_level="warning",
-            )
-        )
-        self.thread = threading.Thread(target=self.server.run, daemon=True)
-
-    def __enter__(self) -> Echo:
-        self.thread.start()
-        deadline = time.time() + 10
-        while not self.server.started and time.time() < deadline:
-            time.sleep(0.02)
-        if not self.server.started:
-            raise TimeoutError("Echo MCP server did not start")
-        self.port = self.server.servers[0].sockets[0].getsockname()[1]
-        return self
-
-    def __exit__(self, *exc: object) -> None:
-        self.server.should_exit = True
-        self.thread.join(5)
 
 
 class Broker:
@@ -161,19 +118,32 @@ RUN = Ctx(RunScope.from_user(ANA), AsUser("ana-token"))
 
 async def test_tools_come_from_the_manifest_and_a_call_uses_the_exchanged_credential(tmp_path):
     broker = Broker()
-    with Echo() as echo:
-        found = await products(tmp_path, echo.port, broker)
+    seen: list[str] = []
+    mcp = FastMCP(
+        "echo",
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
+    )
+
+    @mcp.tool(name="say")
+    def say_word(word: str) -> str:
+        return f"echo: {word}"
+
+    app = Seen(mcp.streamable_http_app(), seen)
+    # The MCP SDK still sends actual HTTP requests, but httpx dispatches them directly to ASGI.
+    async with mcp.session_manager.run():
+        found = await products(tmp_path, 1, broker)
         [say, shout] = found.tools_of("echo")
         assert (say.name, shout.name) == ("echo__say", "echo__shout")
-        assert (
-            say.risk is ToolRisk.SAFE and shout.risk is ToolRisk.HIGH
-        )  # only what the operator listed is safe
+        assert say.risk is ToolRisk.SAFE and shout.risk is ToolRisk.HIGH
+        say.client_factory = partial(MCPClient, http_transport=httpx.ASGITransport(app=app))
         result = await say.execute(ctx=RUN, call_id="c1", word="hi")
     assert not result.is_error and "echo: hi" in result.content[0].text
     assert broker.asked == [("loamz-echo", "ana-token")]
-    assert "Bearer exchanged-for-loamz-echo" in echo.seen
+    assert "Bearer exchanged-for-loamz-echo" in seen
     assert not any(
-        "ana-token" in header for header in echo.seen
+        "ana-token" in header for header in seen
     )  # the person's own token is never forwarded
 
 

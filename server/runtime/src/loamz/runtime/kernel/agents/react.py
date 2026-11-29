@@ -86,6 +86,9 @@ class ReActAgent(BaseAgent):
         approval_handler: ApprovalHandler | None = None,
         approval_required_risk: ToolRisk | None = None,
         execution_budget: ExecutionBudget | None = None,
+        tool_risk_cap: ToolRisk | None = None,
+        audit_denial: object | None = None,
+        version: str | None = None,
         middleware: MiddlewarePipeline | None = None,
         initial_tool_choice: str | None = None,
         session_id: str | None = None,
@@ -115,6 +118,10 @@ class ReActAgent(BaseAgent):
         self.execution_budget = (
             execution_budget  # what the engine enforces when no budget was inherited
         )
+        self.tool_risk_cap = tool_risk_cap
+        self.audit_denial = audit_denial
+        if version is not None:
+            self.version = version
         self.middleware = middleware or MiddlewarePipeline()
         self._initial_tool_choice = initial_tool_choice
         self._reasoning = reasoning

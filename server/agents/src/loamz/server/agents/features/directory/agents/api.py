@@ -63,6 +63,29 @@ async def looks(caller: CallerDep) -> dict[str, object]:
     return {k: v for k, v in catalog().items() if not k.startswith("_")}
 
 
+class PublishBody(BaseModel):
+    version: int | None = Field(default=None, ge=1)
+
+
+@router.post("/{agent_id}/publish", response_model=AgentOut)
+async def publish_agent(
+    agent_id: str, body: PublishBody, caller: CallerDep, service: Service
+) -> AgentOut:
+    return await service.publish(caller, agent_id, body.version)
+
+
+@router.post("/{agent_id}/retire", response_model=AgentOut)
+async def retire_agent(agent_id: str, caller: CallerDep, service: Service) -> AgentOut:
+    return await service.retire(caller, agent_id)
+
+
+@router.get("/{agent_id}/versions")
+async def agent_versions(
+    agent_id: str, caller: CallerDep, service: Service
+) -> list[dict[str, object]]:
+    return await service.versions(caller, agent_id)
+
+
 @router.get("/{agent_id}", response_model=AgentOut)
 async def get_agent(agent_id: str, caller: CallerDep, service: Service) -> AgentOut:
     return await service.get(caller, agent_id)

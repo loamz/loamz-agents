@@ -68,19 +68,7 @@ class GdprService:
         self._c = container
 
     async def _erase_session(self, tenant_id: str, session: str) -> int:
-        """One conversation's history, task boards and state, under the plain id the chat service writes them with and under the
-        tenant-prefixed name `store.tenant(t)` uses: erasing only the second would leave what the server actually wrote."""
-        store = self._c.agent_store
-        erased = await store.tenant(tenant_id).erase_conversation(session)
-        count = erased.thread_nodes
-        for facet, attribute in (
-            ("threads", "threads"),
-            ("tasks", "tasks"),
-            ("session", "session_state"),
-        ):
-            if await store.has(facet):
-                count += await getattr(store, attribute).erase_under(session)
-        return count
+        return await self._c.agent_store.tenant(tenant_id).erase_session(session)
 
     async def erase_user(self, tenant_id: str, user_id: str) -> ErasureSummary:
         """Removes everything this server holds about one person: their conversations (history, task boards, state and the run journal),
@@ -157,23 +145,38 @@ class GdprService:
         pfx = tenant_prefix(tenant_id)
         deleted_count = await files.delete_prefix(pfx)
 
+        removed: dict[str, int] = {}
+        store = self._c.agent_store
         try:
-            store = self._c.agent_store.tenant(tenant_id)
-            threads = await store.threads.list()
-            for th in threads:
-                try:
-                    await store.threads.delete(th.id)
-                except Exception:
-                    pass
+            if await store.has("runtime"):
+                removed["runs"] = await RuntimeStore(self._c.database).erase(tenant=tenant_id)
+            if await store.has("thread_headers"):
+                async with self._c.database.transaction() as tx:
+                    rows = await tx.fetchall(
+                        "SELECT id FROM thread_headers WHERE tenant_id = ?", tenant_id
+                    )
+                for row in rows:
+                    await self._erase_session(tenant_id, row["id"])
+            removed["threads"] = (await store.tenant(tenant_id).erase()).thread_headers
         except Exception:
-            pass
+            logger.exception("Erasing tenant runtime and conversations failed")
+            removed["runtime"] = -1
 
+        for name, provider in _erasers():
+            try:
+                removed[name] = int(await self._c.get(provider).erase(tenant_id) or 0)  # type: ignore[attr-defined]
+            except Exception:
+                logger.exception("Erasing tenant data in %s failed", name)
+                removed[name] = -1
+        failed = sorted(name for name, count in removed.items() if count < 0)
         return ErasureSummary(
             tenant_id=tenant_id,
+            removed=removed,
+            failed=failed,
             conversations_deleted=0,
             objects_deleted=deleted_count,
             memories_deleted=0,
-            status="completed",
+            status="incomplete" if failed else "completed",
         )
 
 

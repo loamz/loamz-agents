@@ -74,10 +74,7 @@ class ChatService:
             return None
         from loamz.server.agents.features.directory.agents.service import agents
 
-        try:
-            return await self._c.get(agents).get_owned(caller, agent_id)
-        except NotFoundError:
-            return None
+        return await self._c.get(agents).runnable(caller, agent_id)
 
     def _tool_server_tools(self, profile) -> list[object]:
         """The tools an agent has: the code interpreter (with its own files) always, and tool-server tools only where its
@@ -110,6 +107,8 @@ class ChatService:
         )
         self._c.require_model(selected_model)
         data = _data_context(profile, req.data)
+        if profile and req.model and req.model != profile.model:
+            raise InvalidRequestError("The agent runs its published model.")
         if selected_model.startswith("loamz-data/") and (
             caller.kind != "user" or not caller.token or data is None
         ):
@@ -179,7 +178,7 @@ class ChatService:
         sender_actor = Actor(type="user", key=caller.user_id)
 
         from loamz.runtime.kernel.agents.factory import create_assistant_agent
-        from loamz.server.agents.features.directory.agents.service import instructions_block
+        from loamz.server.agents.features.directory.agents.service import agents, instructions_block
 
         profile = await self._profile(caller, agent_id)
         data = _data_context(profile, req.data)
@@ -274,6 +273,7 @@ class ChatService:
                 *schedule_tools(self._c.get(schedules), caller, profile.id),
                 StartHelpersTool(self._c, caller, profile.id),
             ]
+        runtime_options = self._c.get(agents).runtime_options(profile) if profile else {}
         agent = create_assistant_agent(
             model_client=self._c.model_client(req.model or (profile.model if profile else None)),
             history=threads,
@@ -292,6 +292,7 @@ class ChatService:
             # A person approves every call to a tool the operator did not mark read-only; the run sleeps until they decide.
             approval_handler=DurableApproval() if tools else None,
             approval_required_risk=ToolRisk.HIGH if tools else None,
+            **runtime_options,
         )
         await self._rt.register(agent, pinned=False)
 

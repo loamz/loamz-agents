@@ -98,7 +98,10 @@ def test_i22_every_shipped_tool_declares_its_risk_and_idempotency() -> None:
     undeclared = {
         cls.__qualname__: (getattr(cls, "risk", None), getattr(cls, "idempotent", None))
         for cls in classes
-        if cls.__name__ != "MCPTool"
+        if "MCPTool"
+        not in {
+            c.__name__ for c in cls.__mro__
+        }  # a subclass of MCPTool takes both at construction too
         and not (
             isinstance(getattr(cls, "risk", None), ToolRisk)
             and isinstance(getattr(cls, "idempotent", None), bool)

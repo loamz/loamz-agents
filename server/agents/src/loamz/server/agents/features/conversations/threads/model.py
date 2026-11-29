@@ -70,12 +70,17 @@ class ToolStep(BaseModel):
     risk: str | None = None
 
 
+class RunLimits(BaseModel):
+    max_cost_usd: float | None = None
+
+
 class RunDetail(BaseModel):
     run_id: str
     status: str
     started_at: datetime | None = None
     duration_ms: int | None = None
     model: str | None = None
+    limits: RunLimits = Field(default_factory=RunLimits)
     llm_calls: int = 0
     tokens: int = 0
     cost_usd: float = 0.0

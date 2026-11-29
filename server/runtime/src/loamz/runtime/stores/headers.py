@@ -291,16 +291,19 @@ class ThreadHeaders:
         *,
         limit: int | None = 500,
         include_deleted: bool = False,
+        agent_id: str | None = None,
     ) -> list[str]:
         """Ids of the person's threads (archived ones included; deleted ones only if asked), latest activity first."""
 
         async def op(tx: Tx) -> list[str]:
             live = "" if include_deleted else " AND deleted_at IS NULL"
+            agent = "" if agent_id is None else " AND agent_id = ?"
             rows = await tx.fetchall(
-                f"SELECT id FROM thread_headers WHERE tenant_id = ? AND user_id = ?{live} "
+                f"SELECT id FROM thread_headers WHERE tenant_id = ? AND user_id = ?{live}{agent} "
                 "ORDER BY updated_at DESC, id DESC" + ("" if limit is None else " LIMIT ?"),
                 tenant_id,
                 user_id,
+                *(() if agent_id is None else (agent_id,)),
                 *(() if limit is None else (limit,)),
             )
             return [r["id"] for r in rows]
@@ -419,6 +422,19 @@ class ThreadHeaders:
                 thread_id,
             )
             return changed > 0
+
+        return await self._run(op)
+
+    async def erase_thread(self, tenant_id: str, thread_id: str) -> int:
+        async def op(tx: Tx) -> int:
+            await tx.execute(
+                "DELETE FROM thread_header_tags WHERE tenant_id = ? AND thread_id = ?",
+                tenant_id,
+                thread_id,
+            )
+            return await tx.execute(
+                "DELETE FROM thread_headers WHERE tenant_id = ? AND id = ?", tenant_id, thread_id
+            )
 
         return await self._run(op)
 

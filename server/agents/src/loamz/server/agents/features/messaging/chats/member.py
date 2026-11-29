@@ -25,7 +25,7 @@ async def build_member(container: Container, actor: Actor):
     if await container.get(preferences).agents_paused(caller):
         raise NotFoundError("This agent's owner has paused their agents")
     directory = container.get(agents)
-    profile = await directory.get_owned(caller, agent_id)
+    profile = await directory.runnable(caller, agent_id)
     # What the agent has in a conversation of its own, here too. The tool-server and data tools it was named for go through its allow-list;
     # everything else it has been given (built-ins, the code tool, the date and time, skills, connectors, memory) is added after it, because
     # the allow-list only ever speaks of tool-server tools. Nobody can be asked to approve a call from inside a group, so what asks first is left out.
