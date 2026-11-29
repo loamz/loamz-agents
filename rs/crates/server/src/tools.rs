@@ -10,7 +10,15 @@ use serde_json::{Value, json};
 use crate::data::Data;
 
 /// The names an agent can be given.
-pub const NAMES: [&str; 4] = ["list_tables", "describe_table", "query", "search_knowledge"];
+pub const NAMES: [&str; 7] = [
+    "list_tables",
+    "describe_table",
+    "query",
+    "search_knowledge",
+    "web_fetch",
+    "web_search",
+    crate::skills::TOOL_NAME,
+];
 /// Those of them that read Loamz Data.
 pub const DATA_NAMES: [&str; 3] = ["list_tables", "describe_table", "query"];
 
@@ -68,6 +76,7 @@ pub(crate) async fn assemble(
     {
         tools.extend(app.mcp.for_run(workspace, names).await?);
     }
+    tools.extend(app.web.for_run(names));
     Ok(tools)
 }
 

@@ -1296,6 +1296,279 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/skills:
+    get:
+      tags:
+      - skills
+      operationId: skills_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Built-in and visible workspace skills.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Workspace is not visible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - skills
+      operationId: skills_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillMarkdown'
+        required: true
+      responses:
+        '201':
+          description: An unpublished first version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillDetail'
+        '400':
+          description: Invalid skill Markdown.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Workspace or action is not visible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The name is already in use.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/skills/{name}:
+    get:
+      tags:
+      - skills
+      operationId: skills_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The latest visible version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillDetail'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The skill is not visible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - skills
+      operationId: skills_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Skill deleted.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The skill is not owned by the caller.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/skills/{name}/published:
+    put:
+      tags:
+      - skills
+      operationId: skills_publish
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishSkill'
+        required: true
+      responses:
+        '204':
+          description: Publication changed.
+        '400':
+          description: Invalid request.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The skill or version is not available to the caller.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/skills/{name}/versions:
+    post:
+      tags:
+      - skills
+      operationId: skills_save_version
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SkillMarkdown'
+        required: true
+      responses:
+        '201':
+          description: An unpublished version was saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedSkillVersion'
+        '400':
+          description: Invalid skill Markdown.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The skill is not owned by the caller.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/skills/{name}/versions/{version}:
+    get:
+      tags:
+      - skills
+      operationId: skills_get_version
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: The requested version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillDetail'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The version is not visible.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads:
     get:
       tags:
@@ -2447,6 +2720,11 @@ components:
           items:
             type: string
           description: The workspace collections the agent may search.
+        skills:
+          type: array
+          items:
+            type: string
+          description: Published workspace or built-in skills, by name. Saving pins their versions.
         tools:
           type: array
           items:
@@ -3035,6 +3313,16 @@ components:
           type: integer
           format: int64
           description: The version to publish, or 0 to take the agent back from the workspace.
+    PublishSkill:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: The version to publish, or zero to unpublish.
+      additionalProperties: false
     PublishWorkflow:
       type: object
       required:
@@ -3121,11 +3409,72 @@ components:
         version:
           type: integer
           format: int64
+    SavedSkillVersion:
+      type: object
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
     SavedWorkflowVersion:
       type: object
       required:
       - version
       properties:
+        version:
+          type: integer
+          format: int64
+    SkillDetail:
+      allOf:
+      - $ref: '#/components/schemas/SkillSummary'
+      - type: object
+        required:
+        - markdown
+        properties:
+          markdown:
+            type: string
+    SkillList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SkillSummary'
+    SkillMarkdown:
+      type: object
+      required:
+      - markdown
+      properties:
+        markdown:
+          type: string
+          description: The original SKILL.md, including name and description in YAML front matter.
+          maxLength: 32768
+      additionalProperties: false
+    SkillSummary:
+      type: object
+      required:
+      - name
+      - description
+      - version
+      - published_version
+      - mine
+      - builtin
+      properties:
+        builtin:
+          type: boolean
+        description:
+          type: string
+        mine:
+          type: boolean
+        name:
+          type: string
+        published_version:
+          type: integer
+          format: int64
+          description: Zero means the workspace has no published version.
         version:
           type: integer
           format: int64
@@ -3465,6 +3814,7 @@ components:
       - tools
       - catalogs
       - knowledge
+      - skills
       - created_by
       - created_ms
       properties:
@@ -3481,6 +3831,10 @@ components:
         instructions:
           type: string
         knowledge:
+          type: array
+          items:
+            type: string
+        skills:
           type: array
           items:
             type: string

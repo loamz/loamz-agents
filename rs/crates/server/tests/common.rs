@@ -42,6 +42,7 @@ use loamz_agents_server::{
     knowledge::KnowledgeApi,
     router,
     state::App,
+    web::Web,
 };
 use loamz_agents_stores::{
     Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Feed, Identities, Knowledge, Threads,
@@ -136,6 +137,8 @@ pub enum Mode {
     QueriesThenSays,
     SearchesThenSays,
     McpThenSays,
+    ReadsSkillThenSays,
+    WebSearchThenSays,
 }
 
 pub struct Scripted {
@@ -174,6 +177,13 @@ impl Model for Scripted {
                 ("search_knowledge", json!({"question": "tulips"}))
             } else if self.mode == Mode::McpThenSays {
                 ("mcp.library.hello", json!({"name": "Ada"}))
+            } else if self.mode == Mode::ReadsSkillThenSays {
+                ("read_skill", json!({"name": "sales-playbook"}))
+            } else if self.mode == Mode::WebSearchThenSays {
+                (
+                    "web_search",
+                    json!({"query": "public statistics", "limit": 3}),
+                )
             } else {
                 ("query", json!({"sql": "SELECT n FROM shop.main.sales"}))
             };
@@ -415,15 +425,19 @@ type Mcp = Option<(
 )>;
 
 pub async fn server_with_mcp(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp) -> Server {
-    build(gate, mode, mcp, false).await
+    build(gate, mode, mcp, false, Web::default()).await
 }
 
 /// A server with no Loamz Data: its own workspaces, `ana` the installation's admin.
 pub async fn standalone(mode: Mode) -> Server {
-    build(None, mode, None, true).await
+    build(None, mode, None, true, Web::default()).await
 }
 
-async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool) -> Server {
+pub async fn server_with_web(mode: Mode, web: Web) -> Server {
+    build(None, mode, None, false, web).await
+}
+
+async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool, web: Web) -> Server {
     let dir = std::env::temp_dir().join(format!("loamz-agents-api-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
     let file = dir.join(format!(
@@ -474,6 +488,8 @@ async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool) -> 
             (None, None) => None,
         };
     let app = Arc::new(App {
+        web,
+        skills: loamz_agents_stores::Skills::new(db.clone()),
         knowledge: KnowledgeApi {
             reader: Arc::new(loamz_agents_knowledge::Readers(vec![
                 Arc::new(loamz_agents_knowledge::PlainText),

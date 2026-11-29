@@ -210,6 +210,7 @@ fn definition<'a>(
         tools,
         catalogs,
         knowledge: &[],
+        skills: &[],
     }
 }
 

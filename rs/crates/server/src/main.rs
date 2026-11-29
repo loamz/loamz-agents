@@ -11,10 +11,11 @@ use loamz_agents_server::{
     member::Membership,
     router,
     state::{App, Local},
+    web::{Exa, Web},
 };
 use loamz_agents_stores::{
     Agents, Audit, Budgets, Bus, Connections, Db, Directory, Eraser, Feed, Identities, Knowledge,
-    Threads, Workflows,
+    Skills, Threads, Workflows,
 };
 use tracing_subscriber::{
     EnvFilter, Layer as _, filter::filter_fn, layer::SubscriberExt as _,
@@ -130,6 +131,36 @@ fn file_settings(data: Option<&Arc<Data>>) -> Result<FileSettings, String> {
     Ok((Some(files), Some(local)))
 }
 
+fn web_settings() -> Result<Web, String> {
+    if setting("LOAMZ_AGENTS_WEB").as_deref() != Some("on") {
+        return Ok(Web::default());
+    }
+    let search = secret("LOAMZ_AGENTS_SEARCH_API_KEY")?
+        .as_deref()
+        .map(Exa::new)
+        .transpose()
+        .map_err(|_| "invalid LOAMZ_AGENTS_SEARCH_API_KEY")?
+        .map(|adapter| Arc::new(adapter) as Arc<dyn loamz_agents_kernel::web::SearchProvider>);
+    let allow_http = setting("LOAMZ_AGENTS_WEB_ALLOW_HTTP").as_deref() == Some("on");
+    Ok(Web::enabled(allow_http, search))
+}
+
+fn reader_settings() -> Result<Readers, String> {
+    // Plain text is read here; everything else by the document reader, when there is one.
+    let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
+    if let Some(url) = setting("LOAMZ_AGENTS_READER_URL") {
+        readers.push(Arc::new(HttpReader::new(
+            &url,
+            secret("LOAMZ_AGENTS_READER_TOKEN")?,
+        )));
+    } else {
+        tracing::warn!(
+            "LOAMZ_AGENTS_READER_URL is not set: knowledge imports read only text and Markdown"
+        );
+    }
+    Ok(Readers(readers))
+}
+
 async fn serve() -> Result<(), String> {
     let listen = setting("LOAMZ_AGENTS_LISTEN").unwrap_or_else(|| "127.0.0.1:8001".into());
     let database = secret("LOAMZ_AGENTS_DATABASE_URL")?.ok_or(
@@ -171,18 +202,6 @@ async fn serve() -> Result<(), String> {
     let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
     let embedding_model =
         setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
-    // Plain text is read here; everything else by the document reader, when there is one.
-    let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
-    if let Some(url) = setting("LOAMZ_AGENTS_READER_URL") {
-        readers.push(Arc::new(HttpReader::new(
-            &url,
-            secret("LOAMZ_AGENTS_READER_TOKEN")?,
-        )));
-    } else {
-        tracing::warn!(
-            "LOAMZ_AGENTS_READER_URL is not set: knowledge imports read only text and Markdown"
-        );
-    }
     let local = data.is_none().then(|| Local {
         directory: Directory::new(db.clone()),
         admins,
@@ -193,8 +212,10 @@ async fn serve() -> Result<(), String> {
         None => Arc::new(Directory::new(db.clone())),
     };
     let app = Arc::new(App {
+        web: web_settings()?,
+        skills: Skills::new(db.clone()),
         knowledge: KnowledgeApi {
-            reader: Arc::new(Readers(readers)),
+            reader: Arc::new(reader_settings()?),
             store: Knowledge::new(db.clone()),
             embedder: Arc::new(OpenAiEmbedder::new(&base, key.clone(), &embedding_model)),
         },

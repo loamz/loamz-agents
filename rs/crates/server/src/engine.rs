@@ -230,11 +230,8 @@ async fn answer(
         .await
         .map_err(|e| e.to_string())?
         .ok_or("the agent has no version")?;
-    let history = vec![
-        Message::new(Role::System, v.instructions),
-        Message::new(Role::User, text),
-    ];
-    let token = if pinned.is_none() || v.tools.is_empty() {
+    let mut instructions = v.instructions;
+    let token = if pinned.is_none() || (v.tools.is_empty() && v.skills.is_empty()) {
         None
     } else if app.data.is_none() {
         // Without Loamz Data there is nobody to read as: the approved tools (knowledge, MCP) need no token.
@@ -244,7 +241,8 @@ async fn answer(
             .await
             .map_err(|e| e.to_string())?
     };
-    let tools = match token {
+    let approved = token.is_some();
+    let mut tools = match token {
         Some(token) => crate::tools::assemble(
             app,
             &run.workspace,
@@ -257,6 +255,18 @@ async fn answer(
         .map_err(|e| e.to_string())?,
         None => vec![],
     };
+    if approved
+        && let Some(tool) =
+            crate::skills::for_run(&app.skills, &run.workspace, &v.skills, &mut instructions)
+                .await
+                .map_err(|e| e.to_string())?
+    {
+        tools.push(tool);
+    }
+    let history = vec![
+        Message::new(Role::System, instructions),
+        Message::new(Role::User, text),
+    ];
     let mut events = Box::pin(run_model(app, tools, history));
     while let Some(event) = events.next().await {
         match event {

@@ -35,6 +35,7 @@ async fn changes_made_at_once_all_happen_and_the_audit_chain_stays_whole() {
                     tools: &[],
                     catalogs: &[],
                     knowledge: &[],
+                    skills: &[],
                 };
                 agents.create("w1", "ana", &format!("a{i}"), &first).await
             })
@@ -123,6 +124,7 @@ async fn one_name_is_taken_once_and_versions_saved_at_once_each_get_a_number() {
                     tools: &[],
                     catalogs: &[],
                     knowledge: &[],
+                    skills: &[],
                 };
                 agents.create("w1", "ana", "same", &first).await
             })
@@ -147,6 +149,7 @@ async fn one_name_is_taken_once_and_versions_saved_at_once_each_get_a_number() {
                 tools: &[],
                 catalogs: &[],
                 knowledge: &[],
+                skills: &[],
             };
             agents.add_version(&agent, &next, "ana").await
         }));
