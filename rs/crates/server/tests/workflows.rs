@@ -382,7 +382,10 @@ async fn a_run_goes_step_by_step_waits_for_a_person_and_fills_each_prompt_from_w
         )
         .await
         .json();
-    assert!(spent["used_tokens"].as_i64().expect("used") > 0, "{spent}");
+    assert!(
+        spent["windows"][0]["used_tokens"].as_i64().expect("used") > 0,
+        "{spent}"
+    );
     let done = s
         .call(
             "GET",

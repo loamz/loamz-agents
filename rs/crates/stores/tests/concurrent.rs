@@ -2,7 +2,9 @@
 //! `PostgreSQL` (`LOAMZ_TEST_POSTGRES`).
 #![allow(clippy::expect_used)]
 
-use loamz_agents_stores::{Agents, Audit, Budgets, Busy, Db, NewVersion, RunAgent, Saved, Threads};
+use loamz_agents_stores::{
+    Agents, Audit, BudgetWindow, Budgets, Busy, Db, NewVersion, RunAgent, Saved, Threads,
+};
 
 async fn db() -> Db {
     if let Ok(url) = std::env::var("LOAMZ_TEST_POSTGRES") {
@@ -77,7 +79,7 @@ async fn a_thread_takes_one_run_however_many_ask_at_once() {
 async fn runs_asked_for_at_once_cannot_together_pass_the_budget() {
     let database = db().await;
     Budgets::new(database.clone())
-        .set("w1", "ana", Some(3000))
+        .set("w1", "ana", BudgetWindow::FiveHours, Some(3000))
         .await
         .expect("budget");
     let threads = Threads::new(database).reserving(1000);
@@ -106,7 +108,7 @@ async fn runs_asked_for_at_once_cannot_together_pass_the_budget() {
     for one in asked {
         match one.await.expect("task").expect("no database error") {
             Ok(_) => started += 1,
-            Err(why) => assert_eq!(why, Busy::OverBudget),
+            Err(why) => assert_eq!(why, Busy::OverBudget(BudgetWindow::FiveHours)),
         }
     }
     assert_eq!(started, 3);

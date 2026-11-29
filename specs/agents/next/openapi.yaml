@@ -512,14 +512,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/budget/{window}:
     put:
       tags:
       - governance
-      summary: Sets or takes away the workspace's limit. Admins only.
+      summary: Sets or takes away the workspace's limit over one window. Admins only.
       operationId: budget_set
       parameters:
       - name: ws
         in: path
+        required: true
+        schema:
+          type: string
+      - name: window
+        in: path
+        description: '`5h`, `week` (7 days) or `month` (30 days).'
         required: true
         schema:
           type: string
@@ -549,7 +556,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '404':
-          description: The workspace is not one the person administers.
+          description: No such window, or the workspace is not one the person administers.
           content:
             application/problem+json:
               schema:
@@ -2916,22 +2923,13 @@ components:
     BudgetView:
       type: object
       required:
-      - used_tokens
-      - window_days
+      - windows
       properties:
-        limit_tokens:
-          type:
-          - integer
-          - 'null'
-          format: int64
-          description: The most tokens the workspace may use in the window; absent when it is not limited.
-        used_tokens:
-          type: integer
-          format: int64
-          description: Tokens used in the window, with what runs that are going hold back.
-        window_days:
-          type: integer
-          format: int64
+        windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WindowView'
+          description: Every window, shortest first.
     CatalogList:
       type: object
       required:
@@ -3354,7 +3352,7 @@ components:
           - integer
           - 'null'
           format: int64
-          description: The most tokens the workspace may use in 30 days; null takes the limit away.
+          description: The most tokens the workspace may use in the window; null takes the limit away.
     NewCollection:
       type: object
       required:
@@ -4085,6 +4083,30 @@ components:
           format: int64
         workflow_name:
           type: string
+    WindowView:
+      type: object
+      required:
+      - window
+      - hours
+      - used_tokens
+      properties:
+        hours:
+          type: integer
+          format: int64
+          description: How long the window is.
+        limit_tokens:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: The most tokens the workspace may use in the window; absent when it is not limited.
+        used_tokens:
+          type: integer
+          format: int64
+          description: Tokens used in the window, with what runs that are going hold back.
+        window:
+          type: string
+          description: '`5h`, `week` or `month`.'
     WorkflowDefinition:
       type: object
       required:

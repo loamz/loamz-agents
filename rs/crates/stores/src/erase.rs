@@ -72,7 +72,7 @@ const NAMES: [&str; 14] = [
     "UPDATE connections SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE collections SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE import_jobs SET owner = 'erased' WHERE owner = $2 AND collection_id IN (SELECT id FROM collections WHERE workspace = $1)",
-    "UPDATE budgets SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
+    "UPDATE budget_limits SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
     "UPDATE workflow_identities SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
 ];
 

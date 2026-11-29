@@ -142,9 +142,9 @@ describe("streamThreadMessage", () => {
     ]);
   });
 
-  it("surfaces a plain budget-spent message on 429", async () => {
+  it("says which token limit is used up on 429", async () => {
     const fetchMock = vi.fn(async () =>
-      new Response(JSON.stringify({ title: "Too Many Requests" }), {
+      new Response(JSON.stringify({ title: "Too Many Requests", detail: "the workspace has used its 7-day token limit" }), {
         status: 429,
         headers: { "content-type": "application/problem+json" },
       }),
@@ -160,6 +160,6 @@ describe("streamThreadMessage", () => {
         fetchFn: fetchMock as unknown as typeof fetch,
         onEvent() {},
       }),
-    ).rejects.toThrow(/30-day token budget/);
+    ).rejects.toThrow(/7-day token limit/);
   });
 });

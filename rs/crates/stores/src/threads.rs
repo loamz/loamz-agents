@@ -63,8 +63,8 @@ pub enum Busy {
     NoSuchThread,
     /// An earlier run of the thread has not finished.
     Running,
-    /// The workspace has used what its budget allows.
-    OverBudget,
+    /// The workspace has used what its budget over this window allows.
+    OverBudget(budgets::Window),
 }
 
 /// A run whose server has not said it is alive for this long was lost with it; it no longer holds its thread.
@@ -240,8 +240,8 @@ impl Threads {
         if running > 0 {
             return Ok(Err(Busy::Running));
         }
-        if budgets::over(&mut tx, workspace, now, self.reserve).await? {
-            return Ok(Err(Busy::OverBudget));
+        if let Some(window) = budgets::over(&mut tx, workspace, now, self.reserve).await? {
+            return Ok(Err(Busy::OverBudget(window)));
         }
         let run_id = new_id();
         sqlx::query("INSERT INTO runs (id, thread_id, state, model, input_tokens, output_tokens, failure, started_ms, finished_ms, agent_id, agent_version, heartbeat_ms, reserved_tokens) VALUES ($1, $2, 'running', $3, 0, 0, '', $4, 0, $5, $6, $4, $7)")

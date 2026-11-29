@@ -120,11 +120,6 @@ export async function streamThreadMessage(opts: StreamOptions): Promise<void> {
             );
 
       if (!res.ok) {
-        if (res.status === 429) {
-          throw new Error(
-            "This workspace has spent its 30-day token budget. Ask a workspace admin to raise or clear the limit in Settings.",
-          );
-        }
         let msg = `Stream failed (${res.status})`;
         try {
           const problem = (await res.json()) as { detail?: string; title?: string };
@@ -132,6 +127,8 @@ export async function streamThreadMessage(opts: StreamOptions): Promise<void> {
         } catch {
           /* ignore */
         }
+        // The server says which limit (5 hours, 7 days or 30 days) is used up.
+        if (res.status === 429) msg = `${msg}. A workspace admin can raise or clear the limit in Settings.`;
         throw new Error(msg);
       }
 

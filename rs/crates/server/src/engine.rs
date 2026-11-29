@@ -196,13 +196,16 @@ async fn answer(
     prompt: &str,
     outputs: &std::collections::BTreeMap<String, String>,
 ) -> Result<Answer, String> {
-    if app
+    if let Some(window) = app
         .budgets
         .exhausted(&run.workspace)
         .await
         .map_err(|e| e.to_string())?
     {
-        return Err("the workspace has used what its budget allows".into());
+        return Err(format!(
+            "the workspace has used its {} token limit",
+            window.label()
+        ));
     }
     let input: serde_json::Value =
         serde_json::from_str(&run.input).unwrap_or(serde_json::Value::Null);

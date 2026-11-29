@@ -602,10 +602,11 @@ async fn send(
     {
         Ok(start) => start,
         Err(Busy::NoSuchThread) => return Err(Error::NotFound),
-        Err(Busy::OverBudget) => {
-            return Err(Error::Exhausted(
-                "the workspace has used what its budget allows".into(),
-            ));
+        Err(Busy::OverBudget(window)) => {
+            return Err(Error::Exhausted(format!(
+                "the workspace has used its {} token limit",
+                window.label()
+            )));
         }
         Err(Busy::Running) => {
             return Err(Error::Conflict(

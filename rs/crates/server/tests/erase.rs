@@ -98,7 +98,7 @@ async fn a_person_is_erased_by_themselves_or_an_admin_and_nobody_else_loses_anyt
     let used = s
         .call("GET", &format!("{BASE}/budget"), Some(&ana), None)
         .await
-        .json()["used_tokens"]
+        .json()["windows"]
         .clone();
     let erasures = format!("{BASE}/erasures");
     let erase = async |who: &str, subject: &str| {
@@ -142,7 +142,7 @@ async fn a_person_is_erased_by_themselves_or_an_admin_and_nobody_else_loses_anyt
     let after = s
         .call("GET", &format!("{BASE}/budget"), Some(&ana), None)
         .await
-        .json()["used_tokens"]
+        .json()["windows"]
         .clone();
     assert_eq!(after, used, "erasing gives no budget back");
 

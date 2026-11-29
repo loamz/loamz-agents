@@ -20,7 +20,7 @@ mod workflows;
 
 pub use agents::{Agent, AgentVersion, Agents, NewVersion, Saved};
 pub use audit::{Audit, Entry};
-pub use budgets::{Budgets, Usage as BudgetUsage, WINDOW_MS};
+pub use budgets::{Budgets, Usage as BudgetUsage, Window as BudgetWindow};
 pub use bus::{Bus, Delivery, MAX_BODY, MAX_TRIES};
 pub use connections::{Connection, Connections, NewConnection};
 pub use db::{Db, DbError};

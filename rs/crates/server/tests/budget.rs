@@ -15,25 +15,64 @@ async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
     let s = server(None).await;
     let (ana, bob) = (token("ana"), token("bob"));
     let none = s.call("GET", B, Some(&bob), None).await.json();
-    assert_eq!(none["limit_tokens"], json!(null));
-    assert_eq!(none["used_tokens"], 0);
-    assert_eq!(none["window_days"], 30);
+    let windows: Vec<_> = none["windows"]
+        .as_array()
+        .expect("windows")
+        .iter()
+        .map(|w| {
+            (
+                w["window"].clone(),
+                w["hours"].clone(),
+                w["limit_tokens"].clone(),
+                w["used_tokens"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        windows,
+        [("5h", 5), ("week", 168), ("month", 720)].map(|(w, h)| (
+            json!(w),
+            json!(h),
+            json!(null),
+            json!(0)
+        ))
+    );
 
     // Only an admin sets it, and only a positive number.
-    let set = |who: &str, limit: serde_json::Value| {
+    let set = |who: &str, window: &str, limit: serde_json::Value| {
         let who = who.to_owned();
+        let path = format!("{B}/{window}");
         let s = &s;
         async move {
-            s.call("PUT", B, Some(&who), Some(json!({"limit_tokens": limit})))
-                .await
+            s.call(
+                "PUT",
+                &path,
+                Some(&who),
+                Some(json!({"limit_tokens": limit})),
+            )
+            .await
         }
     };
-    assert_eq!(set(&bob, json!(5000)).await.status, StatusCode::NOT_FOUND);
-    assert_eq!(set(&ana, json!(0)).await.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        set(&bob, "5h", json!(5000)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        set(&ana, "year", json!(5000)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        set(&ana, "5h", json!(0)).await.status,
+        StatusCode::BAD_REQUEST
+    );
     // A little more than one run holds back (the tests' server reserves 1000), so the second is refused once the first has spent.
-    let made = set(&ana, json!(1001)).await;
+    // The other windows are wide: the narrow one alone must refuse.
+    set(&ana, "5h", json!(100_000)).await;
+    set(&ana, "month", json!(100_000)).await;
+    let made = set(&ana, "week", json!(1001)).await;
     assert_eq!(made.status, StatusCode::OK, "{}", made.body);
-    assert_eq!(made.json()["limit_tokens"], 1001);
+    assert_eq!(made.json()["windows"][1]["limit_tokens"], 1001);
+    assert_eq!(made.json()["windows"][0]["limit_tokens"], 100_000);
 
     let thread = async |who: &str| {
         s.call("POST", W, Some(who), None).await.json()["id"]
@@ -53,7 +92,9 @@ async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
     let (a, b) = (thread(&bob).await, thread(&bob).await);
     assert_eq!(say(&bob, &a).await.status, StatusCode::OK);
     let seen = s.call("GET", B, Some(&bob), None).await.json();
-    assert!(seen["used_tokens"].as_i64().expect("used") > 0);
+    for window in seen["windows"].as_array().expect("windows") {
+        assert!(window["used_tokens"].as_i64().expect("used") > 0, "{seen}");
+    }
     let refused = say(&bob, &b).await;
     assert_eq!(
         refused.status,
@@ -62,12 +103,18 @@ async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
         refused.body
     );
     assert_eq!(refused.json()["status"], 429);
+    assert!(
+        refused.body.contains("7-day token limit"),
+        "{}",
+        refused.body
+    );
 
     // Raised, it runs; taken away, there is no limit.
-    set(&ana, json!(100_000)).await;
+    set(&ana, "week", json!(100_000)).await;
     assert_eq!(say(&bob, &b).await.status, StatusCode::OK);
-    let cleared = set(&ana, json!(null)).await;
-    assert_eq!(cleared.json()["limit_tokens"], json!(null));
+    let cleared = set(&ana, "week", json!(null)).await;
+    assert_eq!(cleared.json()["windows"][1]["limit_tokens"], json!(null));
+    assert_eq!(cleared.json()["windows"][2]["limit_tokens"], 100_000);
     assert_eq!(say(&bob, &a).await.status, StatusCode::OK);
 
     // Setting it is in the trail.
@@ -81,5 +128,14 @@ async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
         .map(|e| e["action"].as_str().expect("a").to_owned())
         .filter(|a| a.starts_with("budget."))
         .collect();
-    assert_eq!(actions, ["budget.set", "budget.set", "budget.clear"]);
+    assert_eq!(
+        actions,
+        [
+            "budget.set",
+            "budget.set",
+            "budget.set",
+            "budget.set",
+            "budget.clear"
+        ]
+    );
 }

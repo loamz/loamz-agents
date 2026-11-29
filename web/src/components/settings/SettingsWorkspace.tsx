@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Gauge, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
+import { ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
   DataTable,
   Input,
-  Meter,
   Tabs,
   TabsContent,
   TabsList,
@@ -19,22 +18,18 @@ import {
 import {
   formatProblem,
   formatTime,
-  type BudgetView,
   type EntryView,
   type EraseReport,
   type IdentityView,
   type Verified,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { BudgetPanel } from "./BudgetPanel";
 
 export function SettingsWorkspace() {
   const { workspace, serverMe, isWorkspaceAdmin } = useAuth();
   const api = useAgentsApi();
   const standalone = Boolean(serverMe?.standalone);
-
-  const [budget, setBudget] = useState<BudgetView | null>(null);
-  const [limitInput, setLimitInput] = useState("");
-  const [savingBudget, setSavingBudget] = useState(false);
 
   const [entries, setEntries] = useState<EntryView[]>([]);
   const [nextAfter, setNextAfter] = useState<number | null>(null);
@@ -49,23 +44,6 @@ export function SettingsWorkspace() {
   const [erasing, setErasing] = useState(false);
   const [eraseConflict, setEraseConflict] = useState<{ subject: string; message: string } | null>(null);
   const [eraseReport, setEraseReport] = useState<EraseReport | null>(null);
-
-  const loadBudget = useCallback(async () => {
-    if (!api) return;
-    const res = await api.GET("/api/v1/workspaces/{ws}/budget", {
-      params: { path: { ws: workspace } },
-    });
-    if (res.data) {
-      setBudget(res.data);
-      setLimitInput(
-        res.data.limit_tokens !== null && res.data.limit_tokens !== undefined
-          ? String(res.data.limit_tokens)
-          : "",
-      );
-    } else {
-      setBudget(null);
-    }
-  }, [api, workspace]);
 
   const loadAudit = useCallback(
     async (after?: number | null) => {
@@ -99,34 +77,9 @@ export function SettingsWorkspace() {
 
   useEffect(() => {
     if (!isWorkspaceAdmin) return;
-    void loadBudget();
     void loadAudit(null);
     void loadIdentity();
-  }, [isWorkspaceAdmin, loadBudget, loadAudit, loadIdentity]);
-
-  const handleSaveBudget = async (limitTokens: number | null) => {
-    if (!api) return;
-    setSavingBudget(true);
-    try {
-      const res = await api.PUT("/api/v1/workspaces/{ws}/budget", {
-        params: { path: { ws: workspace } },
-        body: { limit_tokens: limitTokens },
-      });
-      if (res.error || !res.data) {
-        toast.error(formatProblem(res.error, "Could not update budget"));
-        return;
-      }
-      setBudget(res.data);
-      setLimitInput(
-        res.data.limit_tokens !== null && res.data.limit_tokens !== undefined
-          ? String(res.data.limit_tokens)
-          : "",
-      );
-      toast.success(limitTokens === null ? "Budget limit cleared" : "Budget limit updated");
-    } finally {
-      setSavingBudget(false);
-    }
-  };
+  }, [isWorkspaceAdmin, loadAudit, loadIdentity]);
 
   const handleVerifyChain = async () => {
     if (!api) return;
@@ -264,11 +217,6 @@ export function SettingsWorkspace() {
     },
   ];
 
-  const pct =
-    budget && budget.limit_tokens && budget.limit_tokens > 0
-      ? Math.min(100, Math.round((budget.used_tokens / budget.limit_tokens) * 100))
-      : 0;
-
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
@@ -284,69 +232,8 @@ export function SettingsWorkspace() {
             <TabsTrigger value="erase">Erase</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="budget" className="max-w-xl space-y-4">
-            {budget ? (
-              <div className="rounded-xl border border-border bg-card p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-semibold text-foreground">
-                      {budget.window_days}-day token budget
-                    </h2>
-                    <p className="text-xs text-muted">
-                      Used {budget.used_tokens.toLocaleString()} tokens
-                      {budget.limit_tokens !== null && budget.limit_tokens !== undefined
-                        ? ` of ${budget.limit_tokens.toLocaleString()} (${pct}%)`
-                        : " (no limit set)"}
-                    </p>
-                  </div>
-                </div>
-                {budget.limit_tokens !== null && budget.limit_tokens !== undefined && (
-                  <Meter
-                    icon={Gauge}
-                    label="Tokens used"
-                    used={budget.used_tokens}
-                    limit={budget.limit_tokens}
-                  />
-                )}
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const parsed = Number(limitInput.trim());
-                    if (!Number.isFinite(parsed) || parsed < 0) {
-                      toast.error("Enter a valid non-negative token limit");
-                      return;
-                    }
-                    void handleSaveBudget(Math.floor(parsed));
-                  }}
-                  className="flex items-center gap-2 pt-2"
-                >
-                  <Input
-                    type="number"
-                    min={0}
-                    value={limitInput}
-                    onChange={(e) => setLimitInput(e.target.value)}
-                    placeholder="Token limit"
-                    className="max-w-xs"
-                  />
-                  <Button type="submit" size="sm" disabled={savingBudget || !limitInput.trim()}>
-                    Set limit
-                  </Button>
-                  {budget.limit_tokens !== null && budget.limit_tokens !== undefined && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      disabled={savingBudget}
-                      onClick={() => void handleSaveBudget(null)}
-                    >
-                      Clear limit
-                    </Button>
-                  )}
-                </form>
-              </div>
-            ) : (
-              <p className="text-xs text-muted">Loading budget…</p>
-            )}
+          <TabsContent value="budget" className="max-w-xl">
+            <BudgetPanel />
           </TabsContent>
 
           <TabsContent value="audit" className="space-y-4">

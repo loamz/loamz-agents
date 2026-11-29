@@ -170,7 +170,23 @@ export interface paths {
         };
         /** What the workspace may spend and what it has spent. */
         get: operations["budget_get"];
-        /** Sets or takes away the workspace's limit. Admins only. */
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/budget/{window}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sets or takes away the workspace's limit over one window. Admins only. */
         put: operations["budget_set"];
         post?: never;
         delete?: never;
@@ -949,18 +965,8 @@ export interface components {
             updated_ms: number;
         };
         BudgetView: {
-            /**
-             * Format: int64
-             * @description The most tokens the workspace may use in the window; absent when it is not limited.
-             */
-            limit_tokens?: number | null;
-            /**
-             * Format: int64
-             * @description Tokens used in the window, with what runs that are going hold back.
-             */
-            used_tokens: number;
-            /** Format: int64 */
-            window_days: number;
+            /** @description Every window, shortest first. */
+            windows: components["schemas"]["WindowView"][];
         };
         CatalogList: {
             items: components["schemas"]["CatalogView"][];
@@ -1161,7 +1167,7 @@ export interface components {
         NewBudget: {
             /**
              * Format: int64
-             * @description The most tokens the workspace may use in 30 days; null takes the limit away.
+             * @description The most tokens the workspace may use in the window; null takes the limit away.
              */
             limit_tokens?: number | null;
         };
@@ -1482,6 +1488,25 @@ export interface components {
             /** Format: int64 */
             waiting_since_ms: number;
             workflow_name: string;
+        };
+        WindowView: {
+            /**
+             * Format: int64
+             * @description How long the window is.
+             */
+            hours: number;
+            /**
+             * Format: int64
+             * @description The most tokens the workspace may use in the window; absent when it is not limited.
+             */
+            limit_tokens?: number | null;
+            /**
+             * Format: int64
+             * @description Tokens used in the window, with what runs that are going hold back.
+             */
+            used_tokens: number;
+            /** @description `5h`, `week` or `month`. */
+            window: string;
         };
         WorkflowDefinition: {
             steps: components["schemas"]["Step"][];
@@ -2165,6 +2190,8 @@ export interface operations {
             header?: never;
             path: {
                 ws: string;
+                /** @description `5h`, `week` (7 days) or `month` (30 days). */
+                window: string;
             };
             cookie?: never;
         };
@@ -2201,7 +2228,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description The workspace is not one the person administers. */
+            /** @description No such window, or the workspace is not one the person administers. */
             404: {
                 headers: {
                     [name: string]: unknown;
