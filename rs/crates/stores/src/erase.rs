@@ -55,17 +55,19 @@ const WORKFLOW_RUNS: [&str; 5] = [
 ];
 
 /// What they never shared with the workspace.
-const UNPUBLISHED: [&str; 2] = [
+const UNPUBLISHED: [&str; 3] = [
     "DELETE FROM agents WHERE workspace = $1 AND owner = $2 AND published_version = 0",
+    "DELETE FROM skills WHERE workspace = $1 AND owner = $2 AND published_version = 0",
     "DELETE FROM workflows WHERE workspace = $1 AND owner = $2 AND published_version = 0",
 ];
 
 /// Where their name stays on something the workspace keeps.
-const NAMES: [&str; 12] = [
+const NAMES: [&str; 13] = [
     "DELETE FROM members WHERE workspace = $1 AND subject = $2",
     "UPDATE members SET added_by = 'erased' WHERE workspace = $1 AND added_by = $2",
     "UPDATE workspaces SET created_by = 'erased' WHERE id = $1 AND created_by = $2",
     "UPDATE agent_versions SET created_by = 'erased' WHERE created_by = $2 AND agent_id IN (SELECT id FROM agents WHERE workspace = $1)",
+    "UPDATE skills SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE agents SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE workflow_versions SET created_by = 'erased' WHERE created_by = $2 AND workflow_id IN (SELECT id FROM workflows WHERE workspace = $1)",
     "UPDATE workflow_data_approvals SET approved_by = 'erased' WHERE approved_by = $2 AND workflow_id IN (SELECT id FROM workflows WHERE workspace = $1)",

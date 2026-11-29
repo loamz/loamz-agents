@@ -1,15 +1,13 @@
 //! A bounded outbound connection to an operator-approved MCP endpoint.
 
-use std::{
-    collections::HashMap,
-    net::{IpAddr, SocketAddr},
-    time::Duration,
-};
+use std::{collections::HashMap, time::Duration};
+
+#[cfg(feature = "test-support")]
+use std::net::SocketAddr;
 
 use reqwest::{
     Url,
     header::{AUTHORIZATION, HeaderValue},
-    redirect::Policy,
 };
 use rmcp::{
     ServiceExt,
@@ -102,50 +100,16 @@ impl Endpoints {
     async fn client(&self, url: &Url) -> Result<reqwest::Client, Error> {
         #[cfg(feature = "test-support")]
         if self.loopback.is_some() && url.scheme() == "http" {
-            return reqwest::Client::builder()
-                .redirect(Policy::none())
-                .no_proxy()
-                .timeout(DEADLINE)
+            return loamz_agents_outbound::client(DEADLINE)
                 .build()
                 .map_err(|_| Error::Unavailable);
         }
-        let host = url.domain().ok_or(Error::Endpoint)?;
-        // Pin the approved DNS result for both setup and every request in the session.
-        let addrs: Vec<_> = tokio::net::lookup_host((host, 443))
+        loamz_agents_outbound::pinned(url, DEADLINE)
             .await
-            .map_err(|_| Error::Unavailable)?
-            .collect();
-        if addrs.is_empty() || addrs.iter().any(|a| !public(*a)) {
-            return Err(Error::Endpoint);
-        }
-        reqwest::Client::builder()
-            .redirect(Policy::none())
-            .no_proxy()
-            .timeout(DEADLINE)
-            .resolve_to_addrs(host, &addrs)
-            .build()
-            .map_err(|_| Error::Unavailable)
-    }
-}
-
-fn public(addr: SocketAddr) -> bool {
-    match addr.ip() {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            !matches!(a, 0 | 10 | 127 | 224..=255)
-                && !matches!(
-                    (a, b),
-                    (100, 64..=127) | (169, 254) | (172, 16..=31) | (192, 168) | (198, 18..=19)
-                )
-                && !matches!((a, b, c), (192, 0, 0 | 2) | (198, 51, 100) | (203, 0, 113))
-        }
-        IpAddr::V6(ip) => {
-            let [a, b, ..] = ip.segments();
-            // Global unicast only, excluding documentation, 6to4 and special protocol assignments.
-            (0x2000..0x4000).contains(&a)
-                && !matches!(a, 0x2002 | 0x3fff)
-                && !(a == 0x2001 && (b <= 0x1ff || b == 0xdb8))
-        }
+            .map_err(|error| match error {
+                loamz_agents_outbound::Error::Address => Error::Endpoint,
+                loamz_agents_outbound::Error::Unavailable => Error::Unavailable,
+            })
     }
 }
 
@@ -332,24 +296,5 @@ mod tests {
         ] {
             assert!(endpoints.parse(url).is_err());
         }
-    }
-
-    #[test]
-    fn outbound_addresses_exclude_internal_networks() {
-        use std::net::{Ipv4Addr, Ipv6Addr};
-        let addresses = [
-            Ipv4Addr::LOCALHOST.into(),
-            Ipv4Addr::new(10, 0, 0, 1).into(),
-            Ipv4Addr::new(169, 254, 169, 254).into(),
-            Ipv6Addr::LOCALHOST.into(),
-            Ipv4Addr::LOCALHOST.to_ipv6_mapped().into(),
-        ];
-        for ip in addresses {
-            assert!(!public(SocketAddr::new(ip, 443)));
-        }
-        assert!(public(SocketAddr::new(
-            Ipv4Addr::new(1, 1, 1, 1).into(),
-            443
-        )));
     }
 }

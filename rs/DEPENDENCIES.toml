@@ -86,3 +86,7 @@ why = "writing the API document as YAML"
 [rmcp]
 backed_by = "Model Context Protocol organization, official Rust SDK"
 why = "MCP client over streamable HTTP"
+
+[scraper]
+backed_by = "rust-scraper project, using Servo's html5ever parser"
+why = "parse untrusted HTML and extract readable text without loading scripts or resources"

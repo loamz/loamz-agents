@@ -23,6 +23,9 @@ sqlite = ["loamz-agents-stores/sqlite"]
 postgres = ["loamz-agents-stores/postgres"]
 
 [dependencies]
+loamz-agents-outbound = { path = "../outbound" }
+scraper = { version = "0.27", default-features = false }
+reqwest-web = { package = "reqwest", version = "0.13", default-features = false, features = ["rustls", "json"] }
 loamz-agents-knowledge = { path = "../knowledge" }
 loamz-agents-mcp = { path = "../mcp" }
 loamz-agents-kernel = { path = "../kernel" }
