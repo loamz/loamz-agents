@@ -418,6 +418,7 @@ impl Workflows {
         run: &Run,
         step_id: &str,
         result: Result<&str, &str>,
+        tokens: i64,
     ) -> Result<(), DbError> {
         let now = now_ms();
         let (state, output, error) = match result {
@@ -425,7 +426,7 @@ impl Workflows {
             Err(e) => ("failed", "", e),
         };
         let mut tx = self.db.pool().begin().await?;
-        sqlx::query("UPDATE workflow_steps SET state = $1, output = $2, error = $3, lease_until = 0, updated_ms = $4 WHERE run_id = $5 AND step_id = $6 AND state = 'running'").bind(state).bind(output).bind(error).bind(now).bind(&run.id).bind(step_id).execute(&mut *tx).await?;
+        sqlx::query("UPDATE workflow_steps SET state = $1, output = $2, error = $3, lease_until = 0, updated_ms = $4, tokens = $5 WHERE run_id = $6 AND step_id = $7 AND state = 'running'").bind(state).bind(output).bind(error).bind(now).bind(tokens).bind(&run.id).bind(step_id).execute(&mut *tx).await?;
         audit::record(
             &mut tx,
             &run.workspace,

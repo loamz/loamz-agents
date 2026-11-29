@@ -372,6 +372,17 @@ async fn a_run_goes_step_by_step_waits_for_a_person_and_fills_each_prompt_from_w
         "decided once"
     );
     wait_for_run(&s, "bob", &run, "succeeded").await;
+    // What the agents' steps cost counts against the workspace's budget.
+    let spent = s
+        .call(
+            "GET",
+            "/api/v1/workspaces/w1/budget",
+            Some(&token("bob")),
+            None,
+        )
+        .await
+        .json();
+    assert!(spent["used_tokens"].as_i64().expect("used") > 0, "{spent}");
     let done = s
         .call(
             "GET",

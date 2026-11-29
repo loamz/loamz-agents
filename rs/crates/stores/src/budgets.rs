@@ -22,7 +22,8 @@ async fn spent(
         .try_get("used")?)
 }
 
-const SPENT: &str = "SELECT CAST(COALESCE(SUM(CASE WHEN r.state = 'running' THEN r.reserved_tokens ELSE r.input_tokens + r.output_tokens END), 0) AS BIGINT) AS used FROM runs r JOIN threads t ON t.id = r.thread_id WHERE t.workspace = $1 AND r.started_ms >= $2";
+/// Conversations' runs (a run that is going holds back its reservation) and the steps of workflow runs (counted once they have ended).
+const SPENT: &str = "SELECT CAST(COALESCE((SELECT SUM(CASE WHEN r.state = 'running' THEN r.reserved_tokens ELSE r.input_tokens + r.output_tokens END) FROM runs r JOIN threads t ON t.id = r.thread_id WHERE t.workspace = $1 AND r.started_ms >= $2), 0) + COALESCE((SELECT SUM(s.tokens) FROM workflow_steps s JOIN workflow_runs w ON w.id = s.run_id WHERE w.workspace = $1 AND s.updated_ms >= $2), 0) AS BIGINT) AS used";
 
 /// Whether a run that would hold back `reserve` tokens now would take the workspace past its limit. Called inside the transaction
 /// that opens the run, so two runs cannot both pass on the last of it.
@@ -76,6 +77,14 @@ impl Budgets {
         let used = spent(&mut tx, workspace, now_ms()).await?;
         tx.commit().await?;
         Ok(Usage { limit, used })
+    }
+
+    /// Whether the workspace has used all its budget (a workflow step asks before it starts).
+    pub async fn exhausted(&self, workspace: &str) -> Result<bool, DbError> {
+        let mut tx = self.db.pool().begin().await?;
+        let over = over(&mut tx, workspace, now_ms(), 0).await?;
+        tx.commit().await?;
+        Ok(over)
     }
 
     /// Sets the limit (`None` takes it away), and says so in the audit trail.

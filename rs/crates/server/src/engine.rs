@@ -119,14 +119,25 @@ async fn execute(
         }
         Kind::Agent { agent_id, prompt } => answer(&app, &run, agent_id, prompt, &outputs).await,
     };
+    let tokens = result.as_ref().map_or(0, |a| a.tokens);
     alive.abort();
     let done = match &result {
-        Ok(text) => app.workflows.finish_step(&run, &step.id, Ok(text)).await,
-        Err(why) => app.workflows.finish_step(&run, &step.id, Err(why)).await,
+        Ok(a) => {
+            app.workflows
+                .finish_step(&run, &step.id, Ok(&a.text), tokens)
+                .await
+        }
+        Err(why) => app.workflows.finish_step(&run, &step.id, Err(why), 0).await,
     };
     if let Err(e) = done {
         tracing::error!(error = %e, run = %run.id, step = %step.id, "could not record how a step ended");
     }
+}
+
+/// What an agent said to a step, and what it cost in tokens.
+struct Answer {
+    text: String,
+    tokens: i64,
 }
 
 /// An agent answers a step's prompt: the version it has now (published, else the newest), no tools until workflow runs have an identity
@@ -137,7 +148,15 @@ async fn answer(
     agent_id: &str,
     prompt: &str,
     outputs: &std::collections::BTreeMap<String, String>,
-) -> Result<String, String> {
+) -> Result<Answer, String> {
+    if app
+        .budgets
+        .exhausted(&run.workspace)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Err("the workspace has used what its budget allows".into());
+    }
     let input: serde_json::Value =
         serde_json::from_str(&run.input).unwrap_or(serde_json::Value::Null);
     let text = render(prompt, &input, outputs).map_err(|e| e.0)?;
@@ -165,7 +184,11 @@ async fn answer(
     let mut events = Box::pin(run_model(app, history));
     while let Some(event) = events.next().await {
         match event {
-            RunEvent::Completed { text, .. } => return Ok(text),
+            RunEvent::Completed { text, usage, .. } => {
+                let tokens = i64::try_from(usage.input_tokens.saturating_add(usage.output_tokens))
+                    .unwrap_or(i64::MAX);
+                return Ok(Answer { text, tokens });
+            }
             RunEvent::Failed { reason } => return Err(reason),
             _ => {}
         }
