@@ -9,16 +9,16 @@ from loamz.server.agents.features.automation.workflows.model import (
     WorkflowApprovalList,
     WorkflowDecisionIn,
     WorkflowDraftIn,
+    WorkflowIn,
+    WorkflowList,
+    WorkflowOut,
+    WorkflowPatch,
     WorkflowRunDetail,
     WorkflowRunIn,
     WorkflowRunList,
     WorkflowRunOut,
     WorkflowValidateOut,
     WorkflowVersionList,
-    WorkflowIn,
-    WorkflowList,
-    WorkflowOut,
-    WorkflowPatch,
 )
 from loamz.server.agents.features.automation.workflows.service import WorkflowsService, workflows
 

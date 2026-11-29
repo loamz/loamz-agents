@@ -27,6 +27,10 @@ from loamz.server.agents.features.automation.workflows.model import (
     WorkflowApprovalList,
     WorkflowApprovalOut,
     WorkflowDecisionIn,
+    WorkflowIn,
+    WorkflowList,
+    WorkflowOut,
+    WorkflowPatch,
     WorkflowRunDetail,
     WorkflowRunIn,
     WorkflowRunList,
@@ -34,10 +38,6 @@ from loamz.server.agents.features.automation.workflows.model import (
     WorkflowValidateOut,
     WorkflowVersionList,
     WorkflowVersionOut,
-    WorkflowIn,
-    WorkflowList,
-    WorkflowOut,
-    WorkflowPatch,
 )
 from loamz.server.agents.features.automation.workflows.store import Run, Workflow, WorkflowsStore
 
