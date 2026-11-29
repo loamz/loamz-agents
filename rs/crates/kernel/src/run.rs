@@ -147,7 +147,10 @@ pub fn run(
                     Ok(o) => (true, o),
                     Err(e) => (false, e),
                 };
-                let answer = Message::tool(call.id.clone(), output.clone());
+                // Said plainly to the model, so that it does not report a failed call as done.
+                let said = if ok { output.clone() } else { format!("Error: {output}") };
+                let mut answer = Message::tool(call.id.clone(), said);
+                answer.failed = !ok;
                 messages.push(answer.clone());
                 added.push(answer);
                 yield RunEvent::ToolFinished { id: call.id, name: call.name, ok, output };

@@ -457,7 +457,12 @@ async fn list(
 ) -> Result<Json<FileList>> {
     own(&app, &m, &volume).await?;
     let (ws, files) = (m.ws.clone(), local(&app)?);
-    let items = files.off(move |f| f.list_now(&ws, &volume)).await?;
+    // A conversation's folder is made when something is first put in it; until then it is empty, not missing.
+    let conversation = volume.starts_with(crate::code::CONVERSATION_PREFIX);
+    let items = match files.off(move |f| f.list_now(&ws, &volume)).await {
+        Err(Error::NotFound) if conversation => vec![],
+        listed => listed?,
+    };
     Ok(Json(FileList { items }))
 }
 

@@ -180,6 +180,7 @@ async fn http_sessions_reuse_python_and_keep_host_access_narrow() {
     let memory = run(&client, "main", "try:\n bytearray(768 << 20)\nexcept MemoryError:\n print('memory bounded')\nelse:\n raise AssertionError('unbounded allocation')").await;
     assert_eq!(memory.stdout.trim(), "memory bounded");
     check_process_budget(&client).await;
+    check_numeric_libraries(&client).await;
 
     check_lifecycle(&client).await;
     service.shutdown().await;
@@ -343,8 +344,8 @@ threading.Thread(target=later, daemon=True).start()
 
 async fn check_lifecycle(client: &HttpCodeRunner) {
     let wait = || ExecRequest {
-        code: "import time; time.sleep(0.3)".into(),
-        timeout_ms: 2000,
+        code: "import time; time.sleep(1.5)".into(),
+        timeout_ms: 10_000,
     };
     let (first, second) = tokio::join!(client.exec("main", wait()), client.exec("main", wait()));
     assert!(matches!(
@@ -422,6 +423,22 @@ async fn check_lifecycle(client: &HttpCodeRunner) {
             .unwrap_err(),
         Error::NotFound
     );
+}
+
+async fn check_numeric_libraries(client: &HttpCodeRunner) {
+    // Where the root filesystem has them, they must load within the limits.
+    client.open(session("numbers", vec![])).await.unwrap();
+    let code = "for name in ('numpy', 'pandas'):\n    try:\n        __import__(name)\n    except ImportError:\n        pass";
+    let request = ExecRequest {
+        code: code.into(),
+        timeout_ms: 60_000,
+    };
+    let reply = client
+        .exec("numbers", request)
+        .await
+        .unwrap_or_else(|error| panic!("importing numpy or pandas ended the interpreter: {error}"));
+    assert!(reply.ok, "{}", reply.stderr);
+    client.close("numbers").await.unwrap();
 }
 
 async fn check_process_budget(client: &HttpCodeRunner) {

@@ -55,6 +55,8 @@ export function createAgentsClient(token: string) {
 }
 
 export type CatalogView = components["schemas"]["CatalogView"];
+export type SkillSummary = components["schemas"]["SkillSummary"];
+export type SkillDetail = components["schemas"]["SkillDetail"];
 
 export function formatProblem(error: unknown, fallback = "Request failed"): string {
   if (error && typeof error === "object") {

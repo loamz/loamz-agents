@@ -24,6 +24,7 @@ import {
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { streamThreadMessage } from "@/src/lib/sse";
 import { Markdown } from "@/src/components/Markdown";
+import { ConversationFiles } from "./ConversationFiles";
 import { ToolStep, type ToolStepItem } from "./ToolStep";
 
 interface LiveTurn {
@@ -35,10 +36,10 @@ interface LiveTurn {
 
 /** Pair assistant tool calls with subsequent `role === "tool"` responses for clean rendering. */
 function buildDisplayMessages(messages: MessageView[]) {
-  const toolAnswers = new Map<string, string>();
+  const toolAnswers = new Map<string, MessageView>();
   for (const m of messages) {
     if (m.role === "tool" && m.call_id) {
-      toolAnswers.set(m.call_id, m.text);
+      toolAnswers.set(m.call_id, m);
     }
   }
   return messages
@@ -49,8 +50,8 @@ function buildDisplayMessages(messages: MessageView[]) {
         id: c.id,
         name: c.name,
         arguments: c.arguments,
-        status: "done",
-        output: toolAnswers.get(c.id),
+        status: toolAnswers.get(c.id)?.failed ? "error" : "done",
+        output: toolAnswers.get(c.id)?.text,
       })),
     }));
 }
@@ -60,7 +61,7 @@ export function ChatWorkspace() {
   const searchParams = useSearchParams();
   const selectedId = searchParams.get("thread");
 
-  const { token, workspace } = useAuth();
+  const { token, workspace, serverMe } = useAuth();
   const api = useAgentsApi();
 
   const [threads, setThreads] = useState<ThreadView[]>([]);
@@ -77,6 +78,8 @@ export function ChatWorkspace() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const [newOpen, setNewOpen] = useState(false);
+  const [answered, setAnswered] = useState(0);
+  const [runsPython, setRunsPython] = useState(false);
   const [newAgentId, setNewAgentId] = useState<string>("__plain__");
   const [creating, setCreating] = useState(false);
 
@@ -176,6 +179,7 @@ export function ChatWorkspace() {
       role: "user",
       text,
       calls: [],
+      failed: false,
       created_ms: Date.now(),
     };
     setDetail((prev) =>
@@ -238,6 +242,7 @@ export function ChatWorkspace() {
       await loadThread(threadId);
       await loadSidebar();
       setLiveTurn(null);
+      setAnswered((n) => n + 1);
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
         const msg = formatProblem(err, "Stream interrupted");
@@ -267,6 +272,22 @@ export function ChatWorkspace() {
   );
 
   const activeAgent = detail?.agent_id ? agentById.get(detail.agent_id) : null;
+
+  // Files are for the agent's Python, so they are offered where there is some.
+  const talkingTo = detail ? detail.agent_id : newAgentId === "__plain__" ? "" : newAgentId;
+  useEffect(() => {
+    setRunsPython(false);
+    if (!api || !talkingTo || !serverMe?.standalone) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await api.GET("/api/v1/workspaces/{ws}/agents/{id}", { params: { path: { ws: workspace, id: talkingTo } } });
+      const current = res.data?.versions.find((v) => v.version === res.data.published_version) ?? res.data?.versions[0];
+      if (!cancelled) setRunsPython(Boolean(current?.tools.includes("run_python")));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, talkingTo, serverMe?.standalone]);
 
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
@@ -427,6 +448,13 @@ export function ChatWorkspace() {
 
         {/* Composer */}
         <div className="shrink-0 border-t border-border bg-background px-4 py-3">
+          {runsPython && (
+            <ConversationFiles
+              threadId={selectedId}
+              revision={answered}
+              ensureThread={async () => selectedId ?? (await createThread(talkingTo || null))?.id ?? null}
+            />
+          )}
           <div className="mx-auto flex w-full max-w-[var(--chat-width)] items-end gap-2">
             <Textarea
               value={draft}

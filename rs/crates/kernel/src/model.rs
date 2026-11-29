@@ -59,6 +59,9 @@ pub struct Message {
     /// For a tool message: the id of the call it answers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub call_id: Option<String>,
+    /// For a tool message: the call did not succeed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
 }
 
 impl Message {
@@ -69,6 +72,7 @@ impl Message {
             text: text.into(),
             calls: Vec::new(),
             call_id: None,
+            failed: false,
         }
     }
 
@@ -79,6 +83,7 @@ impl Message {
             text: text.into(),
             calls,
             call_id: None,
+            failed: false,
         }
     }
 
@@ -89,6 +94,7 @@ impl Message {
             text: text.into(),
             calls: Vec::new(),
             call_id: Some(call_id.into()),
+            failed: false,
         }
     }
 }

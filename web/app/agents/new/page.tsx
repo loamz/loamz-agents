@@ -27,6 +27,7 @@ export default function NewAgentPage() {
           tools: values.tools,
           catalogs: values.catalogs,
           knowledge: values.knowledge,
+          skills: values.skills,
         },
       });
       if (res.error || !res.data) {
@@ -55,7 +56,7 @@ export default function NewAgentPage() {
       <div className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-2xl">
           <AgentForm
-            initial={{ name: "", instructions: "", tools: [], catalogs: [], knowledge: [] }}
+            initial={{ name: "", instructions: "", tools: [], catalogs: [], knowledge: [], skills: [] }}
             nameEditable={true}
             submitLabel="Create agent"
             submitting={submitting}

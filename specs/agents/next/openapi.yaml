@@ -3169,6 +3169,7 @@ components:
       - role
       - text
       - calls
+      - failed
       - created_ms
       properties:
         call_id:
@@ -3184,6 +3185,9 @@ components:
         created_ms:
           type: integer
           format: int64
+        failed:
+          type: boolean
+          description: 'For a `tool` message: the call did not succeed.'
         id:
           type: string
         role:

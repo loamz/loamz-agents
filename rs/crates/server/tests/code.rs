@@ -107,6 +107,14 @@ async fn a_conversation_has_its_own_interpreter_and_a_folder_that_is_its_owners_
         .as_str()
         .expect("thread")
         .to_owned();
+    // Before anything is in it, the folder lists as empty; someone else's conversation does not exist.
+    let empty = format!("{base}/files/chat-{thread}");
+    let mine = s.call("GET", &empty, Some(&ana), None).await;
+    assert_eq!(mine.json()["items"], json!([]), "{}", mine.body);
+    assert_eq!(
+        s.call("GET", &empty, Some(&bob), None).await.status,
+        StatusCode::NOT_FOUND
+    );
     let run = s
         .call(
             "POST",

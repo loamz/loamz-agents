@@ -90,6 +90,8 @@ struct MessageView {
     calls: Vec<ToolCallView>,
     /// For a `tool` message: the call it answers.
     call_id: Option<String>,
+    /// For a `tool` message: the call did not succeed.
+    failed: bool,
     created_ms: i64,
 }
 
@@ -108,6 +110,7 @@ fn message_view(m: StoredMessage) -> MessageView {
             })
             .collect(),
         call_id: m.call_id,
+        failed: m.failed,
         created_ms: m.created_ms,
     }
 }

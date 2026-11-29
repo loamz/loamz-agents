@@ -10,6 +10,7 @@ import {
   CheckSquare,
   Copy,
   GitBranch,
+  GraduationCap,
   LogOut,
   MessageSquare,
   Moon,
@@ -54,6 +55,7 @@ interface NavDef {
 const BASE_NAV: readonly NavDef[] = [
   { href: "/chat", label: "Chat", icon: MessageSquare, match: "/chat" },
   { href: "/agents", label: "Agents", icon: Bot, match: "/agents" },
+  { href: "/skills", label: "Skills", icon: GraduationCap, match: "/skills" },
   { href: "/knowledge", label: "Knowledge", icon: BookOpen, match: "/knowledge" },
   { href: "/connections", label: "Connections", icon: Plug, match: "/connections" },
   { href: "/workflows", label: "Workflows", icon: GitBranch, match: "/workflows" },

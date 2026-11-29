@@ -1067,6 +1067,8 @@ export interface components {
             calls: components["schemas"]["ToolCallView"][];
             /** Format: int64 */
             created_ms: number;
+            /** @description For a `tool` message: the call did not succeed. */
+            failed: boolean;
             id: string;
             /** @description `user`, `assistant`, or `tool` (a tool's answer). */
             role: string;

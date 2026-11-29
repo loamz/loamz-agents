@@ -26,6 +26,7 @@ pub struct StoredMessage {
     pub text: String,
     pub calls: Vec<ToolCall>,
     pub call_id: Option<String>,
+    pub failed: bool,
     pub created_ms: i64,
 }
 
@@ -185,7 +186,7 @@ impl Threads {
         if self.get(workspace, owner, id).await?.is_none() {
             return Ok(None);
         }
-        let rows = sqlx::query("SELECT id, role, body, calls, call_id, created_ms FROM messages WHERE thread_id = $1 ORDER BY seq")
+        let rows = sqlx::query("SELECT id, role, body, calls, call_id, failed, created_ms FROM messages WHERE thread_id = $1 ORDER BY seq")
             .bind(id)
             .fetch_all(self.db.pool())
             .await?;
@@ -199,6 +200,7 @@ impl Threads {
                 text: r.try_get("body")?,
                 calls: parse_calls(&r.try_get::<String, _>("calls")?),
                 call_id: (!call_id.is_empty()).then_some(call_id),
+                failed: r.try_get::<i64, _>("failed")? != 0,
                 created_ms: r.try_get("created_ms")?,
             });
         }
@@ -279,7 +281,7 @@ impl Threads {
             .execute(&mut *tx)
             .await?;
         let rows = sqlx::query(
-            "SELECT role, body, calls, call_id FROM messages WHERE thread_id = $1 ORDER BY seq",
+            "SELECT role, body, calls, call_id, failed FROM messages WHERE thread_id = $1 ORDER BY seq",
         )
         .bind(thread)
         .fetch_all(&mut *tx)
@@ -294,6 +296,7 @@ impl Threads {
                 text: r.try_get("body")?,
                 calls: parse_calls(&r.try_get::<String, _>("calls")?),
                 call_id: (!call_id.is_empty()).then_some(call_id),
+                failed: r.try_get::<i64, _>("failed")? != 0,
             });
         }
         Ok(Ok(RunStart { run_id, history }))
@@ -485,7 +488,7 @@ async fn insert_message(
             .fetch_one(&mut *tx)
             .await?
             .try_get("n")?;
-    sqlx::query("INSERT INTO messages (id, thread_id, seq, role, body, run_id, created_ms, calls, call_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
+    sqlx::query("INSERT INTO messages (id, thread_id, seq, role, body, run_id, created_ms, calls, call_id, failed) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
         .bind(new_id())
         .bind(thread)
         .bind(next)
@@ -495,6 +498,7 @@ async fn insert_message(
         .bind(now)
         .bind(serde_json::to_string(&m.calls).unwrap_or_else(|_| "[]".into()))
         .bind(m.call_id.clone().unwrap_or_default())
+        .bind(i64::from(m.failed))
         .execute(&mut *tx)
         .await?;
     Ok(())

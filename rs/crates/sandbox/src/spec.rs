@@ -11,6 +11,12 @@ pub const ENV: &[&str] = &[
     "HOME=/workspace",
     "LANG=C.UTF-8",
     "TMPDIR=/tmp",
+    // Numeric libraries start a thread for each CPU of the host and reserve memory for each: on a machine with many, `import numpy`
+    // alone passes the memory limit. The guest has about one CPU anyway.
+    "OPENBLAS_NUM_THREADS=1",
+    "OMP_NUM_THREADS=1",
+    "MKL_NUM_THREADS=1",
+    "NUMEXPR_NUM_THREADS=1",
 ];
 pub const CAPABILITIES: &[&str] = &[
     "bounding",
