@@ -67,6 +67,16 @@ pub enum Busy {
     OverBudget(budgets::Window),
 }
 
+/// How deleting a thread went.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Deletion {
+    Done,
+    /// It is not the person's, or does not exist: the same answer.
+    NotFound,
+    /// A run is still answering; it was told to stop.
+    Busy,
+}
+
 /// A run whose server has not said it is alive for this long was lost with it; it no longer holds its thread.
 pub(crate) const STALE_MS: i64 = 20 * 1000;
 
@@ -156,6 +166,77 @@ impl Threads {
             .fetch_all(self.db.pool())
             .await?;
         rows.iter().map(thread_of).collect()
+    }
+
+    /// Renames the person's thread; `false` when it is not theirs. The order of the list does not change.
+    pub async fn rename(
+        &self,
+        workspace: &str,
+        owner: &str,
+        id: &str,
+        title: &str,
+    ) -> Result<bool, DbError> {
+        let mut tx = self.db.change(workspace).await?;
+        let changed = sqlx::query(
+            "UPDATE threads SET title = $1 WHERE id = $2 AND workspace = $3 AND owner = $4",
+        )
+        .bind(title)
+        .bind(id)
+        .bind(workspace)
+        .bind(owner)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if changed > 0 {
+            audit::record(&mut tx, now_ms(), owner, "thread.rename", id, "").await?;
+        }
+        tx.commit().await?;
+        Ok(changed > 0)
+    }
+
+    /// Deletes what was said in the person's thread. The runs stay with their token counts, as when a person is erased, so deleting
+    /// cannot give budget back; the thread no longer has an owner or a title. A run still going is told to stop and the answer is
+    /// `Busy`: ask again.
+    pub async fn delete(
+        &self,
+        workspace: &str,
+        owner: &str,
+        id: &str,
+    ) -> Result<Deletion, DbError> {
+        let now = now_ms();
+        let mut tx = self.db.change(workspace).await?;
+        let found =
+            sqlx::query("SELECT id FROM threads WHERE id = $1 AND workspace = $2 AND owner = $3")
+                .bind(id)
+                .bind(workspace)
+                .bind(owner)
+                .fetch_optional(&mut *tx)
+                .await?;
+        if found.is_none() {
+            return Ok(Deletion::NotFound);
+        }
+        let stopping = sqlx::query("UPDATE runs SET cancel_requested = 1 WHERE thread_id = $1 AND state = 'running' AND heartbeat_ms >= $2")
+            .bind(id)
+            .bind(now - STALE_MS)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if stopping > 0 {
+            audit::record(&mut tx, now, owner, "thread.delete.stopping", id, "").await?;
+            tx.commit().await?;
+            return Ok(Deletion::Busy);
+        }
+        for sql in [
+            "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE thread_id = $1)",
+            "DELETE FROM messages WHERE thread_id = $1",
+            "UPDATE runs SET failure = '' WHERE thread_id = $1",
+            "UPDATE threads SET title = '', owner = 'erased' WHERE id = $1",
+        ] {
+            sqlx::query(sql).bind(id).execute(&mut *tx).await?;
+        }
+        audit::record(&mut tx, now, owner, "thread.delete", id, "").await?;
+        tx.commit().await?;
+        Ok(Deletion::Done)
     }
 
     /// One thread, if it is the person's and in the workspace; otherwise `None`, whether or not it exists.

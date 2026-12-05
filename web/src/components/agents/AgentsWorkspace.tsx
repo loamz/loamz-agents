@@ -3,15 +3,15 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, Bot, Globe, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Bot, Globe, Layers, MessageSquare, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
-  DataTable,
+  Dialog,
+  DialogContent,
   Segmented,
   confirmAction,
   toast,
-  type Column,
 } from "@/src/design";
 import {
   formatProblem,
@@ -21,6 +21,7 @@ import {
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { AgentForm, type AgentFormValues } from "./AgentForm";
+import { TEMPLATES } from "./templates";
 
 type FilterKind = "all" | "mine" | "published";
 
@@ -312,49 +313,78 @@ export function AgentsWorkspace() {
     return <AgentDetailView agentId={agentId} />;
   }
 
-  const columns: Column<AgentView>[] = [
-    {
-      key: "name",
-      header: "Name",
-      cell: (a) => (
-        <div className="flex items-center gap-2 font-medium text-foreground">
-          <Bot className="text-muted" />
-          <span>{a.name}</span>
-        </div>
-      ),
-    },
-    {
-      key: "owner",
-      header: "Scope",
-      cell: (a) => (
-        <div className="flex items-center gap-1.5">
-          {a.mine && <Badge>Mine</Badge>}
-          {a.published_version > 0 ? (
-            <Badge tone="success">Published v{a.published_version}</Badge>
-          ) : (
-            <Badge>Draft</Badge>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "latest",
-      header: "Latest",
-      cell: (a) => <span className="font-mono text-xs text-muted">v{a.latest_version}</span>,
-    },
-    {
-      key: "updated",
-      header: "Updated",
-      cell: (a) => <span className="text-xs text-muted">{formatTime(a.updated_ms)}</span>,
-    },
-  ];
+  const [query, setQuery] = useState("");
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const shown = filtered.filter((a) => {
+    const q = query.trim().toLowerCase();
+    return !q || a.name.toLowerCase().includes(q) || a.summary.toLowerCase().includes(q);
+  });
+
+  const open = async (a: AgentView) => {
+    if (!api) return;
+    const res = await api.POST("/api/v1/workspaces/{ws}/threads", {
+      params: { path: { ws: workspace } },
+      body: { agent_id: a.id },
+    });
+    if (res.error || !res.data) {
+      toast.error(formatProblem(res.error, "Could not start a conversation"));
+      return;
+    }
+    router.push(`/chat/?thread=${encodeURIComponent(res.data.id)}`);
+  };
+
+  const remove = async (a: AgentView) => {
+    if (!api) return;
+    const ok = await confirmAction({
+      title: `Delete ${a.name}?`,
+      description: "This permanently deletes the agent and all its versions.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await api.DELETE("/api/v1/workspaces/{ws}/agents/{id}", {
+      params: { path: { ws: workspace, id: a.id } },
+    });
+    if (res.error) {
+      toast.error(formatProblem(res.error, "Could not delete agent"));
+      return;
+    }
+    setAgents((all) => all.filter((x) => x.id !== a.id));
+  };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      {/* 48px header */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="flex items-center gap-3">
-          <h1 className="text-sm font-semibold text-foreground">Agents</h1>
+    <div className="flex h-full flex-col overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl space-y-5 p-6">
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground">Agents</h1>
+            <p className="mt-1 text-sm text-muted">Assistants with their own instructions, tools and knowledge.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setTemplatesOpen(true)}>
+              <Layers />
+              <span>From template</span>
+            </Button>
+            <Link href="/agents/new/">
+              <Button size="sm" className="bg-accent-2 text-accent-2-foreground hover:bg-accent-2-hover">
+                <Plus />
+                <span>Blank</span>
+              </Button>
+            </Link>
+          </div>
+        </header>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex h-control-lg min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm text-muted sm:max-w-sm">
+            <Search className="size-4 shrink-0" />
+            <input
+              aria-label="Search agents"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search agents by name or role…"
+              className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted"
+            />
+          </div>
           <Segmented
             label="Filter agents"
             value={filter}
@@ -362,43 +392,80 @@ export function AgentsWorkspace() {
             options={[
               { value: "all", label: `All (${agents.length})` },
               { value: "mine", label: `Mine (${agents.filter((a) => a.mine).length})` },
-              {
-                value: "published",
-                label: `Published (${agents.filter((a) => a.published_version > 0).length})`,
-              },
+              { value: "published", label: `Published (${agents.filter((a) => a.published_version > 0).length})` },
             ]}
           />
         </div>
-        <Link href="/agents/new/">
-          <Button size="sm">
-            <Plus />
-            <span>Create agent</span>
-          </Button>
-        </Link>
-      </header>
 
-      <div className="flex-1 overflow-y-auto p-6">
         {loading && agents.length === 0 ? (
           <p className="text-sm text-muted">Loading agents…</p>
-        ) : filtered.length === 0 ? (
+        ) : shown.length === 0 ? (
           <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <p className="text-sm font-medium text-foreground">No agents found</p>
-            <p className="mt-1 text-xs text-muted">
-              Create an agent with custom instructions, tools, and catalog access.
-            </p>
-            <Link href="/agents/new/" className="mt-4 inline-block">
-              <Button size="sm">Create agent</Button>
-            </Link>
+            <p className="text-sm font-medium text-foreground">{agents.length === 0 ? "No agents yet" : "No agents match"}</p>
+            <p className="mt-1 text-xs text-muted">Make one with its own instructions, tools and what it may read.</p>
           </div>
         ) : (
-          <DataTable
-            rows={filtered}
-            columns={columns}
-            rowKey={(a) => a.id}
-            onOpen={(a) => router.push(`/agents/?id=${encodeURIComponent(a.id)}`)}
-          />
+          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {shown.map((a) => (
+              <li key={a.id} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+                <div className="flex items-start gap-3">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-badge text-sm font-semibold text-foreground">
+                    {a.name.trim().charAt(0).toUpperCase() || "A"}
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="truncate text-sm font-semibold text-foreground">{a.name}</h2>
+                    <p className="line-clamp-2 min-h-8 text-xs leading-4 text-muted">{a.summary || "No instructions yet."}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-2xs text-muted">
+                  {a.published_version > 0 ? <Badge tone="success">Published v{a.published_version}</Badge> : <Badge>Draft</Badge>}
+                  {!a.mine && <Badge>Shared</Badge>}
+                  <span>v{a.latest_version}</span>
+                  <span aria-hidden>·</span>
+                  <span>{formatTime(a.updated_ms)}</span>
+                </div>
+                <div className="mt-auto flex items-center justify-between border-t border-border pt-3">
+                  <Button size="sm" variant="secondary" onClick={() => void open(a)}>
+                    <MessageSquare />
+                    <span>Open</span>
+                  </Button>
+                  <div className="flex items-center gap-1">
+                    <Button size="sm" variant="ghost" onClick={() => router.push(`/agents/?id=${encodeURIComponent(a.id)}`)}>
+                      <Pencil />
+                      <span>{a.mine ? "Edit" : "View"}</span>
+                    </Button>
+                    {a.mine && (
+                      <Button size="sm" variant="ghost" className="text-danger" onClick={() => void remove(a)}>
+                        <Trash2 />
+                        <span>Delete</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
+
+      <Dialog open={templatesOpen} onOpenChange={setTemplatesOpen}>
+        <DialogContent title="Start from a template">
+          <ul className="grid gap-2 py-2">
+            {TEMPLATES.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => router.push(`/agents/new/?template=${t.id}`)}
+                  className="w-full cursor-pointer rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-card-hover"
+                >
+                  <span className="block text-sm font-medium text-foreground">{t.name}</span>
+                  <span className="block text-xs text-muted">{t.hint}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

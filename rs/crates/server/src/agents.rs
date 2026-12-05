@@ -51,6 +51,24 @@ struct AgentView {
     latest_version: i64,
     created_ms: i64,
     updated_ms: i64,
+    /// The start of what the agent is told, for a list to show what it is for; empty when there is none.
+    summary: String,
+}
+
+/// The first line of the instructions, cut short.
+fn summary_of(instructions: &str) -> String {
+    let line = instructions
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or_default();
+    if line.chars().count() > 140 {
+        let mut cut: String = line.chars().take(139).collect();
+        cut.push('…');
+        cut
+    } else {
+        line.to_owned()
+    }
 }
 
 fn view(a: &Agent, person: &str) -> AgentView {
@@ -66,6 +84,7 @@ fn view(a: &Agent, person: &str) -> AgentView {
         },
         created_ms: a.created_ms,
         updated_ms: a.updated_ms,
+        summary: String::new(),
     }
 }
 
@@ -338,13 +357,14 @@ async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
     responses((status = 200, description = "The agents, by name.", body = AgentList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(State(app): State<Shared>, m: Member) -> Result<Json<AgentList>> {
-    let items = app
-        .agents
-        .list(&m.ws, &m.caller.subject)
-        .await?
-        .iter()
-        .map(|a| view(a, &m.caller.subject))
-        .collect();
+    let mut items = vec![];
+    for a in app.agents.list(&m.ws, &m.caller.subject).await? {
+        let mut item = view(&a, &m.caller.subject);
+        if let Some(v) = app.agents.version(&a.id, item.latest_version).await? {
+            item.summary = summary_of(&v.instructions);
+        }
+        items.push(item);
+    }
     Ok(Json(AgentList { items }))
 }
 

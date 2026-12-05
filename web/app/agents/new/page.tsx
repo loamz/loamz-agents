@@ -1,16 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "@/src/design";
 import { AgentForm, type AgentFormValues } from "@/src/components/agents/AgentForm";
+import { templateById } from "@/src/components/agents/templates";
 import { formatProblem } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 
 export default function NewAgentPage() {
+  return (
+    <Suspense fallback={null}>
+      <NewAgent />
+    </Suspense>
+  );
+}
+
+function NewAgent() {
   const router = useRouter();
+  const template = templateById(useSearchParams().get("template"));
   const { workspace } = useAuth();
   const api = useAgentsApi();
   const [submitting, setSubmitting] = useState(false);
@@ -56,7 +66,7 @@ export default function NewAgentPage() {
       <div className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-2xl">
           <AgentForm
-            initial={{ name: "", instructions: "", tools: [], catalogs: [], knowledge: [], skills: [] }}
+            initial={{ name: template?.name ?? "", instructions: template?.instructions ?? "", tools: [], catalogs: [], knowledge: [], skills: [] }}
             nameEditable={true}
             submitLabel="Create agent"
             submitting={submitting}

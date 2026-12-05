@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Square } from "lucide-react";
-import { Badge, Select, cn, toast } from "@/src/design";
+import { Badge, Select, cn, confirmAction, toast } from "@/src/design";
 import {
   formatProblem,
   type AgentView,
@@ -254,6 +254,41 @@ export function ChatWorkspace() {
     }
   };
 
+  const renameThread = async (id: string, title: string) => {
+    if (!api) return;
+    const res = await api.PATCH("/api/v1/workspaces/{ws}/threads/{id}", {
+      params: { path: { ws: workspace, id } },
+      body: { title },
+    });
+    if (res.error) {
+      toast.error(formatProblem(res.error, "Could not rename"));
+      return;
+    }
+    setThreads((all) => all.map((t) => (t.id === id ? { ...t, title } : t)));
+    setDetail((d) => (d && d.id === id ? { ...d, title } : d));
+  };
+
+  const deleteThread = async (id: string) => {
+    if (!api) return;
+    const ok = await confirmAction({
+      title: "Delete this conversation?",
+      description: "What was said, and the files it made, are removed. The tokens it used stay counted.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    const res = await api.DELETE("/api/v1/workspaces/{ws}/threads/{id}", { params: { path: { ws: workspace, id } } });
+    if (res.error) {
+      toast.error(formatProblem(res.error, "Could not delete"));
+      return;
+    }
+    setThreads((all) => all.filter((t) => t.id !== id));
+    if (shownRef.current === id) {
+      setDetail(null);
+      router.push("/chat/");
+    }
+  };
+
   const handleStop = async () => {
     const answering = liveTurn?.threadId;
     if (!api || !answering) return;
@@ -316,6 +351,8 @@ export function ChatWorkspace() {
         loading={loadingList}
         selected={selectedId}
         onSelect={(id) => router.push(`/chat/?thread=${encodeURIComponent(id)}`)}
+        onRename={(id, title) => void renameThread(id, title)}
+        onDelete={(id) => void deleteThread(id)}
         onNew={() => {
           setDetail(null);
           router.push("/chat/");

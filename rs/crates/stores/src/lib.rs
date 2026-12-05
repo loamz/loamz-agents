@@ -32,6 +32,6 @@ pub use imports::{ImportJob, Imports, Progress};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use threads::{
-    Busy, Event, Finished, RunAgent, RunStart, StoredMessage, TERMINAL, Thread, Threads,
+    Busy, Deletion, Event, Finished, RunAgent, RunStart, StoredMessage, TERMINAL, Thread, Threads,
 };
 pub use workflows::{MAX_ATTEMPTS, Run, StepRow, Waiting, Workflow, WorkflowVersion, Workflows};

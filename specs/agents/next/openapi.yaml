@@ -1816,6 +1816,88 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - threads
+      summary: 'Deletes a conversation: what was said, and the files it made. The tokens it used stay counted.'
+      operationId: threads_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The thread's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: It is still being answered; it was told to stop. Ask again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      tags:
+      - threads
+      summary: Renames a conversation.
+      operationId: threads_rename
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The thread's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Rename'
+        required: true
+      responses:
+        '204':
+          description: Renamed.
+        '400':
+          description: The title is empty or too long.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/threads/{id}/messages:
     post:
       tags:
@@ -2898,6 +2980,7 @@ components:
       - latest_version
       - created_ms
       - updated_ms
+      - summary
       properties:
         created_ms:
           type: integer
@@ -2917,6 +3000,9 @@ components:
           type: integer
           format: int64
           description: The version the workspace talks to; 0 when none is published.
+        summary:
+          type: string
+          description: The start of what the agent is told, for a list to show what it is for; empty when there is none.
         updated_ms:
           type: integer
           format: int64
@@ -3553,6 +3639,15 @@ components:
         question:
           type: string
       additionalProperties: false
+    Rename:
+      type: object
+      description: What to rename a thread to.
+      required:
+      - title
+      properties:
+        title:
+          type: string
+          description: 'The new title: not empty, at most 200 characters.'
     RunList:
       type: object
       required:

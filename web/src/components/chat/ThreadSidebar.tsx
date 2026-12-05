@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { PanelLeft, Search, SquarePen, X } from "lucide-react";
-import { Button, cn } from "@/src/design";
+import { MoreHorizontal, PanelLeft, Pencil, Search, SquarePen, Trash2, X } from "lucide-react";
+import { Button, Menu, MenuContent, MenuItem, MenuTrigger, cn } from "@/src/design";
 import type { ThreadView } from "@/src/lib/api";
 
 const COLLAPSED = "loamz.chat.threads.collapsed";
@@ -47,13 +47,18 @@ export function ThreadSidebar({
   selected,
   onSelect,
   onNew,
+  onRename,
+  onDelete,
 }: {
   threads: ThreadView[];
   loading: boolean;
   selected: string | null;
   onSelect: (id: string) => void;
   onNew: () => void;
+  onRename: (id: string, title: string) => void;
+  onDelete: (id: string) => void;
 }) {
+  const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState(false);
 
@@ -130,19 +135,62 @@ export function ThreadSidebar({
               <p className="px-1 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted">{label}</p>
               <ul className="space-y-0.5">
                 {items.map((t) => (
-                  <li key={t.id}>
-                    <button
-                      type="button"
-                      onClick={() => onSelect(t.id)}
-                      aria-current={t.id === selected ? "page" : undefined}
-                      title={t.title || "New conversation"}
-                      className={cn(
-                        "flex h-control-lg w-full cursor-pointer items-center rounded-lg px-2 text-left text-sm font-medium transition-colors",
-                        t.id === selected ? "bg-accent/20 text-foreground" : "text-foreground hover:bg-card-hover",
-                      )}
-                    >
-                      <span className="truncate">{t.title || "New conversation"}</span>
-                    </button>
+                  <li key={t.id} className="group relative">
+                    {editing?.id === t.id ? (
+                      <input
+                        autoFocus
+                        aria-label="Conversation title"
+                        value={editing.title}
+                        maxLength={200}
+                        onChange={(e) => setEditing({ id: t.id, title: e.target.value })}
+                        onBlur={() => setEditing(null)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setEditing(null);
+                          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                            const title = editing.title.trim();
+                            setEditing(null);
+                            if (title && title !== t.title) onRename(t.id, title);
+                          }
+                        }}
+                        className="h-control-lg w-full rounded-lg border border-border bg-background px-2 text-sm font-medium text-foreground outline-none focus:border-accent"
+                      />
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onSelect(t.id)}
+                          aria-current={t.id === selected ? "page" : undefined}
+                          title={t.title || "New conversation"}
+                          className={cn(
+                            "flex h-control-lg w-full cursor-pointer items-center rounded-lg px-2 pr-8 text-left text-sm font-medium transition-colors",
+                            t.id === selected ? "bg-accent/20 text-foreground" : "text-foreground hover:bg-card-hover",
+                          )}
+                        >
+                          <span className="truncate">{t.title || "New conversation"}</span>
+                        </button>
+                        <Menu>
+                          <MenuTrigger asChild>
+                            <button
+                              type="button"
+                              aria-label={`Actions for ${t.title || "New conversation"}`}
+                              className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted opacity-0 transition-opacity hover:bg-card-hover hover:text-foreground focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+                            >
+                              <MoreHorizontal className="size-4" />
+                            </button>
+                          </MenuTrigger>
+                          <MenuContent align="end">
+                            <MenuItem onSelect={() => setEditing({ id: t.id, title: t.title })}>
+                              <Pencil />
+                              <span>Rename</span>
+                            </MenuItem>
+                            <MenuItem tone="danger" onSelect={() => onDelete(t.id)}>
+                              <Trash2 />
+                              <span>Delete</span>
+                            </MenuItem>
+                          </MenuContent>
+                        </Menu>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>

@@ -664,3 +664,125 @@ async fn a_runs_events_can_be_read_again_or_carried_on_from_the_last_one_seen_an
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn a_thread_is_renamed_and_deleted_by_its_person_and_deleting_gives_no_budget_back() {
+    let s = server(None).await;
+    let (ana, bob) = (token("ana"), token("bob"));
+    let id = s
+        .call("POST", W, Some(&ana), Some(json!({"title": "plans"})))
+        .await
+        .json()["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let one = format!("{W}/{id}");
+    let say = s
+        .call(
+            "POST",
+            &format!("{one}/messages"),
+            Some(&ana),
+            Some(json!({"text": "hello"})),
+        )
+        .await;
+    assert_eq!(say.status, StatusCode::OK, "{}", say.body);
+    let ana_token = ana.clone();
+    let used = async |s: &common::Server| {
+        s.call(
+            "GET",
+            "/api/v1/workspaces/w1/budget",
+            Some(&ana_token),
+            None,
+        )
+        .await
+        .json()["windows"]
+            .clone()
+    };
+    let spent = used(&s).await;
+
+    // Only its person renames it, to something real.
+    let rename = async |who: &str, title: &str| {
+        s.call("PATCH", &one, Some(who), Some(json!({"title": title})))
+            .await
+    };
+    assert_eq!(rename(&bob, "mine now").await.status, StatusCode::NOT_FOUND);
+    for bad in ["", "   ", &"x".repeat(201)] {
+        assert_eq!(
+            rename(&ana, bad).await.status,
+            StatusCode::BAD_REQUEST,
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        rename(&ana, "  Holiday plans ").await.status,
+        StatusCode::NO_CONTENT
+    );
+    let listed = s.call("GET", W, Some(&ana), None).await.json();
+    assert_eq!(listed["items"][0]["title"], "Holiday plans");
+
+    // Only its person deletes it; then it is gone from the list and from direct reads.
+    assert_eq!(
+        s.call("DELETE", &one, Some(&bob), None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        s.call("DELETE", &one, Some(&ana), None).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert!(
+        s.call("GET", W, Some(&ana), None).await.json()["items"]
+            .as_array()
+            .expect("items")
+            .is_empty()
+    );
+    for method in ["GET", "DELETE"] {
+        assert_eq!(
+            s.call(method, &one, Some(&ana), None).await.status,
+            StatusCode::NOT_FOUND,
+            "{method}"
+        );
+    }
+    assert_eq!(used(&s).await, spent, "deleting gives no budget back");
+}
+
+#[tokio::test]
+async fn a_thread_still_being_answered_is_told_to_stop_and_deleted_when_asked_again() {
+    let gate = Arc::new(Notify::new());
+    let s = Arc::new(server(Some(gate)).await);
+    let ana = token("ana");
+    let id = s.call("POST", W, Some(&ana), None).await.json()["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let one = format!("{W}/{id}");
+    let first = {
+        let (s, ana, one) = (s.clone(), ana.clone(), one.clone());
+        tokio::spawn(async move {
+            s.call(
+                "POST",
+                &format!("{one}/messages"),
+                Some(&ana),
+                Some(json!({"text": "slow"})),
+            )
+            .await
+        })
+    };
+    let mut going = false;
+    for _ in 0..500 {
+        let thread = s.call("GET", &one, Some(&ana), None).await.json();
+        if thread["messages"].as_array().is_some_and(|m| !m.is_empty()) {
+            going = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(going, "the run never started");
+    let busy = s.call("DELETE", &one, Some(&ana), None).await;
+    assert_eq!(busy.status, StatusCode::CONFLICT, "{}", busy.body);
+    let last = first.await.expect("joined").events().pop().expect("event");
+    assert_eq!(last.1["reason"], "stopped");
+    assert_eq!(
+        s.call("DELETE", &one, Some(&ana), None).await.status,
+        StatusCode::NO_CONTENT
+    );
+}

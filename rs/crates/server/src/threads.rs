@@ -11,7 +11,7 @@ use axum::{
 };
 use futures_util::{Stream, StreamExt, pin_mut};
 use loamz_agents_kernel::{Message, Role, RunEvent, Tool, run};
-use loamz_agents_stores::{Busy, Finished, RunAgent, StoredMessage, TERMINAL, Thread};
+use loamz_agents_stores::{Busy, Deletion, Finished, RunAgent, StoredMessage, TERMINAL, Thread};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use utoipa::{IntoParams, OpenApi, ToSchema};
@@ -239,6 +239,73 @@ async fn list(State(app): State<Shared>, m: Member) -> Result<Json<ThreadList>> 
         .map(thread_view)
         .collect();
     Ok(Json(ThreadList { items }))
+}
+
+/// What to rename a thread to.
+#[derive(Deserialize, ToSchema)]
+struct Rename {
+    /// The new title: not empty, at most 200 characters.
+    title: String,
+}
+
+#[utoipa::path(
+    patch, path = "/api/v1/workspaces/{ws}/threads/{id}", operation_id = "threads_rename", tag = "threads", params(ThreadPath), request_body = Rename,
+    summary = "Renames a conversation.",
+    responses(
+        (status = 204, description = "Renamed."),
+        (status = 400, description = "The title is empty or too long.", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json")
+    )
+)]
+async fn rename(
+    State(app): State<Shared>,
+    m: Member,
+    Path((_, id)): Path<(String, String)>,
+    body: Bytes,
+) -> Result<StatusCode> {
+    let title = parse::<Rename>(&body)?.title;
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > MAX_TITLE {
+        return Err(Error::Invalid(format!(
+            "a title is 1 to {MAX_TITLE} characters"
+        )));
+    }
+    if !app
+        .threads
+        .rename(&m.ws, &m.caller.subject, &id, title)
+        .await?
+    {
+        return Err(Error::NotFound);
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/workspaces/{ws}/threads/{id}", operation_id = "threads_delete", tag = "threads", params(ThreadPath),
+    summary = "Deletes a conversation: what was said, and the files it made. The tokens it used stay counted.",
+    responses(
+        (status = 204, description = "Deleted."),
+        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "It is still being answered; it was told to stop. Ask again.", body = Problem, content_type = "application/problem+json")
+    )
+)]
+async fn delete_thread(
+    State(app): State<Shared>,
+    m: Member,
+    Path((_, id)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    match app.threads.delete(&m.ws, &m.caller.subject, &id).await? {
+        Deletion::Done => {
+            crate::code::forget(&app, &m.ws, &id).await?;
+            Ok(StatusCode::NO_CONTENT)
+        }
+        Deletion::NotFound => Err(Error::NotFound),
+        Deletion::Busy => Err(Error::Conflict(
+            "the conversation is still being answered; it was told to stop, ask again".into(),
+        )),
+    }
 }
 
 #[utoipa::path(
@@ -730,6 +797,8 @@ pub fn routes() -> Routes {
         .get("/api/v1/workspaces/{ws}/threads", list)
         .post("/api/v1/workspaces/{ws}/threads", create)
         .get("/api/v1/workspaces/{ws}/threads/{id}", get)
+        .patch("/api/v1/workspaces/{ws}/threads/{id}", rename)
+        .delete("/api/v1/workspaces/{ws}/threads/{id}", delete_thread)
         .post("/api/v1/workspaces/{ws}/threads/{id}/messages", send)
         .get(
             "/api/v1/workspaces/{ws}/threads/{id}/runs/{run}/events",
@@ -741,7 +810,7 @@ pub fn routes() -> Routes {
 /// This area's part of the `OpenAPI` document.
 #[derive(OpenApi)]
 #[openapi(
-    paths(create, list, get, send, run_events, stop),
+    paths(create, list, get, rename, delete_thread, send, run_events, stop),
     components(schemas(StreamEvent, Problem))
 )]
 pub struct Doc;

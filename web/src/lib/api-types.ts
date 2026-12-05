@@ -627,10 +627,12 @@ export interface paths {
         get: operations["threads_get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Deletes a conversation: what was said, and the files it made. The tokens it used stay counted. */
+        delete: operations["threads_delete"];
         options?: never;
         head?: never;
-        patch?: never;
+        /** Renames a conversation. */
+        patch: operations["threads_rename"];
         trace?: never;
     };
     "/api/v1/workspaces/{ws}/threads/{id}/messages": {
@@ -961,6 +963,8 @@ export interface components {
              * @description The version the workspace talks to; 0 when none is published.
              */
             published_version: number;
+            /** @description The start of what the agent is told, for a list to show what it is for; empty when there is none. */
+            summary: string;
             /** Format: int64 */
             updated_ms: number;
         };
@@ -1262,6 +1266,11 @@ export interface components {
         Question: {
             limit?: number | null;
             question: string;
+        };
+        /** @description What to rename a thread to. */
+        Rename: {
+            /** @description The new title: not empty, at most 200 characters. */
+            title: string;
         };
         RunList: {
             /** @description The person's runs, newest first. */
@@ -3719,6 +3728,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadDetail"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not the person's, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    threads_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The thread's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not the person's, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is still being answered; it was told to stop. Ask again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    threads_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The thread's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rename"];
+            };
+        };
+        responses: {
+            /** @description Renamed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The title is empty or too long. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No valid token. */
