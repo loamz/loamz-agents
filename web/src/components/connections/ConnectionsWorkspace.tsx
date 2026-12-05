@@ -3,14 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Plug, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
 import {
-  Badge,
   Button,
+  DataTable,
   Dialog,
   DialogContent,
   DialogFooter,
   Input,
+  Page,
+  PageEmpty,
+  Section,
   confirmAction,
   toast,
+  type Column,
 } from "@/src/design";
 import { formatProblem, formatTime, type McpConnection, type McpTool } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -127,82 +131,124 @@ export function ConnectionsWorkspace() {
     await load();
   };
 
+  const connColumns: Column<McpConnection>[] = [
+    {
+      key: "name",
+      header: "MCP server",
+      width: "fill",
+      cell: (c) => (
+        <div className="flex items-center gap-2 font-medium text-foreground">
+          <Plug className="text-muted" />
+          <span>{c.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: "owner",
+      header: "Owner",
+      cell: (c) => <span className="text-xs text-muted">{c.owner}</span>,
+    },
+    {
+      key: "created",
+      header: "Added",
+      cell: (c) => <span className="text-xs text-muted">{formatTime(c.created_ms)}</span>,
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      cell: (c) => (
+        <div className="inline-flex items-center gap-1">
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={Boolean(loadingTools[c.id])}
+            onClick={() => void handleTest(c.id)}
+          >
+            <RefreshCw />
+            <span>{loadingTools[c.id] ? "Loading…" : "Test & list tools"}</span>
+          </Button>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            onClick={() => void handleDelete(c)}
+            aria-label={`Remove ${c.name}`}
+          >
+            <Trash2 className="text-danger" />
+          </Button>
+        </div>
+      ),
+    },
+  ];
+
+  const toolColumns: Column<McpTool>[] = [
+    {
+      key: "name",
+      header: "Tool",
+      cell: (t) => (
+        <div className="flex items-center gap-2 font-mono text-xs font-medium text-foreground">
+          <Wrench className="text-muted" />
+          <span>{t.name}</span>
+        </div>
+      ),
+    },
+    {
+      key: "description",
+      header: "Description",
+      width: "fill",
+      cell: (t) => <span className="text-xs text-muted">{t.description || "—"}</span>,
+    },
+  ];
+
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <h1 className="text-sm font-semibold text-foreground">Connections</h1>
-        <Button size="sm" onClick={() => setAddOpen(true)}>
+    <Page
+      title="Connections"
+      subtitle="What agents of this workspace can call."
+      actions={
+        <Button variant="primary" onClick={() => setAddOpen(true)}>
           <Plus />
           <span>Add MCP server</span>
         </Button>
-      </header>
-
-      <div className="flex-1 space-y-4 overflow-y-auto p-6">
-        {loading && connections.length === 0 ? (
-          <p className="text-sm text-muted">Loading connections…</p>
-        ) : connections.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <p className="text-sm font-medium text-foreground">No MCP connections</p>
-            <p className="mt-1 text-xs text-muted">
-              Connect an MCP server so workspace agents can use its tools.
-            </p>
-            <Button size="sm" className="mt-4" onClick={() => setAddOpen(true)}>
-              Add MCP server
+      }
+    >
+      {loading && connections.length === 0 ? (
+        <p className="text-sm text-muted">Loading connections…</p>
+      ) : connections.length === 0 ? (
+        <PageEmpty
+          icon={Plug}
+          title="No MCP connections yet"
+          action={
+            <Button variant="primary" onClick={() => setAddOpen(true)}>
+              <Plus /> Add MCP server
             </Button>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {connections.map((c) => {
-              const tools = toolsByConn[c.id];
-              const busy = Boolean(loadingTools[c.id]);
-              return (
-                <div key={c.id} className="rounded-xl border border-border bg-card p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <Plug className="shrink-0 text-muted" />
-                      <div className="min-w-0">
-                        <div className="truncate text-sm font-semibold text-foreground">{c.name}</div>
-                        <div className="text-2xs text-muted">Added {formatTime(c.created_ms)}</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => void handleTest(c.id)}>
-                        <RefreshCw />
-                        <span>Test & list tools</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => void handleDelete(c)}
-                        aria-label={`Remove ${c.name}`}
-                      >
-                        <Trash2 className="text-danger" />
-                      </Button>
-                    </div>
-                  </div>
-                  {busy && <p className="mt-3 text-xs text-muted">Loading tools…</p>}
-                  {tools && (
-                    <div className="mt-3 border-t border-border pt-3">
-                      {tools.length === 0 ? (
-                        <p className="text-xs text-muted">Server reported no tools.</p>
-                      ) : (
-                        <div className="flex flex-wrap gap-2">
-                          {tools.map((t) => (
-                            <Badge key={t.name} className="gap-1.5 font-mono">
-                              <Wrench className="size-3" />
-                              <span>{t.name}</span>
-                            </Badge>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+          }
+        >
+          Connect an MCP server so workspace agents can use its tools.
+        </PageEmpty>
+      ) : (
+        <div className="flex flex-col gap-6">
+          <Section title="MCP servers">
+            <DataTable rows={connections} columns={connColumns} rowKey={(c) => c.id} />
+          </Section>
+
+          {connections.map((c) => {
+            const tools = toolsByConn[c.id];
+            const busy = Boolean(loadingTools[c.id]);
+            if (!busy && !tools) return null;
+            return (
+              <Section key={c.id} title={`Callable tools · ${c.name}`}>
+                {busy ? (
+                  <p className="text-sm text-muted">Loading tools…</p>
+                ) : tools && tools.length === 0 ? (
+                  <p className="text-sm text-muted">Server reported no tools.</p>
+                ) : tools ? (
+                  <DataTable rows={tools} columns={toolColumns} rowKey={(t) => t.name} />
+                ) : null}
+              </Section>
+            );
+          })}
+        </div>
+      )}
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent title="Add MCP server">
@@ -243,13 +289,17 @@ export function ConnectionsWorkspace() {
               <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={adding || !name.trim() || !url.trim()}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={adding || !name.trim() || !url.trim()}
+              >
                 {adding ? "Adding…" : "Add connection"}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }

@@ -7,6 +7,10 @@ import {
   Button,
   DataTable,
   Input,
+  Page,
+  Section,
+  SettingGroup,
+  SettingRow,
   Tabs,
   TabsContent,
   TabsList,
@@ -174,17 +178,14 @@ export function SettingsWorkspace() {
 
   if (!isWorkspaceAdmin) {
     return (
-      <div className="flex h-full flex-col overflow-hidden">
-        <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
-          <h1 className="text-sm font-semibold text-foreground">Settings</h1>
-        </header>
-        <div className="p-6">
-          <div className="rounded-xl border border-border bg-card p-6 text-sm text-muted">
+      <Page title="Settings" subtitle="Workspace administration and limits.">
+        <Section title="Access restricted">
+          <p className="text-sm text-muted">
             Workspace budget, audit, workflow identity, and erasure settings are available to
             workspace admins only.
-          </div>
-        </div>
-      </div>
+          </p>
+        </Section>
+      </Page>
     );
   }
 
@@ -218,150 +219,150 @@ export function SettingsWorkspace() {
   ];
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
-        <h1 className="text-sm font-semibold text-foreground">Settings</h1>
-      </header>
+    <Page title="Settings" subtitle="Workspace token budgets, audit trail, workflow identity, and erasure.">
+      <Tabs defaultValue="budget" className="space-y-6">
+        <TabsList variant="line">
+          <TabsTrigger value="budget">Budget</TabsTrigger>
+          <TabsTrigger value="audit">Audit</TabsTrigger>
+          {!standalone && <TabsTrigger value="identity">Workflow identity</TabsTrigger>}
+          <TabsTrigger value="erase">Erase</TabsTrigger>
+        </TabsList>
 
-      <div className="flex-1 overflow-y-auto p-6">
-        <Tabs defaultValue="budget" className="space-y-6">
-          <TabsList>
-            <TabsTrigger value="budget">Budget</TabsTrigger>
-            <TabsTrigger value="audit">Audit</TabsTrigger>
-            {!standalone && <TabsTrigger value="identity">Workflow identity</TabsTrigger>}
-            <TabsTrigger value="erase">Erase</TabsTrigger>
-          </TabsList>
+        <TabsContent value="budget" className="max-w-3xl">
+          <BudgetPanel />
+        </TabsContent>
 
-          <TabsContent value="budget" className="max-w-xl">
-            <BudgetPanel />
-          </TabsContent>
-
-          <TabsContent value="audit" className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                {verified && (
-                  <Badge tone={verified.intact ? "success" : "danger"} className="gap-1.5">
-                    {verified.intact ? <ShieldCheck className="size-3.5" /> : <ShieldAlert className="size-3.5" />}
-                    <span>
-                      {verified.intact
-                        ? "Audit chain intact"
-                        : `Broken at seq ${verified.broken_at ?? "?"}`}
-                    </span>
-                  </Badge>
-                )}
-              </div>
-              <Button size="sm" variant="secondary" onClick={() => void handleVerifyChain()}>
-                <ShieldCheck />
-                <span>Verify chain</span>
+        <TabsContent value="audit" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {verified && (
+                <Badge tone={verified.intact ? "success" : "danger"} className="gap-1.5">
+                  {verified.intact ? <ShieldCheck /> : <ShieldAlert />}
+                  <span>
+                    {verified.intact
+                      ? "Audit chain intact"
+                      : `Broken at seq ${verified.broken_at ?? "?"}`}
+                  </span>
+                </Badge>
+              )}
+            </div>
+            <Button size="md" variant="secondary" onClick={() => void handleVerifyChain()}>
+              <ShieldCheck />
+              <span>Verify chain</span>
+            </Button>
+          </div>
+          <DataTable
+            rows={entries}
+            columns={auditColumns}
+            rowKey={(e) => String(e.seq)}
+            empty="No audit entries yet."
+          />
+          {nextAfter !== null && (
+            <div className="flex justify-center">
+              <Button
+                size="md"
+                variant="secondary"
+                disabled={loadingAudit}
+                onClick={() => void loadAudit(nextAfter)}
+              >
+                {loadingAudit ? "Loading…" : "Load more"}
               </Button>
             </div>
-            <DataTable rows={entries} columns={auditColumns} rowKey={(e) => String(e.seq)} />
-            {nextAfter !== null && (
-              <div className="flex justify-center">
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  disabled={loadingAudit}
-                  onClick={() => void loadAudit(nextAfter)}
-                >
-                  {loadingAudit ? "Loading…" : "Load more"}
-                </Button>
-              </div>
-            )}
-          </TabsContent>
+          )}
+        </TabsContent>
 
-          {!standalone && (
-            <TabsContent value="identity" className="max-w-xl space-y-4">
-              <div className="rounded-xl border border-border bg-card p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-semibold text-foreground">
-                      Workflow Data identity
-                    </h2>
-                    <p className="text-xs text-muted">
-                      Service principal token used when an approved workflow reads Data catalogs.
-                      Write-only.
-                    </p>
-                  </div>
-                  <Badge tone={identity?.configured ? "success" : "neutral"}>
-                    {identity?.configured ? "Configured" : "Not set"}
-                  </Badge>
-                </div>
-                <form onSubmit={handleSetIdentity} className="space-y-3">
+        {!standalone && (
+          <TabsContent value="identity" className="max-w-3xl space-y-6">
+            <SettingGroup
+              title="Workflow Data identity"
+              description="Service principal token used when an approved workflow reads Data catalogs. Write-only."
+            >
+              <SettingRow label="Status" description="Current configuration state for this workspace.">
+                <Badge tone={identity?.configured ? "success" : "neutral"}>
+                  {identity?.configured ? "Configured" : "Not set"}
+                </Badge>
+              </SettingRow>
+              <SettingRow
+                label="Service principal token"
+                description="Paste a token to configure or rotate the workflow Data identity."
+              >
+                <form onSubmit={handleSetIdentity} className="flex flex-wrap items-center gap-2">
                   <Input
                     type="password"
                     value={identityToken}
                     onChange={(e) => setIdentityToken(e.target.value)}
                     placeholder="Paste service principal token…"
+                    className="w-64"
                   />
-                  <div className="flex items-center gap-2">
-                    <Button type="submit" size="sm" disabled={savingIdentity || !identityToken.trim()}>
-                      Save token
+                  <Button type="submit" size="md" disabled={savingIdentity || !identityToken.trim()}>
+                    Save token
+                  </Button>
+                  {identity?.configured && (
+                    <Button
+                      type="button"
+                      size="md"
+                      variant="secondary"
+                      disabled={savingIdentity}
+                      onClick={() => void handleClearIdentity()}
+                    >
+                      Clear token
                     </Button>
-                    {identity?.configured && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="secondary"
-                        disabled={savingIdentity}
-                        onClick={() => void handleClearIdentity()}
-                      >
-                        Clear token
-                      </Button>
-                    )}
-                  </div>
+                  )}
                 </form>
-              </div>
-            </TabsContent>
-          )}
+              </SettingRow>
+            </SettingGroup>
+          </TabsContent>
+        )}
 
-          <TabsContent value="erase" className="max-w-xl space-y-4">
-            <div className="rounded-xl border border-border bg-card p-5 space-y-4">
-              <div>
-                <h2 className="text-sm font-semibold text-foreground">Erase person from workspace</h2>
-                <p className="mt-1 text-xs text-muted">
-                  Removes what they said and strips their name from workspace records. Cannot be
-                  undone.
-                </p>
-              </div>
+        <TabsContent value="erase" className="max-w-3xl space-y-4">
+          <SettingGroup
+            title="Erase person from workspace"
+            description="Removes what they said and strips their name from workspace records. Cannot be undone."
+          >
+            <SettingRow
+              label="Subject ID"
+              description="Enter the subject claim (e.g. sub) to permanently erase."
+            >
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
                   void runErase();
                 }}
-                className="flex items-center gap-2"
+                className="flex flex-wrap items-center gap-2"
               >
                 <Input
                   value={eraseSubject}
                   onChange={(e) => setEraseSubject(e.target.value)}
                   placeholder="Subject ID (e.g. sub claim)"
-                  className="flex-1 font-mono"
+                  className="w-64 font-mono"
                   required
                 />
-                <Button type="submit" size="sm" variant="danger" disabled={erasing || !eraseSubject.trim()}>
+                <Button type="submit" size="md" variant="danger" disabled={erasing || !eraseSubject.trim()}>
                   <Trash2 />
                   <span>{erasing ? "Erasing…" : "Erase"}</span>
                 </Button>
               </form>
-              {eraseConflict && (
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
-                  <span className="text-foreground">{eraseConflict.message}</span>
-                  <Button size="sm" variant="secondary" disabled={erasing} onClick={() => void runErase(eraseConflict.subject)}>
-                    Try again
-                  </Button>
-                </div>
-              )}
-              {eraseReport && (
-                <div className="rounded-lg border border-border bg-surface p-3 text-xs text-muted">
-                  Erased: {eraseReport.conversations} conversation(s),{" "}
-                  {eraseReport.agents_deleted} agent(s), {eraseReport.workflows_deleted}{" "}
-                  workflow(s), {eraseReport.workflow_runs} workflow run(s).
-                </div>
-              )}
+            </SettingRow>
+          </SettingGroup>
+
+          {eraseConflict && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs">
+              <span className="text-foreground">{eraseConflict.message}</span>
+              <Button size="md" variant="secondary" disabled={erasing} onClick={() => void runErase(eraseConflict.subject)}>
+                Try again
+              </Button>
             </div>
-          </TabsContent>
-        </Tabs>
-      </div>
-    </div>
+          )}
+
+          {eraseReport && (
+            <div className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
+              Erased: {eraseReport.conversations} conversation(s),{" "}
+              {eraseReport.agents_deleted} agent(s), {eraseReport.workflows_deleted}{" "}
+              workflow(s), {eraseReport.workflow_runs} workflow run(s).
+            </div>
+          )}
+        </TabsContent>
+      </Tabs>
+    </Page>
   );
 }

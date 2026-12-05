@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BookOpen, Database, GraduationCap, TriangleAlert, Wrench } from "lucide-react";
-import { Button, Checkbox, Input, Textarea } from "@/src/design";
+import { Button, Checkbox, Input, Section, Textarea } from "@/src/design";
 import {
   formatProblem,
   type CatalogView,
@@ -104,44 +104,45 @@ export function AgentForm({
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
       {nameEditable && (
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium text-foreground">Name</label>
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Sales analyst"
-            required
-          />
-          <p className="text-2xs text-muted">Unique in this workspace.</p>
-        </div>
+        <Section title="Identity" description="Unique in this workspace.">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-foreground">Name</label>
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Sales analyst"
+              required
+            />
+          </div>
+        </Section>
       )}
 
-      <div className="space-y-1.5">
-        <label className="block text-xs font-medium text-foreground">Instructions</label>
+      <Section title="Instructions" description="Describe what the agent does, how it should answer, and any constraints.">
         <Textarea
+          aria-label="Instructions"
           value={instructions}
           onChange={(e) => setInstructions(e.target.value)}
           placeholder="Describe what the agent does, how it should answer, and any constraints…"
           rows={6}
           required
         />
-      </div>
+      </Section>
 
-      <div className="space-y-2">
-        <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-          <Wrench className="text-muted" />
-          <span>Tools</span>
+      <section className="space-y-2">
+        <div className="flex items-center gap-2 px-1">
+          <Wrench className="text-muted" aria-hidden />
+          <h2 className="text-sm font-semibold text-foreground">Tools</h2>
         </div>
         {availableTools.length === 0 ? (
-          <p className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted">
+          <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
             No tools available in this workspace.
           </p>
         ) : (
-          <div className="divide-y divide-border rounded-lg border border-border bg-card">
+          <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
             {availableTools.map((t) => {
               const checked = tools.includes(t.name);
               return (
-                <div key={t.name} className="px-3 py-2.5 transition-colors hover:bg-card-hover">
+                <div key={t.name} className="min-h-control-md px-4 py-2 transition-colors hover:bg-card-hover">
                   <Checkbox
                     checked={checked}
                     onChange={(e) => setTools((prev) => toggleItem(prev, t.name, e.target.checked))}
@@ -159,24 +160,24 @@ export function AgentForm({
             })}
           </div>
         )}
-      </div>
+      </section>
 
       {webAndPrivate(tools, knowledge, standalone ? [] : catalogs) && (
-        <p role="note" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-foreground">
+        <p role="note" className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground">
           <TriangleAlert className="shrink-0 text-warning" />
           <span>This agent can reach the web and read private material. A page or document it reads could talk it into sending that material out in a web address.</span>
         </p>
       )}
 
       {availableSkills.length > 0 && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-            <GraduationCap className="text-muted" />
-            <span>Skills</span>
+        <section className="space-y-2">
+          <div className="flex items-center gap-2 px-1">
+            <GraduationCap className="text-muted" aria-hidden />
+            <h2 className="text-sm font-semibold text-foreground">Skills</h2>
           </div>
-          <div className="divide-y divide-border rounded-lg border border-border bg-card">
+          <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
             {availableSkills.map((s) => (
-              <div key={s.name} className="px-3 py-2.5 transition-colors hover:bg-card-hover">
+              <div key={s.name} className="min-h-control-md px-4 py-2 transition-colors hover:bg-card-hover">
                 <Checkbox
                   checked={skills.includes(s.name)}
                   onChange={(e) => setSkills((prev) => toggleItem(prev, s.name, e.target.checked))}
@@ -190,29 +191,31 @@ export function AgentForm({
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      <div className="space-y-2">
-        <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-          <BookOpen className="text-muted" />
-          <span>Knowledge</span>
+      <section className="space-y-2">
+        <div className="px-1">
+          <div className="flex items-center gap-2">
+            <BookOpen className="text-muted" aria-hidden />
+            <h2 className="text-sm font-semibold text-foreground">Knowledge</h2>
+          </div>
+          <p className="mt-0.5 text-xs text-muted">
+            {knowledge.length === 0
+              ? "No collections ticked — this agent searches no knowledge."
+              : `${knowledge.length} collection${knowledge.length === 1 ? "" : "s"} selected.`}
+          </p>
         </div>
-        <p className="text-2xs text-muted">
-          {knowledge.length === 0
-            ? "No collections ticked — this agent searches no knowledge."
-            : `${knowledge.length} collection${knowledge.length === 1 ? "" : "s"} selected.`}
-        </p>
         {availableCollections.length === 0 ? (
-          <p className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted">
+          <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
             No knowledge collections in workspace.
           </p>
         ) : (
-          <div className="divide-y divide-border rounded-lg border border-border bg-card">
+          <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
             {availableCollections.map((c) => {
               const checked = knowledge.includes(c.id);
               return (
-                <div key={c.id} className="px-3 py-2.5 transition-colors hover:bg-card-hover">
+                <div key={c.id} className="min-h-control-md px-4 py-2 transition-colors hover:bg-card-hover">
                   <Checkbox
                     checked={checked}
                     onChange={(e) => setKnowledge((prev) => toggleItem(prev, c.id, e.target.checked))}
@@ -228,33 +231,35 @@ export function AgentForm({
             })}
           </div>
         )}
-      </div>
+      </section>
 
       {!standalone && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-foreground">
-            <Database className="text-muted" />
-            <span>Data access (catalogs)</span>
+        <section className="space-y-2">
+          <div className="px-1">
+            <div className="flex items-center gap-2">
+              <Database className="text-muted" aria-hidden />
+              <h2 className="text-sm font-semibold text-foreground">Data access (catalogs)</h2>
+            </div>
+            <p className="mt-0.5 text-xs text-muted">
+              {catalogs.length === 0
+                ? "No catalogs ticked — this agent reads no data."
+                : `${catalogs.length} catalog${catalogs.length === 1 ? "" : "s"} selected.`}
+            </p>
           </div>
-          <p className="text-2xs text-muted">
-            {catalogs.length === 0
-              ? "No catalogs ticked — this agent reads no data."
-              : `${catalogs.length} catalog${catalogs.length === 1 ? "" : "s"} selected.`}
-          </p>
           {catalogError ? (
-            <p className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted">
+            <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
               {catalogError} (You can still create the agent with no data access.)
             </p>
           ) : availableCatalogs.length === 0 ? (
-            <p className="rounded-lg border border-border bg-surface px-3 py-2 text-xs text-muted">
+            <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
               No catalogs found in workspace {workspace}.
             </p>
           ) : (
-            <div className="divide-y divide-border rounded-lg border border-border bg-card">
+            <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
               {availableCatalogs.map((c) => {
                 const checked = catalogs.includes(c.id);
                 return (
-                  <div key={c.id} className="px-3 py-2.5 transition-colors hover:bg-card-hover">
+                  <div key={c.id} className="min-h-control-md px-4 py-2 transition-colors hover:bg-card-hover">
                     <Checkbox
                       checked={checked}
                       onChange={(e) => setCatalogs((prev) => toggleItem(prev, c.id, e.target.checked))}
@@ -270,7 +275,7 @@ export function AgentForm({
               })}
             </div>
           )}
-        </div>
+        </section>
       )}
 
       <div className="flex items-center justify-end gap-2 border-t border-border pt-4">

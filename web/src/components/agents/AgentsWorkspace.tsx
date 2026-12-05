@@ -6,10 +6,22 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Bot, Globe, Layers, MessageSquare, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import {
   Badge,
+  Body,
   Button,
+  DetailBlock,
+  DetailRow,
   Dialog,
   DialogContent,
+  ObjectHeader,
+  Section,
   Segmented,
+  SettingGroup,
+  SettingRow,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  WithRail,
   confirmAction,
   toast,
 } from "@/src/design";
@@ -147,47 +159,113 @@ function AgentDetailView({ agentId }: { agentId: string }) {
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      {/* 48px header */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Link
-            href="/agents/"
-            aria-label="Back to Agents"
-            className="flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-card-hover hover:text-foreground"
-          >
-            <ArrowLeft />
-          </Link>
-          <h1 className="truncate text-sm font-semibold text-foreground">{detail.name}</h1>
-          {detail.published_version > 0 ? (
-            <Badge tone="success">Published v{detail.published_version}</Badge>
-          ) : (
-            <Badge>Draft</Badge>
-          )}
-        </div>
-        {detail.mine && (
-          <div className="flex items-center gap-2">
-            {detail.published_version > 0 && (
-              <Button size="sm" variant="secondary" onClick={() => void handlePublish(0)}>
-                Unpublish
-              </Button>
+    <Body>
+      <ObjectHeader
+        crumbs={[{ label: "Agents", onClick: () => router.push("/agents/") }, { label: detail.name }]}
+        icon={Bot}
+        title={detail.name}
+        tools={
+          <div className="flex items-center gap-1.5">
+            {detail.published_version > 0 ? (
+              <Badge tone="success">Published v{detail.published_version}</Badge>
+            ) : (
+              <Badge>Draft</Badge>
             )}
-            {detail.latest_version > detail.published_version && (
-              <Button size="sm" onClick={() => void handlePublish(detail.latest_version)}>
-                <Globe />
-                <span>Publish v{detail.latest_version}</span>
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={() => void handleDelete()} aria-label="Delete agent">
-              <Trash2 className="text-danger" />
-            </Button>
+            {!detail.mine && <Badge>Shared</Badge>}
           </div>
-        )}
-      </header>
+        }
+        actions={
+          <div className="flex items-center gap-2">
+            <Link href="/agents/">
+              <Button size="sm" variant="secondary">
+                <ArrowLeft />
+                <span>Back</span>
+              </Button>
+            </Link>
+            {detail.mine && (
+              <>
+                {detail.published_version > 0 && (
+                  <Button size="sm" variant="secondary" onClick={() => void handlePublish(0)}>
+                    Unpublish
+                  </Button>
+                )}
+                {detail.latest_version > detail.published_version && (
+                  <Button size="sm" onClick={() => void handlePublish(detail.latest_version)}>
+                    <Globe />
+                    <span>Publish v{detail.latest_version}</span>
+                  </Button>
+                )}
+                <Button size="sm" variant="danger" onClick={() => void handleDelete()} aria-label="Delete agent">
+                  <Trash2 />
+                  <span>Delete</span>
+                </Button>
+              </>
+            )}
+          </div>
+        }
+      />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto max-w-2xl">
+      <WithRail
+        rail={
+          <>
+            <DetailBlock title="Metadata">
+              <DetailRow label="Status">
+                {detail.published_version > 0 ? `Published v${detail.published_version}` : "Draft"}
+              </DetailRow>
+              <DetailRow label="Latest">
+                <span className="font-mono">v{detail.latest_version}</span>
+              </DetailRow>
+              <DetailRow label="Owner">{detail.mine ? "You" : "Shared"}</DetailRow>
+              <DetailRow label="Created">{formatTime(detail.created_ms)}</DetailRow>
+              <DetailRow label="Updated">{formatTime(detail.updated_ms)}</DetailRow>
+              <DetailRow label="Tools">{latestVersion?.tools.length ?? 0}</DetailRow>
+              <DetailRow label="Knowledge">{latestVersion?.knowledge?.length ?? 0}</DetailRow>
+              <DetailRow label="Catalogs">{latestVersion?.catalogs.length ?? 0}</DetailRow>
+            </DetailBlock>
+
+            <DetailBlock title={`Versions (${detail.versions.length})`}>
+              <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
+                {detail.versions.map((v) => {
+                  const isPublished = v.version === detail.published_version;
+                  return (
+                    <div key={v.version} className="px-3 py-2.5 text-xs transition-colors hover:bg-card-hover">
+                      <div className="flex min-h-control-sm items-center justify-between gap-2">
+                        <span className="font-mono font-semibold text-foreground">v{v.version}</span>
+                        {isPublished ? (
+                          <Badge tone="success">Published</Badge>
+                        ) : (
+                          detail.mine && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => void handlePublish(v.version)}
+                            >
+                              Publish
+                            </Button>
+                          )
+                        )}
+                      </div>
+                      <div className="mt-0.5 text-2xs text-muted">{formatTime(v.created_ms)}</div>
+                      <div className="mt-1 flex flex-wrap gap-1.5 text-2xs text-muted">
+                        <span>{v.tools.length} tools</span>
+                        <span aria-hidden>·</span>
+                        <span>{v.catalogs.length} catalogs</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </DetailBlock>
+          </>
+        }
+      >
+        <Tabs defaultValue="definition" className="space-y-4">
+          <TabsList variant="line">
+            <TabsTrigger value="definition">Definition</TabsTrigger>
+            <TabsTrigger value="versions">Versions ({detail.versions.length})</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="definition">
             {detail.mine ? (
               <AgentForm
                 key={`${detail.id}:${latestVersion?.version}`}
@@ -205,68 +283,65 @@ function AgentDetailView({ agentId }: { agentId: string }) {
                 onSubmit={handleSaveVersion}
               />
             ) : (
-              <div className="space-y-4 rounded-xl border border-border bg-card p-5">
-                <h2 className="text-sm font-semibold text-foreground">Published definition</h2>
-                <div className="whitespace-pre-wrap text-sm text-foreground">
-                  {latestVersion?.instructions}
-                </div>
-                <div className="text-xs text-muted">
-                  Tools: {latestVersion?.tools.length ? latestVersion.tools.join(", ") : "None"}
-                </div>
-                <div className="text-xs text-muted">
-                  Catalogs: {latestVersion?.catalogs.length ? latestVersion.catalogs.join(", ") : "None (reads no data)"}
-                </div>
-                <div className="text-xs text-muted">
-                  Knowledge: {latestVersion?.knowledge?.length ? latestVersion.knowledge.join(", ") : "None"}
-                </div>
-                <div className="text-xs text-muted">Skills: {latestVersion?.skills.length ? latestVersion.skills.join(", ") : "None"}</div>
+              <div className="space-y-6">
+                <Section title="Instructions">
+                  <p className="whitespace-pre-wrap text-sm text-foreground">
+                    {latestVersion?.instructions || "No instructions."}
+                  </p>
+                </Section>
+                <SettingGroup title="Capabilities & Data access">
+                  <SettingRow label="Tools" description="Functions this agent may call.">
+                    <span className="text-xs text-muted">
+                      {latestVersion?.tools.length ? latestVersion.tools.join(", ") : "None"}
+                    </span>
+                  </SettingRow>
+                  <SettingRow label="Skills" description="Reusable skills attached to this agent.">
+                    <span className="text-xs text-muted">
+                      {latestVersion?.skills.length ? latestVersion.skills.join(", ") : "None"}
+                    </span>
+                  </SettingRow>
+                  <SettingRow label="Knowledge" description="Collections searched by this agent.">
+                    <span className="text-xs text-muted">
+                      {latestVersion?.knowledge?.length ? latestVersion.knowledge.join(", ") : "None"}
+                    </span>
+                  </SettingRow>
+                  <SettingRow label="Data access (catalogs)" description="Catalogs this agent may read.">
+                    <span className="text-xs text-muted">
+                      {latestVersion?.catalogs.length ? latestVersion.catalogs.join(", ") : "None (reads no data)"}
+                    </span>
+                  </SettingRow>
+                </SettingGroup>
               </div>
             )}
-          </div>
-        </div>
+          </TabsContent>
 
-        {/* Versions rail */}
-        <aside className="w-72 shrink-0 overflow-y-auto border-l border-border bg-surface p-4">
-          <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">
-            Versions ({detail.versions.length})
-          </h2>
-          <ul className="space-y-2">
-            {detail.versions.map((v) => {
-              const isPublished = v.version === detail.published_version;
-              return (
-                <li
-                  key={v.version}
-                  className="rounded-lg border border-border bg-card p-3 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-foreground">v{v.version}</span>
+          <TabsContent value="versions">
+            <SettingGroup title="Version history" description="Every saved snapshot of this agent.">
+              {detail.versions.map((v) => {
+                const isPublished = v.version === detail.published_version;
+                return (
+                  <SettingRow
+                    key={v.version}
+                    label={`v${v.version}`}
+                    description={`${formatTime(v.created_ms)} · ${v.tools.length} tools · ${v.knowledge.length} knowledge · ${v.catalogs.length} catalogs`}
+                  >
                     {isPublished ? (
                       <Badge tone="success">Published</Badge>
                     ) : (
                       detail.mine && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => void handlePublish(v.version)}
-                        >
+                        <Button size="sm" variant="secondary" onClick={() => void handlePublish(v.version)}>
                           Publish
                         </Button>
                       )
                     )}
-                  </div>
-                  <div className="mt-1 text-2xs text-muted">{formatTime(v.created_ms)}</div>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5 text-2xs text-muted">
-                    <span>{v.tools.length} tools</span>
-                    <span>·</span>
-                    <span>{v.catalogs.length} catalogs</span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </aside>
-      </div>
-    </div>
+                  </SettingRow>
+                );
+              })}
+            </SettingGroup>
+          </TabsContent>
+        </Tabs>
+      </WithRail>
+    </Body>
   );
 }
 

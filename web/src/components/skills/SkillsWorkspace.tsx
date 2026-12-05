@@ -1,10 +1,25 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, GraduationCap, Plus, Trash2 } from "lucide-react";
-import { Badge, Button, DataTable, Textarea, confirmAction, toast, type Column } from "@/src/design";
+import { GraduationCap, Plus, Trash2 } from "lucide-react";
+import {
+  Badge,
+  Body,
+  Button,
+  DataTable,
+  DetailBlock,
+  DetailRow,
+  ObjectHeader,
+  Page,
+  PageEmpty,
+  Section,
+  Textarea,
+  WithRail,
+  confirmAction,
+  toast,
+  type Column,
+} from "@/src/design";
 import { formatProblem, type SkillDetail, type SkillSummary } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 
@@ -32,7 +47,9 @@ function SkillEditor({ name }: { name: string }) {
 
   const load = useCallback(async () => {
     if (!api || creating) return;
-    const res = await api.GET("/api/v1/workspaces/{ws}/skills/{name}", { params: { path: { ws: workspace, name } } });
+    const res = await api.GET("/api/v1/workspaces/{ws}/skills/{name}", {
+      params: { path: { ws: workspace, name } },
+    });
     if (!res.data) {
       setMissing(true);
       return;
@@ -45,7 +62,11 @@ function SkillEditor({ name }: { name: string }) {
     void load();
   }, [load]);
 
-  const act = async (work: () => Promise<{ error?: unknown }>, done: string, after: () => void | Promise<void>) => {
+  const act = async (
+    work: () => Promise<{ error?: unknown }>,
+    done: string,
+    after: () => void | Promise<void>,
+  ) => {
     setBusy(true);
     try {
       const res = await work();
@@ -61,20 +82,45 @@ function SkillEditor({ name }: { name: string }) {
   };
 
   if (!api) return null;
-  if (missing) return <p className="m-auto text-sm text-muted">Skill not found.</p>;
-  if (!creating && !skill) return <p className="m-auto text-sm text-muted">Loading skill…</p>;
+  if (missing) {
+    return (
+      <Page title="Skill not found" onBack={() => router.push("/skills")}>
+        <PageEmpty icon={GraduationCap} title="Skill not found">
+          You cannot see this skill, or it was deleted.
+        </PageEmpty>
+      </Page>
+    );
+  }
+  if (!creating && !skill) {
+    return (
+      <Page title={name} onBack={() => router.push("/skills")}>
+        <p className="text-sm text-muted">Loading skill…</p>
+      </Page>
+    );
+  }
 
   const path = { ws: workspace, name };
   const editable = creating || Boolean(skill?.mine && !skill.builtin);
 
   const save = async () => {
     if (!creating) {
-      await act(() => api.POST("/api/v1/workspaces/{ws}/skills/{name}/versions", { params: { path }, body: { markdown } }), "Saved a new version", load);
+      await act(
+        () =>
+          api.POST("/api/v1/workspaces/{ws}/skills/{name}/versions", {
+            params: { path },
+            body: { markdown },
+          }),
+        "Saved a new version",
+        load,
+      );
       return;
     }
     setBusy(true);
     try {
-      const res = await api.POST("/api/v1/workspaces/{ws}/skills", { params: { path: { ws: workspace } }, body: { markdown } });
+      const res = await api.POST("/api/v1/workspaces/{ws}/skills", {
+        params: { path: { ws: workspace } },
+        body: { markdown },
+      });
       if (!res.data) {
         toast.error(formatProblem(res.error, "Could not create the skill"));
         return;
@@ -88,7 +134,11 @@ function SkillEditor({ name }: { name: string }) {
 
   const publish = (version: number) =>
     act(
-      () => api.PUT("/api/v1/workspaces/{ws}/skills/{name}/published", { params: { path }, body: { version } }),
+      () =>
+        api.PUT("/api/v1/workspaces/{ws}/skills/{name}/published", {
+          params: { path },
+          body: { version },
+        }),
       version === 0 ? "Taken back" : `Published v${version}`,
       load,
     );
@@ -101,62 +151,109 @@ function SkillEditor({ name }: { name: string }) {
       danger: true,
     });
     if (!ok) return;
-    await act(() => api.DELETE("/api/v1/workspaces/{ws}/skills/{name}", { params: { path } }), "Skill deleted", () => router.replace("/skills"));
+    await act(
+      () => api.DELETE("/api/v1/workspaces/{ws}/skills/{name}", { params: { path } }),
+      "Skill deleted",
+      () => router.replace("/skills"),
+    );
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Link href="/skills" aria-label="Back to Skills" className="flex size-8 items-center justify-center rounded-md text-muted hover:bg-card-hover hover:text-foreground">
-            <ArrowLeft />
-          </Link>
-          <h1 className="truncate text-sm font-semibold text-foreground">{creating ? "New skill" : name}</h1>
-          {skill?.builtin && <Badge>Built in</Badge>}
-          {skill && !skill.builtin && (
-            <Badge tone={skill.published_version > 0 ? "success" : "neutral"}>
-              {skill.published_version > 0 ? `Published v${skill.published_version}` : "Draft"}
-            </Badge>
-          )}
-        </div>
-        {editable && skill && (
-          <div className="flex items-center gap-2">
-            {skill.published_version > 0 && (
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void publish(0)}>
-                Unpublish
-              </Button>
+    <Body>
+      <ObjectHeader
+        crumbs={[
+          { label: "Skills", onClick: () => router.push("/skills") },
+          { label: creating ? "New skill" : name },
+        ]}
+        icon={GraduationCap}
+        title={creating ? "New skill" : name}
+        tools={
+          <>
+            {skill?.builtin && <Badge>Built in</Badge>}
+            {skill && !skill.builtin && (
+              <Badge tone={skill.published_version > 0 ? "success" : "neutral"}>
+                {skill.published_version > 0 ? `Published v${skill.published_version}` : "Draft"}
+              </Badge>
             )}
-            {skill.version > skill.published_version && (
-              <Button size="sm" disabled={busy} onClick={() => void publish(skill.version)}>
-                Publish v{skill.version}
+          </>
+        }
+        actions={
+          editable && skill ? (
+            <>
+              {skill.published_version > 0 && (
+                <Button variant="secondary" disabled={busy} onClick={() => void publish(0)}>
+                  Unpublish
+                </Button>
+              )}
+              {skill.version > skill.published_version && (
+                <Button variant="primary" disabled={busy} onClick={() => void publish(skill.version)}>
+                  Publish v{skill.version}
+                </Button>
+              )}
+              <Button variant="danger" onClick={() => void remove()} aria-label="Delete skill">
+                <Trash2 />
               </Button>
+            </>
+          ) : undefined
+        }
+      />
+
+      <WithRail
+        rail={
+          skill ? (
+            <DetailBlock title="Details">
+              <DetailRow label="Status">
+                {skill.builtin ? (
+                  <Badge>Built in</Badge>
+                ) : (
+                  <Badge tone={skill.published_version > 0 ? "success" : "neutral"}>
+                    {skill.published_version > 0 ? `Published v${skill.published_version}` : "Draft"}
+                  </Badge>
+                )}
+              </DetailRow>
+              <DetailRow label="Latest">v{skill.version}</DetailRow>
+              <DetailRow label="Published">
+                {skill.published_version > 0 ? `v${skill.published_version}` : "Not published"}
+              </DetailRow>
+              <DetailRow label="Scope">
+                {skill.builtin ? "Built-in" : skill.mine ? "Workspace" : "Shared"}
+              </DetailRow>
+            </DetailBlock>
+          ) : (
+            <DetailBlock title="Format">
+              <p className="text-xs leading-relaxed text-muted">
+                Start with YAML front matter containing <code className="font-mono">name</code> and{" "}
+                <code className="font-mono">description</code>, followed by markdown instructions.
+              </p>
+            </DetailBlock>
+          )
+        }
+      >
+        <Section title="SKILL.md">
+          <div className="space-y-3">
+            <Textarea
+              value={markdown}
+              onChange={(e) => setMarkdown(e.target.value)}
+              readOnly={!editable}
+              rows={22}
+              aria-label="SKILL.md"
+              className="font-mono text-xs"
+            />
+            {editable && (
+              <div className="flex justify-end">
+                <Button
+                  variant="primary"
+                  disabled={busy || !markdown.trim() || markdown === skill?.markdown}
+                  onClick={() => void save()}
+                >
+                  {creating ? "Create skill" : "Save new version"}
+                </Button>
+              </div>
             )}
-            <Button size="sm" variant="ghost" onClick={() => void remove()} aria-label="Delete skill">
-              <Trash2 className="text-danger" />
-            </Button>
           </div>
-        )}
-      </header>
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-2xl space-y-3">
-          <Textarea
-            value={markdown}
-            onChange={(e) => setMarkdown(e.target.value)}
-            readOnly={!editable}
-            rows={22}
-            aria-label="SKILL.md"
-            className="font-mono text-xs"
-          />
-          {editable && (
-            <div className="flex justify-end">
-              <Button size="sm" disabled={busy || !markdown.trim() || markdown === skill?.markdown} onClick={() => void save()}>
-                {creating ? "Create skill" : "Save new version"}
-              </Button>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+        </Section>
+      </WithRail>
+    </Body>
   );
 }
 
@@ -171,7 +268,9 @@ export function SkillsWorkspace() {
     if (!api || selected) return;
     let cancelled = false;
     void (async () => {
-      const res = await api.GET("/api/v1/workspaces/{ws}/skills", { params: { path: { ws: workspace } } });
+      const res = await api.GET("/api/v1/workspaces/{ws}/skills", {
+        params: { path: { ws: workspace } },
+      });
       if (!cancelled) setSkills(res.data?.items ?? []);
     })();
     return () => {
@@ -198,29 +297,63 @@ export function SkillsWorkspace() {
       ),
     },
     {
+      key: "version",
+      header: "Version",
+      cell: (s) => <span className="text-xs text-muted">v{s.version}</span>,
+    },
+    {
       key: "status",
       header: "Status",
       cell: (s) =>
-        s.builtin ? <Badge>Built in</Badge> : <Badge tone={s.published_version > 0 ? "success" : "neutral"}>{s.published_version > 0 ? `v${s.published_version}` : "Draft"}</Badge>,
+        s.builtin ? (
+          <Badge>Built in</Badge>
+        ) : (
+          <Badge tone={s.published_version > 0 ? "success" : "neutral"}>
+            {s.published_version > 0 ? `v${s.published_version}` : "Draft"}
+          </Badge>
+        ),
     },
   ];
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <h1 className="text-sm font-semibold text-foreground">Skills</h1>
-        <Button size="sm" onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}>
+    <Page
+      title="Skills"
+      subtitle="Reusable instructions and judgement calls that workspace agents can attach."
+      actions={
+        <Button
+          variant="primary"
+          onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}
+        >
           <Plus />
           <span>New skill</span>
         </Button>
-      </header>
-      <div className="flex-1 overflow-y-auto p-6">
-        {skills === null ? (
-          <p className="text-sm text-muted">Loading skills…</p>
-        ) : (
-          <DataTable rows={skills} columns={columns} rowKey={(s) => s.name} onOpen={(s) => router.push(`/skills?name=${encodeURIComponent(s.name)}`)} />
-        )}
-      </div>
-    </div>
+      }
+    >
+      {skills === null ? (
+        <p className="text-sm text-muted">Loading skills…</p>
+      ) : skills.length === 0 ? (
+        <PageEmpty
+          icon={GraduationCap}
+          title="No skills yet"
+          action={
+            <Button
+              variant="primary"
+              onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}
+            >
+              <Plus /> New skill
+            </Button>
+          }
+        >
+          Create a skill to share reusable instructions with agents.
+        </PageEmpty>
+      ) : (
+        <DataTable
+          rows={skills}
+          columns={columns}
+          rowKey={(s) => s.name}
+          onOpen={(s) => router.push(`/skills?name=${encodeURIComponent(s.name)}`)}
+        />
+      )}
+    </Page>
   );
 }
