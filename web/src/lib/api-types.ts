@@ -127,6 +127,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/audio/realtime-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A short-lived key for the browser's own live voice session with the provider, so it never holds the server's key. */
+        post: operations["audio_realtime_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/audio/speech": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Speaks a text, streamed back as audio. */
+        post: operations["audio_speak"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/audio/transcriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Turns a recording into text. */
+        post: operations["audio_transcribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/audit": {
         parameters: {
             query?: never;
@@ -464,6 +515,76 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/marketplace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The catalog, narrowed by kind, category or words. Skills come without their full instructions. */
+        get: operations["marketplace_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/marketplace/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One listing, with a skill's full instructions. */
+        get: operations["marketplace_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/me/installs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What the person has switched on, in the order they added it. */
+        get: operations["installs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/me/installs/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Switches an item on with the person's choices. A plugin adds what it bundles with the safe starting choices. */
+        put: operations["installs_put"];
+        post?: never;
+        /** Takes an item away. */
+        delete: operations["installs_remove"];
+        options?: never;
+        head?: never;
+        /** Switches an added item on or off, or changes what it may do, without adding it again. */
+        patch: operations["installs_change"];
         trace?: never;
     };
     "/api/v1/workspaces/{ws}/members": {
@@ -972,6 +1093,10 @@ export interface components {
             /** @description Every window, shortest first. */
             windows: components["schemas"]["WindowView"][];
         };
+        Catalog: {
+            categories: string[];
+            items: components["schemas"]["Listing"][];
+        };
         CatalogList: {
             items: components["schemas"]["CatalogView"][];
         };
@@ -979,6 +1104,11 @@ export interface components {
             id: string;
             name: string;
         };
+        /**
+         * @description What the person allows for a group.
+         * @enum {string}
+         */
+        Choice: "allow" | "ask" | "block";
         CollectionView: {
             /** Format: int64 */
             created_ms: number;
@@ -1060,6 +1190,11 @@ export interface components {
         FileList: {
             items: components["schemas"]["FileEntry"][];
         };
+        /**
+         * @description What one group of an item's abilities covers.
+         * @enum {string}
+         */
+        Group: "read" | "write" | "delete";
         IdentityView: {
             /** @description Whether the workspace's workflows can read data. */
             configured: boolean;
@@ -1108,10 +1243,72 @@ export interface components {
             path: string;
             unread_pages: number[];
         };
+        InstallChange: {
+            enabled?: boolean | null;
+            /** @description Groups to change; the others keep their choice. */
+            permissions?: {
+                [key: string]: components["schemas"]["Choice"];
+            } | null;
+        };
+        Installed: {
+            /** Format: int64 */
+            added_ms: number;
+            enabled: boolean;
+            /** @description The id of the listing. */
+            id: string;
+            permissions: {
+                [key: string]: components["schemas"]["Choice"];
+            };
+        };
+        InstalledList: {
+            items: components["schemas"]["Installed"][];
+        };
+        /** @enum {string} */
+        Kind: "skill" | "tool" | "connector" | "agent" | "plugin";
         /** @description A file an import did not index, and why. */
         LeftOut: {
             path: string;
             reason: string;
+        };
+        Listing: {
+            added_at: string;
+            /** @description For an agent template: the name its form is filled with. */
+            agent_name: string;
+            category: string;
+            /** @description When the vendor's own documentation was last read for this entry. */
+            checked_on?: string | null;
+            /** @description Who sees the data the item handles. */
+            data_seen_by: string[];
+            description: string;
+            icon: string;
+            icon_url?: string | null;
+            id: string;
+            /** @description For a plugin: the ids it bundles. Adding it adds them together. */
+            includes: string[];
+            /** @description For an agent template its standing instructions; for a skill its full instructions (left out of the list, in the single listing). */
+            instructions: string;
+            kind: components["schemas"]["Kind"];
+            /** @description For a connector: the vendor-hosted MCP server it connects to. */
+            mcp_url?: string | null;
+            name: string;
+            /** @description What must be connected first, like `oauth:google`. */
+            needs?: string | null;
+            permissions: components["schemas"]["Permission"][];
+            /** @description What it lets an agent do in plain words (`email`, `calendar`, ...), so a template can ask for a capability. */
+            provides: string[];
+            publisher: string;
+            publisher_url?: string | null;
+            /** @description For an agent template: its one-line job. */
+            role: string;
+            tagline: string;
+            /** @description Which group each of the server's tools belongs to; a tool not listed counts as `write`. */
+            tools: {
+                [key: string]: components["schemas"]["Group"];
+            };
+            trust: components["schemas"]["Trust"];
+            version: string;
+            /** @description For an agent template: the capabilities it works best with. */
+            wants: string[];
         };
         McpConnection: {
             /** Format: int64 */
@@ -1186,6 +1383,12 @@ export interface components {
             /** @description The token of a Data service principal of this workspace (`lsp_…`). It is write-only: nothing ever shows it again. */
             token: string;
         };
+        NewInstall: {
+            /** @description The person's choices; a group left out starts as the listing says. */
+            permissions?: {
+                [key: string]: components["schemas"]["Choice"];
+            };
+        };
         NewMcpConnection: {
             credential?: string | null;
             name: string;
@@ -1194,6 +1397,10 @@ export interface components {
         /** @description What the person says. */
         NewMessage: {
             text: string;
+        };
+        NewSession: {
+            model?: string | null;
+            voice?: string | null;
         };
         NewSpace: {
             name: string;
@@ -1218,6 +1425,13 @@ export interface components {
             score: number;
             source: string;
             text: string;
+        };
+        Permission: {
+            /** @description What the group starts as. */
+            default: components["schemas"]["Choice"];
+            group: components["schemas"]["Group"];
+            /** @description What the group lets the item do, in plain words. */
+            label: string;
         };
         /** @description An agent as it is pinned by an approval: what an admin should read before approving. */
         PinnedAgent: {
@@ -1266,6 +1480,16 @@ export interface components {
         Question: {
             limit?: number | null;
             question: string;
+        };
+        RealtimeSession: {
+            /** @description Used once by the browser to open its live voice session with the provider; it expires soon. */
+            client_secret: string;
+            /**
+             * Format: int64
+             * @description When the secret expires, in seconds since 1970.
+             */
+            expires_at: number;
+            model: string;
         };
         /** @description What to rename a thread to. */
         Rename: {
@@ -1336,6 +1560,16 @@ export interface components {
             name: string;
             /** @description `admin`, `member` or `viewer`. */
             role: string;
+        };
+        Speak: {
+            /** @description `mp3` (the default), `opus`, `aac`, `flac`, `wav` or `pcm`. */
+            format?: string | null;
+            model?: string | null;
+            /** @description A style to speak in, for models that take one. */
+            style?: string | null;
+            /** @description What to say, at most 4096 characters. */
+            text: string;
+            voice?: string | null;
         };
         StandingView: {
             /** @description `admin`, `member` or `viewer`. */
@@ -1458,10 +1692,15 @@ export interface components {
             /** @description What happened, in a few words (`order.created`). */
             kind?: string;
         };
+        Transcript: {
+            text: string;
+        };
         Triggers: {
             /** @description The topics whose messages start a run of the workflow. */
             topics: string[];
         };
+        /** @enum {string} */
+        Trust: "verified" | "publisher" | "community";
         Verified: {
             /**
              * Format: int64
@@ -2050,6 +2289,203 @@ export interface operations {
             };
             /** @description The workspace is not one the person belongs to. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    audio_realtime_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSession"];
+            };
+        };
+        responses: {
+            /** @description The key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealtimeSession"];
+                };
+            };
+            /** @description The body is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The speech provider refused or could not be reached. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    audio_speak: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Speak"];
+            };
+        };
+        responses: {
+            /** @description The audio, in the format asked for. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": number[];
+                };
+            };
+            /** @description No text, too long, or an unknown format. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The speech provider refused or could not be reached. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    audio_transcribe: {
+        parameters: {
+            query?: {
+                /** @description The recording's file name; its extension tells the provider the format (`webm`, `mp3`, `wav`, `m4a`). */
+                filename?: string;
+                /** @description A speech-to-text model of the provider, instead of the server's default. */
+                model?: string;
+                /** @description The language spoken, as a two-letter code. */
+                language?: string;
+                /** @description Words likely to be said, so names and terms are spelled right. */
+                prompt?: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        /** @description The recording's bytes, at most 25 MiB. */
+        requestBody: {
+            content: {
+                "application/octet-stream": number[];
+            };
+        };
+        responses: {
+            /** @description What was said. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Transcript"];
+                };
+            };
+            /** @description The recording is empty, too large or not a format the provider reads. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The speech provider refused or could not be reached. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3083,6 +3519,286 @@ export interface operations {
                 };
             };
             /** @description No such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    marketplace_list: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["Kind"];
+                category?: string;
+                /** @description Words in the name, tagline or description. */
+                q?: string;
+                /** @description `recommended` (the order of the catalog), `newest` or `name`. */
+                sort?: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The listings and the categories of the catalog. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    marketplace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The id of a listing. */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The listing. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listing"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such listing, or the workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    installs_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The installs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstalledList"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    installs_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The id of a listing. */
+                item: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewInstall"];
+            };
+        };
+        responses: {
+            /** @description The install. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Installed"];
+                };
+            };
+            /** @description The item needs a connected account first, or the body is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such listing, or the workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    installs_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The id of a listing. */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The person has not added that item, or the workspace is not theirs. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    installs_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The id of a listing. */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallChange"];
+            };
+        };
+        responses: {
+            /** @description The install now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Installed"];
+                };
+            };
+            /** @description The body is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The person has not added that item, or the workspace is not theirs. */
             404: {
                 headers: {
                     [name: string]: unknown;
