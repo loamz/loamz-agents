@@ -1,19 +1,28 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, BookOpen, FileUp, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { BookOpen, FileUp, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
   DataTable,
+  DetailBlock,
+  DetailRow,
   Dialog,
   DialogContent,
   DialogFooter,
   FilePicker,
   Input,
+  Page,
+  PageEmpty,
+  Section,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Textarea,
+  WithRail,
   confirmAction,
   toast,
   type Column,
@@ -27,6 +36,75 @@ import {
   type PassageView,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import {
+  POLL_MS,
+  importStateText,
+  incompleteFiles,
+  isImportBusy,
+  lastIndexed,
+  leftOut,
+} from "./state";
+
+function ImportStatusMark({ state }: { state: ImportJob["state"] }) {
+  if (state === "running") {
+    return (
+      <Loader2
+        className="icon-free size-3.5 shrink-0 animate-spin text-accent"
+        role="img"
+        aria-label={importStateText[state]}
+      />
+    );
+  }
+  const tone = state === "succeeded" ? "bg-success" : "bg-danger";
+  return (
+    <span
+      role="img"
+      aria-label={importStateText[state]}
+      className={`inline-block size-2.5 shrink-0 rounded-full ${tone}`}
+    />
+  );
+}
+
+function LeftOutList({ job }: { job: ImportJob }) {
+  const { count, files, more } = leftOut(job);
+  if (!count) return null;
+  return (
+    <div role="status" className="space-y-1 text-xs">
+      <p className="font-medium text-danger">
+        {count.toLocaleString()} {count === 1 ? "file was" : "files were"} left out:
+      </p>
+      <ul className="list-inside list-disc space-y-0.5 text-muted">
+        {files.map((f) => (
+          <li key={f.path}>
+            <span className="font-mono text-foreground">{f.path}</span>: {f.reason}
+          </li>
+        ))}
+        {more > 0 && <li>and {more.toLocaleString()} more</li>}
+      </ul>
+    </div>
+  );
+}
+
+function IncompleteList({ job }: { job: ImportJob }) {
+  const { count, files, more } = incompleteFiles(job);
+  if (!count) return null;
+  return (
+    <div role="status" className="space-y-1 text-xs">
+      <p className="font-medium text-warning">
+        {count.toLocaleString()} {count === 1 ? "file has" : "files have"} unread pages:
+      </p>
+      <ul className="list-inside list-disc space-y-0.5 text-muted">
+        {files.map((f) => (
+          <li key={f.path}>
+            <span className="font-mono text-foreground">{f.path}</span> — unread pages{" "}
+            {f.unread_pages.join(", ")}
+          </li>
+        ))}
+        {more > 0 && <li>and {more.toLocaleString()} more</li>}
+      </ul>
+    </div>
+  );
+}
 
 function CollectionDetailView({ collectionId }: { collectionId: string }) {
   const router = useRouter();
@@ -105,8 +183,8 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       if (!api) return started;
       let job = started;
       setImportResult(job);
-      while (job.state === "running" && alive()) {
-        await new Promise((r) => setTimeout(r, 1000));
+      while (isImportBusy(job) && alive()) {
+        await new Promise((r) => setTimeout(r, POLL_MS));
         const res = await api.GET("/api/v1/workspaces/{ws}/collections/{id}/imports/{import}", {
           params: { path: { ws: workspace, id: collectionId, import: job.id } },
         });
@@ -127,7 +205,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       const res = await api.GET("/api/v1/workspaces/{ws}/collections/{id}/imports", {
         params: { path: { ws: workspace, id: collectionId } },
       });
-      const running = res.data?.find((j) => j.state === "running");
+      const running = res.data?.find(isImportBusy);
       if (!running || !alive) return;
       setImporting(true);
       await follow(running, () => alive);
@@ -279,7 +357,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
     {
       key: "created",
       header: "Indexed",
-      cell: (d) => <span className="text-xs text-muted">{formatTime(d.created_ms)}</span>,
+      cell: (d) => <span className="text-xs text-muted">{lastIndexed(d.created_ms)}</span>,
     },
     {
       key: "actions",
@@ -287,7 +365,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       align: "right",
       cell: (d) => (
         <Button
-          size="sm"
+          size="icon-sm"
           variant="ghost"
           onClick={() => void handleDeleteDoc(d)}
           aria-label={`Remove ${d.source}`}
@@ -298,146 +376,195 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
     },
   ];
 
+  const latestIndexedMs = docs.reduce<number | null>(
+    (max, d) => (max === null || d.created_ms > max ? d.created_ms : max),
+    null,
+  );
+
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Link
-            href="/knowledge"
-            aria-label="Back to Knowledge"
-            className="flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-card-hover hover:text-foreground"
-          >
-            <ArrowLeft />
-          </Link>
-          <h1 className="truncate text-sm font-semibold text-foreground">
-            {collection?.name ?? "Collection"}
-          </h1>
-          <Badge>{docs.length} docs</Badge>
-        </div>
-        <div className="flex items-center gap-2">
+    <Page
+      title={collection?.name ?? "Collection"}
+      subtitle={`${docs.length.toLocaleString()} ${docs.length === 1 ? "document" : "documents"}`}
+      onBack={() => router.push("/knowledge")}
+      actions={
+        <>
           {standalone ? (
-            <FilePicker size="sm" variant="secondary" disabled={importing} onFiles={(files) => void handleUpload(files)}>
+            <FilePicker
+              variant="secondary"
+              disabled={importing}
+              onFiles={(files) => void handleUpload(files)}
+            >
               {importing ? <Loader2 className="animate-spin" /> : <FileUp />}
               <span>{importing ? "Reading…" : "Upload files"}</span>
             </FilePicker>
           ) : (
-            <Button size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
+            <Button variant="secondary" onClick={() => setImportOpen(true)}>
               <FileUp />
               <span>Import volume</span>
             </Button>
           )}
-          <Button size="sm" onClick={() => setAddOpen(true)}>
+          <Button variant="primary" onClick={() => setAddOpen(true)}>
             <Plus />
             <span>Add document</span>
           </Button>
           <Button
-            size="sm"
-            variant="ghost"
+            variant="danger"
             onClick={() => void handleDeleteCollection()}
             aria-label="Delete collection"
           >
-            <Trash2 className="text-danger" />
+            <Trash2 />
           </Button>
-        </div>
-      </header>
-
-      <div className="flex-1 space-y-6 overflow-y-auto p-6">
-        {importResult && (
-          <div className="space-y-3 rounded-xl border border-border bg-card p-4 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-2 font-semibold text-foreground">
-                {importResult.state === "running" && <Loader2 className="animate-spin text-accent" />}
-                {importResult.state === "running" ? `Importing ${importResult.done} of ${importResult.total}` : importResult.state === "failed" ? "Import stopped" : "Import summary"}
-              </span>
-              <Button size="sm" variant="ghost" onClick={() => setImportResult(null)}>
-                Dismiss
-              </Button>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <Badge tone="success">{importResult.indexed} indexed</Badge>
-              {importResult.unchanged > 0 && <Badge>{importResult.unchanged} unchanged</Badge>}
-              {importResult.incomplete_total > 0 && (
-                <Badge tone="warning">{importResult.incomplete_total} incomplete</Badge>
-              )}
-              {importResult.left_out_total > 0 && (
-                <Badge tone="danger">{importResult.left_out_total} left out</Badge>
-              )}
-            </div>
-            {importResult.error && <p className="text-danger">{importResult.error}</p>}
-            {importResult.incomplete.length > 0 && (
-              <div className="space-y-1">
-                <div className="font-medium text-warning">Incomplete files (unread pages)</div>
-                <ul className="list-inside list-disc text-muted">
-                  {importResult.incomplete.map((item) => (
-                    <li key={item.path}>
-                      <span className="font-mono text-foreground">{item.path}</span> —{" "}
-                      {item.unread_pages} unread page(s)
-                    </li>
-                  ))}
-                </ul>
-              </div>
+        </>
+      }
+    >
+      <WithRail
+        rail={
+          <>
+            <DetailBlock title="Collection">
+              <DetailRow label="ID">
+                <span className="font-mono text-xs text-muted">{collectionId}</span>
+              </DetailRow>
+              <DetailRow label="Documents">{docs.length.toLocaleString()}</DetailRow>
+              <DetailRow label="Last indexed">{lastIndexed(latestIndexedMs)}</DetailRow>
+              <DetailRow label="Created">{formatTime(collection?.created_ms)}</DetailRow>
+              {collection?.owner && <DetailRow label="Owner">{collection.owner}</DetailRow>}
+            </DetailBlock>
+            {importResult && (
+              <DetailBlock title="Last import">
+                <DetailRow label="State">
+                  <span className="inline-flex items-center gap-2">
+                    <ImportStatusMark state={importResult.state} />
+                    {importStateText[importResult.state]}
+                  </span>
+                </DetailRow>
+                <DetailRow label="Indexed">{importResult.indexed.toLocaleString()}</DetailRow>
+                <DetailRow label="Unchanged">{importResult.unchanged.toLocaleString()}</DetailRow>
+                {importResult.incomplete_total > 0 && (
+                  <DetailRow label="Incomplete">
+                    {importResult.incomplete_total.toLocaleString()}
+                  </DetailRow>
+                )}
+                {importResult.left_out_total > 0 && (
+                  <DetailRow label="Left out">
+                    {importResult.left_out_total.toLocaleString()}
+                  </DetailRow>
+                )}
+              </DetailBlock>
             )}
-            {importResult.left_out.length > 0 && (
-              <div className="space-y-1">
-                <div className="font-medium text-danger">Left out</div>
-                <ul className="list-inside list-disc text-muted">
-                  {importResult.left_out.map((item) => (
-                    <li key={item.path}>
-                      <span className="font-mono text-foreground">{item.path}</span>: {item.reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        )}
-
-        <section className="space-y-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Documents</h2>
-          {loading && docs.length === 0 ? (
-            <p className="text-sm text-muted">Loading documents…</p>
-          ) : docs.length === 0 ? (
-            <div className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted">
-              No documents indexed yet. Add text or {standalone ? "upload files" : "import files from a Data volume"}.
-            </div>
-          ) : (
-            <DataTable rows={docs} columns={columns} rowKey={(d) => d.id} />
-          )}
-        </section>
-
-        <section className="space-y-3">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Test search</h2>
-          <form onSubmit={handleSearch} className="flex items-center gap-2">
-            <Input
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Ask a question to test retrieval…"
-              className="flex-1"
-            />
-            <Button type="submit" size="sm" disabled={searching || !question.trim()}>
-              <Search />
-              <span>{searching ? "Searching…" : "Search"}</span>
-            </Button>
-          </form>
-          {passages && (
-            <div className="space-y-2">
-              {passages.length === 0 ? (
-                <p className="text-xs text-muted">No matching passages found.</p>
-              ) : (
-                passages.map((p, idx) => (
-                  <div key={idx} className="rounded-lg border border-border bg-card p-3 text-xs">
-                    <div className="mb-1 flex items-center justify-between text-2xs text-muted">
-                      <span className="font-mono">{p.source}</span>
-                      <span>score {p.score.toFixed(3)}</span>
-                    </div>
-                    <p className="whitespace-pre-wrap text-foreground">{p.text}</p>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {importResult && (
+            <Section
+              title={
+                isImportBusy(importResult)
+                  ? `Importing ${importResult.done} of ${importResult.total}`
+                  : importResult.state === "failed"
+                    ? "Import stopped"
+                    : "Import summary"
+              }
+            >
+              <div className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone="success">{importResult.indexed} indexed</Badge>
+                    {importResult.unchanged > 0 && (
+                      <Badge>{importResult.unchanged} unchanged</Badge>
+                    )}
+                    {importResult.incomplete_total > 0 && (
+                      <Badge tone="warning">{importResult.incomplete_total} incomplete</Badge>
+                    )}
+                    {importResult.left_out_total > 0 && (
+                      <Badge tone="danger">{importResult.left_out_total} left out</Badge>
+                    )}
                   </div>
-                ))
-              )}
-            </div>
+                  <Button size="sm" variant="ghost" onClick={() => setImportResult(null)}>
+                    Dismiss
+                  </Button>
+                </div>
+                {importResult.error && (
+                  <p role="alert" className="text-xs text-danger">
+                    {importResult.error}
+                  </p>
+                )}
+                <IncompleteList job={importResult} />
+                <LeftOutList job={importResult} />
+              </div>
+            </Section>
           )}
-        </section>
-      </div>
+
+          <Tabs defaultValue="documents">
+            <TabsList variant="line">
+              <TabsTrigger value="documents">Documents</TabsTrigger>
+              <TabsTrigger value="search">Search</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="documents" className="pt-3">
+              {loading && docs.length === 0 ? (
+                <p className="text-sm text-muted">Loading documents…</p>
+              ) : docs.length === 0 ? (
+                <PageEmpty
+                  icon={BookOpen}
+                  title="No documents indexed yet"
+                  action={
+                    <Button variant="primary" onClick={() => setAddOpen(true)}>
+                      <Plus /> Add document
+                    </Button>
+                  }
+                >
+                  Add text or{" "}
+                  {standalone ? "upload files" : "import files from a Data volume"}.
+                </PageEmpty>
+              ) : (
+                <DataTable rows={docs} columns={columns} rowKey={(d) => d.id} />
+              )}
+            </TabsContent>
+
+            <TabsContent value="search" className="pt-3">
+              <Section
+                title="Test search"
+                description="Ask a question to test retrieval against this collection."
+              >
+                <div className="flex flex-col gap-3">
+                  <form onSubmit={handleSearch} className="flex items-center gap-2">
+                    <Input
+                      value={question}
+                      onChange={(e) => setQuestion(e.target.value)}
+                      placeholder="Ask a question to test retrieval…"
+                      className="flex-1"
+                    />
+                    <Button type="submit" variant="primary" disabled={searching || !question.trim()}>
+                      <Search />
+                      <span>{searching ? "Searching…" : "Search"}</span>
+                    </Button>
+                  </form>
+                  {passages && (
+                    <div className="flex flex-col gap-2">
+                      {passages.length === 0 ? (
+                        <p className="text-xs text-muted">No matching passages found.</p>
+                      ) : (
+                        passages.map((p, idx) => (
+                          <article
+                            key={`${p.source}-${idx}`}
+                            className="rounded-lg border border-border bg-card p-3 text-xs"
+                          >
+                            <div className="mb-1 flex items-center justify-between text-2xs text-muted">
+                              <span className="font-mono">{p.source}</span>
+                              <span>score {p.score.toFixed(3)}</span>
+                            </div>
+                            <p className="whitespace-pre-wrap text-foreground">{p.text}</p>
+                          </article>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              </Section>
+            </TabsContent>
+          </Tabs>
+        </div>
+      </WithRail>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
         <DialogContent title="Add document">
@@ -465,7 +592,11 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
               <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={adding || !docSource.trim() || !docText.trim()}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={adding || !docSource.trim() || !docText.trim()}
+              >
                 {adding ? "Indexing…" : "Index document"}
               </Button>
             </DialogFooter>
@@ -504,17 +635,22 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
               </div>
             )}
             <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setImportOpen(false)} disabled={importing}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setImportOpen(false)}
+                disabled={importing}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={importing || !volumeId.trim()}>
+              <Button type="submit" variant="primary" disabled={importing || !volumeId.trim()}>
                 {importing ? "Importing…" : "Import"}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }
 
@@ -578,7 +714,7 @@ export function KnowledgeWorkspace() {
   const columns: Column<CollectionView>[] = [
     {
       key: "name",
-      header: "Collection",
+      header: "Name",
       width: "fill",
       cell: (c) => (
         <div className="flex items-center gap-2 font-medium text-foreground">
@@ -600,37 +736,38 @@ export function KnowledgeWorkspace() {
   ];
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <h1 className="text-sm font-semibold text-foreground">Knowledge</h1>
-        <Button size="sm" onClick={() => setCreateOpen(true)}>
+    <Page
+      title="Knowledge"
+      subtitle="Collections of indexed documents shared with workspace agents."
+      actions={
+        <Button variant="primary" onClick={() => setCreateOpen(true)}>
           <Plus />
-          <span>Create collection</span>
+          <span>Create</span>
         </Button>
-      </header>
-
-      <div className="flex-1 overflow-y-auto p-6">
-        {loading && collections.length === 0 ? (
-          <p className="text-sm text-muted">Loading collections…</p>
-        ) : collections.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <p className="text-sm font-medium text-foreground">No knowledge collections</p>
-            <p className="mt-1 text-xs text-muted">
-              Create a collection to index documents and share them with agents.
-            </p>
-            <Button size="sm" className="mt-4" onClick={() => setCreateOpen(true)}>
-              Create collection
+      }
+    >
+      {loading && collections.length === 0 ? (
+        <p className="text-sm text-muted">Loading collections…</p>
+      ) : collections.length === 0 ? (
+        <PageEmpty
+          icon={BookOpen}
+          title="No knowledge collections yet"
+          action={
+            <Button variant="primary" onClick={() => setCreateOpen(true)}>
+              <Plus /> Create collection
             </Button>
-          </div>
-        ) : (
-          <DataTable
-            rows={collections}
-            columns={columns}
-            rowKey={(c) => c.id}
-            onOpen={(c) => router.push(`/knowledge?id=${encodeURIComponent(c.id)}`)}
-          />
-        )}
-      </div>
+          }
+        >
+          Create a collection to index documents and share them with agents.
+        </PageEmpty>
+      ) : (
+        <DataTable
+          rows={collections}
+          columns={columns}
+          rowKey={(c) => c.id}
+          onOpen={(c) => router.push(`/knowledge?id=${encodeURIComponent(c.id)}`)}
+        />
+      )}
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent title="Create collection">
@@ -648,13 +785,13 @@ export function KnowledgeWorkspace() {
               <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={creating || !name.trim()}>
+              <Button type="submit" variant="primary" disabled={creating || !name.trim()}>
                 {creating ? "Creating…" : "Create"}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Page>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Check, CheckSquare, RefreshCw, X } from "lucide-react";
-import { Badge, Button, Input, toast } from "@/src/design";
+import { Badge, Button, Input, Page, PageEmpty, toast } from "@/src/design";
 import { formatProblem, formatTime, type WaitingView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 
@@ -30,8 +30,22 @@ export function ApprovalsWorkspace() {
   }, [api, workspace]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.GET("/api/v1/workspaces/{ws}/approvals", {
+          params: { path: { ws: workspace } },
+        });
+        if (!cancelled && res.data) setItems(res.data.items);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace]);
 
   const decide = async (item: WaitingView, approve: boolean) => {
     if (!api) return;
@@ -57,79 +71,85 @@ export function ApprovalsWorkspace() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
+    <Page
+      title="Approvals"
+      subtitle="When a workflow asks you to approve a step, it shows here."
+      actions={
         <div className="flex items-center gap-2">
-          <h1 className="text-sm font-semibold text-foreground">Approvals</h1>
-          <Badge>{items.length}</Badge>
+          {items.length > 0 && <Badge tone="accent">{items.length}</Badge>}
+          <Button variant="ghost" size="icon" onClick={() => void load()} aria-label="Refresh">
+            <RefreshCw />
+          </Button>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => void load()} aria-label="Refresh">
-          <RefreshCw />
-        </Button>
-      </header>
-
-      <div className="flex-1 space-y-4 overflow-y-auto p-6">
-        {loading && items.length === 0 ? (
-          <p className="text-sm text-muted">Loading approvals…</p>
-        ) : items.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <CheckSquare className="mx-auto mb-2 text-muted" />
-            <p className="text-sm font-medium text-foreground">No waiting approvals</p>
-            <p className="mt-1 text-xs text-muted">
-              Workflow runs paused at an approval step appear here.
-            </p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {items.map((item) => {
-              const key = `${item.run_id}:${item.step_id}`;
-              const busy = busyKey === key;
-              return (
-                <div key={key} className="rounded-xl border border-border bg-card p-4 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <Link
-                          href={`/workflows/run?id=${encodeURIComponent(item.run_id)}`}
-                          className="text-sm font-semibold text-foreground hover:underline"
-                        >
-                          {item.workflow_name}
-                        </Link>
-                        <Badge tone="warning">Step: {item.step_id}</Badge>
-                      </div>
-                      <div className="mt-0.5 text-2xs text-muted">
-                        Started by {item.started_by} · waiting since{" "}
-                        {formatTime(item.waiting_since_ms)}
-                      </div>
+      }
+    >
+      {loading && items.length === 0 ? (
+        <p className="text-sm text-muted">Loading approvals…</p>
+      ) : items.length === 0 ? (
+        <PageEmpty icon={CheckSquare} title="Nothing waits for you">
+          Workflow runs paused at an approval step appear here.
+        </PageEmpty>
+      ) : (
+        <ul className="divide-y divide-border rounded-lg border border-border bg-card">
+          {items.map((item) => {
+            const key = `${item.run_id}:${item.step_id}`;
+            const busy = busyKey === key;
+            return (
+              <li key={key} className="space-y-3 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href={`/workflows/run?id=${encodeURIComponent(item.run_id)}`}
+                        className="truncate text-sm font-medium text-foreground hover:underline"
+                      >
+                        {item.workflow_name}
+                      </Link>
+                      <Badge tone="warning">step “{item.step_id}”</Badge>
                     </div>
+                    <p className="mt-0.5 text-xs text-muted">
+                      Started by {item.started_by} · waiting since {formatTime(item.waiting_since_ms)}
+                    </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Input
-                      value={comments[key] ?? ""}
-                      onChange={(e) => setComments((c) => ({ ...c, [key]: e.target.value }))}
-                      placeholder="Optional comment…"
-                      className="min-w-48 flex-1"
-                    />
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      disabled={busy}
-                      onClick={() => void decide(item, false)}
-                    >
-                      <X />
-                      <span>Refuse</span>
-                    </Button>
-                    <Button size="sm" disabled={busy} onClick={() => void decide(item, true)}>
-                      <Check />
-                      <span>Approve</span>
-                    </Button>
-                  </div>
+                  <Button variant="ghost" size="sm" asChild>
+                    <Link href={`/workflows/run?id=${encodeURIComponent(item.run_id)}`}>
+                      See the run
+                    </Link>
+                  </Button>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-    </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    value={comments[key] ?? ""}
+                    onChange={(e) => setComments((c) => ({ ...c, [key]: e.target.value }))}
+                    placeholder="Optional comment…"
+                    maxLength={500}
+                    className="min-w-48 flex-1"
+                  />
+                  <Button
+                    size="md"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() => void decide(item, false)}
+                  >
+                    <X />
+                    <span>Refuse</span>
+                  </Button>
+                  <Button
+                    size="md"
+                    variant="primary"
+                    disabled={busy}
+                    onClick={() => void decide(item, true)}
+                  >
+                    <Check />
+                    <span>Approve</span>
+                  </Button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Page>
   );
 }

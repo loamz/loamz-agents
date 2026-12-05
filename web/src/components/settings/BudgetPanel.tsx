@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Gauge } from "lucide-react";
-import { Button, Input, Meter, toast } from "@/src/design";
+import { Button, Input, Meter, SettingGroup, SettingRow, toast } from "@/src/design";
 import { formatProblem, type BudgetView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 
@@ -46,14 +46,14 @@ export function BudgetPanel() {
   if (failed) return <p className="text-xs text-danger">{failed}</p>;
   if (!windows) return <p className="text-xs text-muted">Loading limits…</p>;
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted">
-        Tokens the workspace may use in each rolling window. A run that would pass any limit is refused.
-      </p>
+    <SettingGroup
+      title="Token budgets"
+      description="Tokens the workspace may use in each rolling window. A run that would pass any limit is refused."
+    >
       {windows.map((w) => (
         <WindowLimit key={`${w.window}:${w.limit_tokens ?? ""}`} view={w} onSave={(limit) => save(w.window, limit)} />
       ))}
-    </div>
+    </SettingGroup>
   );
 }
 
@@ -81,19 +81,12 @@ function WindowLimit({ view, onSave }: { view: WindowView; onSave: (limit: numbe
         e.preventDefault();
         if (valid) void run(parsed);
       }}
-      className="space-y-3 rounded-xl border border-border bg-card p-4"
     >
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">{name}</h2>
-          <p className="text-xs text-muted">
-            Used {view.used_tokens.toLocaleString()} tokens
-            {limit !== null ? ` of ${limit.toLocaleString()}` : " (no limit)"}
-          </p>
-        </div>
+      <SettingRow
+        label={name}
+        description={`Used ${view.used_tokens.toLocaleString()} tokens${limit !== null ? ` of ${limit.toLocaleString()}` : " (no limit)"}`}
+      >
         {limit !== null && <Meter icon={Gauge} label={`${name} tokens`} used={view.used_tokens} limit={limit} />}
-      </div>
-      <div className="flex items-center gap-2">
         <Input
           type="number"
           min={1}
@@ -102,17 +95,17 @@ function WindowLimit({ view, onSave }: { view: WindowView; onSave: (limit: numbe
           onChange={(e) => setInput(e.target.value)}
           placeholder="Token limit"
           aria-label={`Token limit over ${name}`}
-          className="max-w-xs"
+          className="w-36"
         />
-        <Button type="submit" size="sm" disabled={saving || !valid}>
+        <Button type="submit" size="md" disabled={saving || !valid}>
           Set limit
         </Button>
         {limit !== null && (
-          <Button type="button" size="sm" variant="secondary" disabled={saving} onClick={() => void run(null)}>
+          <Button type="button" size="md" variant="secondary" disabled={saving} onClick={() => void run(null)}>
             Clear
           </Button>
         )}
-      </div>
+      </SettingRow>
     </form>
   );
 }

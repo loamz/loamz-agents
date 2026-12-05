@@ -1,17 +1,30 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, GitBranch, Globe, Play, Plus, ShieldCheck, Trash2, Zap } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Globe, MoreHorizontal, Play, Plus, ShieldCheck, Trash2, Waypoints } from "lucide-react";
 import {
   Badge,
+  Body,
   Button,
   DataTable,
   Dialog,
   DialogContent,
   DialogFooter,
   Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  ObjectHeader,
+  Page,
+  PageEmpty,
+  Section,
+  Select,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
   Textarea,
   confirmAction,
   toast,
@@ -20,26 +33,39 @@ import {
 import {
   formatProblem,
   formatTime,
+  type AgentView,
   type WorkflowDefinition,
   type WorkflowDetail,
   type WorkflowView,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { DataAccessPanel } from "./DataAccessPanel";
+import { RunsTab } from "./RunsTab";
+import { TriggersTab } from "./TriggersTab";
+import { VersionsTab } from "./VersionsTab";
 import { WorkflowEditor } from "./WorkflowEditor";
+
+type DetailTab = "steps" | "runs" | "triggers" | "versions";
 
 function WorkflowDetailView({ workflowId }: { workflowId: string }) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab") as DetailTab | null;
+  const runParam = searchParams.get("run");
+
   const { workspace, serverMe, isWorkspaceAdmin } = useAuth();
   const api = useAgentsApi();
   const standalone = Boolean(serverMe?.standalone);
 
+  const tab: DetailTab =
+    tabParam && ["steps", "runs", "triggers", "versions"].includes(tabParam) ? tabParam : "steps";
+  const setTab = (next: DetailTab) => {
+    router.replace(`/workflows?id=${encodeURIComponent(workflowId)}&tab=${next}`);
+  };
   const [detail, setDetail] = useState<WorkflowDetail | null>(null);
+  const [agents, setAgents] = useState<AgentView[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-
-  const [topicsInput, setTopicsInput] = useState("");
-  const [savingTriggers, setSavingTriggers] = useState(false);
 
   const [runOpen, setRunOpen] = useState(false);
   const [runInputJson, setRunInputJson] = useState('{\n  "task": ""\n}');
@@ -49,12 +75,12 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
     if (!api) return;
     setLoading(true);
     try {
-      const [wRes, tRes] = await Promise.all([
+      const [wRes, aRes] = await Promise.all([
         api.GET("/api/v1/workspaces/{ws}/workflows/{id}", {
           params: { path: { ws: workspace, id: workflowId } },
         }),
-        api.GET("/api/v1/workspaces/{ws}/workflows/{id}/triggers", {
-          params: { path: { ws: workspace, id: workflowId } },
+        api.GET("/api/v1/workspaces/{ws}/agents", {
+          params: { path: { ws: workspace } },
         }),
       ]);
       if (wRes.error || !wRes.data) {
@@ -63,17 +89,43 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
         return;
       }
       setDetail(wRes.data);
-      if (tRes.data) {
-        setTopicsInput(tRes.data.topics.join(", "));
-      }
+      if (aRes.data) setAgents(aRes.data.items);
     } finally {
       setLoading(false);
     }
   }, [api, workspace, workflowId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [wRes, aRes] = await Promise.all([
+          api.GET("/api/v1/workspaces/{ws}/workflows/{id}", {
+            params: { path: { ws: workspace, id: workflowId } },
+          }),
+          api.GET("/api/v1/workspaces/{ws}/agents", {
+            params: { path: { ws: workspace } },
+          }),
+        ]);
+        if (cancelled) return;
+        if (wRes.error || !wRes.data) {
+          toast.error(formatProblem(wRes.error, "Could not load workflow"));
+          setDetail(null);
+          return;
+        }
+        setDetail(wRes.data);
+        if (aRes.data) setAgents(aRes.data.items);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, workflowId]);
+
+  const agentNames = useMemo(() => Object.fromEntries(agents.map((a) => [a.id, a.name])), [agents]);
 
   const handleSaveVersion = async (definition: WorkflowDefinition) => {
     if (!api || !detail) return;
@@ -108,29 +160,6 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
     await load();
   };
 
-  const handleSaveTriggers = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!api || !detail) return;
-    setSavingTriggers(true);
-    try {
-      const topics = topicsInput
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const res = await api.PUT("/api/v1/workspaces/{ws}/workflows/{id}/triggers", {
-        params: { path: { ws: workspace, id: detail.id } },
-        body: { topics },
-      });
-      if (res.error) {
-        toast.error(formatProblem(res.error, "Could not save triggers"));
-        return;
-      }
-      toast.success("Triggers saved");
-    } finally {
-      setSavingTriggers(false);
-    }
-  };
-
   const handleStartRun = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!api || !detail) return;
@@ -152,7 +181,9 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
         return;
       }
       setRunOpen(false);
-      router.push(`/workflows/run?id=${encodeURIComponent(res.data.id)}`);
+      router.push(
+        `/workflows?id=${encodeURIComponent(detail.id)}&tab=runs&run=${encodeURIComponent(res.data.id)}`,
+      );
     } finally {
       setStartingRun(false);
     }
@@ -161,7 +192,7 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
   const handleDelete = async () => {
     if (!api || !detail) return;
     const ok = await confirmAction({
-      title: `Delete ${detail.name}?`,
+      title: `Delete “${detail.name}”?`,
       description: "This permanently deletes the workflow and its versions.",
       confirmLabel: "Delete",
       danger: true,
@@ -178,134 +209,152 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
     router.replace("/workflows");
   };
 
+  const back = () => router.push("/workflows");
+
   if (loading && !detail) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-muted">
-        Loading workflow…
-      </div>
+      <Body>
+        <ObjectHeader crumbs={[{ label: "Workflows", onClick: back }]} icon={Waypoints} title="Workflow" />
+        <p className="text-sm text-muted">Loading workflow…</p>
+      </Body>
     );
   }
 
   if (!detail) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6">
-        <p className="text-sm text-muted">Workflow not found.</p>
-        <Link href="/workflows">
-          <Button variant="secondary">Back to Workflows</Button>
-        </Link>
-      </div>
+      <Body>
+        <ObjectHeader crumbs={[{ label: "Workflows", onClick: back }]} icon={Waypoints} title="Workflow" />
+        <PageEmpty
+          icon={Waypoints}
+          title="Workflow not found"
+          action={
+            <Button variant="secondary" onClick={back}>
+              Back to Workflows
+            </Button>
+          }
+        />
+      </Body>
     );
   }
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Link
-            href="/workflows"
-            aria-label="Back to Workflows"
-            className="flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-card-hover hover:text-foreground"
-          >
-            <ArrowLeft />
-          </Link>
-          <h1 className="truncate text-sm font-semibold text-foreground">{detail.name}</h1>
-          {detail.published_version > 0 ? (
+    <Body>
+      <ObjectHeader
+        crumbs={[{ label: "Workflows", onClick: back }]}
+        icon={Waypoints}
+        title={detail.name}
+        tools={
+          detail.published_version > 0 ? (
             <Badge tone="success">Published v{detail.published_version}</Badge>
           ) : (
             <Badge>Draft</Badge>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          {(detail.published_version > 0 || detail.mine) && (
-            <Button size="sm" onClick={() => setRunOpen(true)}>
-              <Play />
-              <span>Start run</span>
-            </Button>
-          )}
-          {detail.mine && (
-            <>
-              {detail.published_version > 0 && (
-                <Button size="sm" variant="secondary" onClick={() => void handlePublish(0)}>
-                  Unpublish
-                </Button>
-              )}
-              {detail.latest_version > detail.published_version && (
-                <Button size="sm" variant="secondary" onClick={() => void handlePublish(detail.latest_version)}>
-                  <Globe />
-                  <span>Publish v{detail.latest_version}</span>
-                </Button>
-              )}
-              <Button size="sm" variant="ghost" onClick={() => void handleDelete()} aria-label="Delete workflow">
-                <Trash2 className="text-danger" />
-              </Button>
-            </>
-          )}
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-6">
-          <div className="mx-auto max-w-2xl">
-            <WorkflowEditor
-              key={`${detail.id}:${detail.latest_version}`}
-              readOnly={!detail.mine}
-              name={detail.name}
-              nameEditable={false}
-              initial={detail.definition ?? { steps: [] }}
-              submitLabel="Save new version"
-              submitting={saving}
-              onSubmit={handleSaveVersion}
-            />
-          </div>
-        </div>
-
-        <aside className="w-80 shrink-0 space-y-6 overflow-y-auto border-l border-border bg-surface p-4">
-          {/* Triggers */}
-          <form onSubmit={handleSaveTriggers} className="space-y-2.5">
-            <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-              <Zap className="size-3.5" />
-              <span>Triggers</span>
-            </div>
-            <p className="text-2xs text-muted">
-              Comma-separated topic names that start this workflow.
-            </p>
-            <Input
-              value={topicsInput}
-              onChange={(e) => setTopicsInput(e.target.value)}
-              placeholder="e.g. orders.created, daily.tick"
-              disabled={!detail.mine}
-            />
-            {detail.mine && (
-              <Button type="submit" size="sm" variant="secondary" disabled={savingTriggers}>
-                {savingTriggers ? "Saving…" : "Save triggers"}
+          )
+        }
+        actions={
+          <>
+            {(detail.published_version > 0 || detail.mine) && (
+              <Button size="md" variant="primary" onClick={() => setRunOpen(true)}>
+                <Play />
+                <span>Run</span>
               </Button>
             )}
-          </form>
+            {detail.mine && detail.latest_version > detail.published_version && (
+              <Button
+                size="md"
+                variant="secondary"
+                onClick={() => void handlePublish(detail.latest_version)}
+              >
+                <Globe />
+                <span>Publish v{detail.latest_version}</span>
+              </Button>
+            )}
+            {detail.mine && (
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="More">
+                    <MoreHorizontal />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent align="end">
+                  {detail.published_version > 0 && (
+                    <MenuItem onSelect={() => void handlePublish(0)}>Unpublish</MenuItem>
+                  )}
+                  <MenuItem onSelect={() => void handleDelete()}>
+                    <Trash2 className="mr-2 size-4 text-danger" />
+                    <span className="text-danger">Delete</span>
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            )}
+          </>
+        }
+      />
 
-          {isWorkspaceAdmin && (
-            <div className="space-y-3 border-t border-border pt-4">
-              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted">
-                <ShieldCheck className="size-3.5" />
-                <span>{standalone ? "Tool access" : "Tool and data access"}</span>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as DetailTab)} className="flex min-h-0 flex-1 flex-col gap-4">
+        <TabsList variant="line">
+          <TabsTrigger value="steps">Steps</TabsTrigger>
+          <TabsTrigger value="runs">Runs</TabsTrigger>
+          <TabsTrigger value="triggers">Triggers</TabsTrigger>
+          <TabsTrigger value="versions">
+            Versions
+            {detail.published_version > 0 ? (
+              <Badge className="ml-1.5">v{detail.published_version}</Badge>
+            ) : null}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="steps" className="space-y-6">
+          <WorkflowEditor
+            key={`${detail.id}:${detail.latest_version}`}
+            readOnly={!detail.mine}
+            name={detail.name}
+            nameEditable={false}
+            initial={detail.definition ?? { steps: [] }}
+            submitLabel="Save draft"
+            submitting={saving}
+            onSubmit={handleSaveVersion}
+            onPublish={detail.mine ? () => handlePublish(detail.latest_version) : undefined}
+            agents={agents}
+          />
+
+          {isWorkspaceAdmin && !standalone && (
+            <Section
+              title="Tool and data access"
+              description="Until a version is approved, its agents answer without tools or knowledge. Once approved, whoever can start the workflow can make its agents read what the workspace identity was granted."
+            >
+              <div className="space-y-4">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
+                  <ShieldCheck className="size-4" />
+                  <span>Approval status</span>
+                </div>
+                <DataAccessPanel
+                  workflowId={detail.id}
+                  version={detail.published_version || detail.latest_version}
+                  running
+                />
+                {detail.published_version > 0 && detail.latest_version > detail.published_version && (
+                  <DataAccessPanel workflowId={detail.id} version={detail.latest_version} running={false} />
+                )}
               </div>
-              <p className="text-2xs text-muted">
-                Until a version is approved, its agents answer without tools or knowledge.{" "}
-                {standalone
-                  ? "Once approved, whoever can start the workflow can make its agents use them."
-                  : "Once approved, whoever can start the workflow can make its agents read what the workspace identity was granted."}
-              </p>
-              {/* The server runs the published version, or the newest while none is published. */}
-              <DataAccessPanel workflowId={detail.id} version={detail.published_version || detail.latest_version} running />
-              {detail.published_version > 0 && detail.latest_version > detail.published_version && (
-                <DataAccessPanel workflowId={detail.id} version={detail.latest_version} running={false} />
-              )}
-            </div>
+            </Section>
           )}
-        </aside>
-      </div>
+        </TabsContent>
+
+        <TabsContent value="runs">
+          <RunsTab workflow={detail} agentNames={agentNames} initialRunId={runParam} />
+        </TabsContent>
+
+        <TabsContent value="triggers">
+          <TriggersTab workflow={detail} />
+        </TabsContent>
+
+        <TabsContent value="versions">
+          <VersionsTab workflow={detail} agentNames={agentNames} onPublish={handlePublish} />
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={runOpen} onOpenChange={setRunOpen}>
-        <DialogContent title={`Start ${detail.name}`}>
+        <DialogContent title={`Run ${detail.name}`}>
           <form onSubmit={handleStartRun} className="space-y-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-foreground">Input (JSON)</label>
@@ -320,14 +369,142 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
               <Button type="button" variant="ghost" onClick={() => setRunOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={startingRun}>
-                {startingRun ? "Starting…" : "Start run"}
+              <Button type="submit" variant="primary" disabled={startingRun}>
+                {startingRun ? "Starting…" : "Run"}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Body>
+  );
+}
+
+function CreateWorkflowDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (w: WorkflowView) => void;
+}) {
+  const { workspace } = useAuth();
+  const api = useAgentsApi();
+
+  const [name, setName] = useState("");
+  const [agentId, setAgentId] = useState("");
+  const [agents, setAgents] = useState<AgentView[]>([]);
+  const [loadingAgents, setLoadingAgents] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open || !api) return;
+    let cancelled = false;
+    void (async () => {
+      setLoadingAgents(true);
+      try {
+        const res = await api.GET("/api/v1/workspaces/{ws}/agents", {
+          params: { path: { ws: workspace } },
+        });
+        if (!cancelled && res.data) {
+          setAgents(res.data.items);
+          if (!agentId && res.data.items[0]) {
+            setAgentId(res.data.items[0].id);
+          }
+        }
+      } finally {
+        if (!cancelled) setLoadingAgents(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, api, workspace, agentId]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!api || !name.trim()) return;
+    const chosen = agentId || agents[0]?.id || "";
+    if (!chosen) return;
+    setBusy(true);
+    try {
+      const res = await api.POST("/api/v1/workspaces/{ws}/workflows", {
+        params: { path: { ws: workspace } },
+        body: {
+          name: name.trim(),
+          definition: {
+            steps: [
+              {
+                id: "agent",
+                kind: "agent",
+                agent_id: chosen,
+                prompt: "{{ input.task }}",
+                needs: [],
+              },
+            ],
+          },
+        },
+      });
+      if (res.error || !res.data) {
+        toast.error(formatProblem(res.error, "Could not create workflow"));
+        return;
+      }
+      setName("");
+      onOpenChange(false);
+      onCreated(res.data);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        title="New workflow"
+        description="It starts with one agent step. Add the rest on the next screen."
+      >
+        <form onSubmit={handleCreate} className="space-y-4">
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-foreground">Name</span>
+            <Input
+              value={name}
+              maxLength={80}
+              autoFocus
+              placeholder="e.g. Weekly report"
+              onChange={(e) => setName(e.target.value)}
+              required
+            />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-medium text-foreground">First agent</span>
+            <Select
+              value={agentId || agents[0]?.id || ""}
+              onValueChange={setAgentId}
+              options={agents.map((a) => ({ value: a.id, label: a.name }))}
+              placeholder={loadingAgents ? "Loading…" : "No agents yet"}
+            />
+            {!loadingAgents && agents.length === 0 && (
+              <span className="block text-2xs text-muted">
+                Make an agent under Agents first: a step needs one.
+              </span>
+            )}
+          </label>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || !name.trim() || agents.length === 0}
+            >
+              {busy ? "Creating…" : "Create"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -341,12 +518,13 @@ export function WorkflowsWorkspace() {
 
   const [workflows, setWorkflows] = useState<WorkflowView[]>([]);
   const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
 
   useEffect(() => {
     if (!api || selectedId) return;
     let cancelled = false;
-    setLoading(true);
     void (async () => {
+      setLoading(true);
       try {
         const res = await api.GET("/api/v1/workspaces/{ws}/workflows", {
           params: { path: { ws: workspace } },
@@ -368,71 +546,81 @@ export function WorkflowsWorkspace() {
   const columns: Column<WorkflowView>[] = [
     {
       key: "name",
-      header: "Workflow",
+      header: "Name",
       width: "fill",
-      cell: (w) => (
-        <div className="flex items-center gap-2 font-medium text-foreground">
-          <GitBranch className="text-muted" />
-          <span>{w.name}</span>
-        </div>
-      ),
+      cell: (w) => <span className="font-medium text-foreground">{w.name}</span>,
     },
     {
       key: "status",
-      header: "Status",
+      header: "State",
       cell: (w) =>
         w.published_version > 0 ? (
-          <Badge tone="success">Published v{w.published_version}</Badge>
+          <Badge tone="success">Published</Badge>
         ) : (
           <Badge>Draft</Badge>
         ),
     },
     {
+      key: "published",
+      header: "Published",
+      cell: (w) => (
+        <span className="tabular-nums text-muted">
+          {w.published_version > 0 ? `v${w.published_version}` : "—"}
+        </span>
+      ),
+    },
+    {
       key: "latest",
       header: "Latest",
-      cell: (w) => <span className="font-mono text-xs text-muted">v{w.latest_version}</span>,
+      cell: (w) => <span className="tabular-nums text-muted">v{w.latest_version}</span>,
     },
     {
       key: "updated",
-      header: "Updated",
-      cell: (w) => <span className="text-xs text-muted">{formatTime(w.updated_ms)}</span>,
+      header: "Changed",
+      cell: (w) => <span className="text-muted">{formatTime(w.updated_ms)}</span>,
     },
   ];
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <h1 className="text-sm font-semibold text-foreground">Workflows</h1>
-        <Link href="/workflows/new">
-          <Button size="sm">
-            <Plus />
-            <span>Create workflow</span>
-          </Button>
-        </Link>
-      </header>
+    <Page
+      title="Workflows"
+      subtitle="Steps that run in order: an agent does something, a person approves."
+      actions={
+        <Button variant="primary" onClick={() => setCreating(true)}>
+          <Plus />
+          <span>New workflow</span>
+        </Button>
+      }
+    >
+      {loading && workflows.length === 0 ? (
+        <p className="text-sm text-muted">Loading workflows…</p>
+      ) : workflows.length === 0 ? (
+        <PageEmpty
+          icon={Waypoints}
+          title="No workflows yet"
+          action={
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              <Plus />
+              <span>New workflow</span>
+            </Button>
+          }
+        >
+          Make one: pick an agent, then add an approval step after it.
+        </PageEmpty>
+      ) : (
+        <DataTable
+          rows={workflows}
+          columns={columns}
+          rowKey={(w) => w.id}
+          onOpen={(w) => router.push(`/workflows?id=${encodeURIComponent(w.id)}`)}
+        />
+      )}
 
-      <div className="flex-1 overflow-y-auto p-6">
-        {loading && workflows.length === 0 ? (
-          <p className="text-sm text-muted">Loading workflows…</p>
-        ) : workflows.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <p className="text-sm font-medium text-foreground">No workflows yet</p>
-            <p className="mt-1 text-xs text-muted">
-              Chain agents and approval gates into repeatable multi-step workflows.
-            </p>
-            <Link href="/workflows/new" className="mt-4 inline-block">
-              <Button size="sm">Create workflow</Button>
-            </Link>
-          </div>
-        ) : (
-          <DataTable
-            rows={workflows}
-            columns={columns}
-            rowKey={(w) => w.id}
-            onOpen={(w) => router.push(`/workflows?id=${encodeURIComponent(w.id)}`)}
-          />
-        )}
-      </div>
-    </div>
+      <CreateWorkflowDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onCreated={(w) => router.push(`/workflows?id=${encodeURIComponent(w.id)}`)}
+      />
+    </Page>
   );
 }

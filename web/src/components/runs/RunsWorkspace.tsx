@@ -2,8 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { GitBranch, MessageSquare, RefreshCw } from "lucide-react";
-import { Badge, Button, DataTable, type Column } from "@/src/design";
+import { Activity, GitBranch, MessageSquare, RefreshCw } from "lucide-react";
+import { Badge, Button, DataTable, Page, PageEmpty, type Column } from "@/src/design";
 import { formatTime } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { stateTone } from "@/src/lib/state-tone";
@@ -113,33 +113,30 @@ export function RunsWorkspace() {
   );
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <h1 className="text-sm font-semibold text-foreground">Runs</h1>
-        <Button size="sm" variant="ghost" onClick={() => void load()} aria-label="Refresh">
+    <Page
+      title="Runs"
+      subtitle="What your agents and workflows did lately."
+      actions={
+        <Button variant="secondary" onClick={() => void load()} aria-label="Refresh">
           <RefreshCw />
+          <span>Refresh</span>
         </Button>
-      </header>
-
-      <div className="flex-1 overflow-y-auto p-6">
-        {loading && rows.length === 0 ? (
-          <p className="text-sm text-muted">Loading runs…</p>
-        ) : rows.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <p className="text-sm font-medium text-foreground">No runs yet</p>
-            <p className="mt-1 text-xs text-muted">
-              Conversation runs and workflow runs appear here newest first.
-            </p>
-          </div>
-        ) : (
-          <DataTable
-            rows={rows}
-            columns={columns}
-            rowKey={(r) => r.key}
-            onOpen={(r) => router.push(r.href)}
-          />
-        )}
-      </div>
-    </div>
+      }
+    >
+      {loading && rows.length === 0 ? (
+        <p className="text-sm text-muted">Loading runs…</p>
+      ) : rows.length === 0 ? (
+        <PageEmpty icon={Activity} title="No runs yet">
+          Conversation runs and workflow runs appear here newest first.
+        </PageEmpty>
+      ) : (
+        <DataTable
+          rows={rows}
+          columns={columns}
+          rowKey={(r) => r.key}
+          onOpen={(r) => router.push(r.href)}
+        />
+      )}
+    </Page>
   );
 }
