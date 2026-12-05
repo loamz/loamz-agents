@@ -18,6 +18,7 @@ import {
   Plug,
   Plus,
   Settings,
+  Store,
   Sun,
   UserRound,
   Users,
@@ -54,6 +55,7 @@ interface NavDef {
 
 const BASE_NAV: readonly NavDef[] = [
   { href: "/chat", label: "Chat", icon: MessageSquare, match: "/chat" },
+  { href: "/marketplace", label: "Marketplace", icon: Store, match: "/marketplace" },
   { href: "/agents", label: "Agents", icon: Bot, match: "/agents" },
   { href: "/skills", label: "Skills", icon: GraduationCap, match: "/skills" },
   { href: "/knowledge", label: "Knowledge", icon: BookOpen, match: "/knowledge" },

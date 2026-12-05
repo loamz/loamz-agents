@@ -15,10 +15,12 @@ import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { streamThreadMessage } from "@/src/lib/sse";
 import { Markdown } from "@/src/components/Markdown";
 import { AttachButton, FileChips, useConversationFiles } from "./ConversationFiles";
+import { AudioPlayer } from "./AudioPlayer";
 import { HomeScreen } from "./HomeScreen";
 import { ThreadSidebar } from "./ThreadSidebar";
 import { TokenRing } from "./TokenRing";
 import { ToolStep, type ToolStepItem } from "./ToolStep";
+import { VoiceRecorder } from "./VoiceRecorder";
 
 interface LiveTurn {
   /** The conversation it is answering: the person may be looking at another. */
@@ -410,6 +412,11 @@ export function ChatWorkspace() {
                       <Markdown text={m.text} />
                     ))}
                 </div>
+                {m.role !== "user" && m.text.trim().length > 0 && (
+                  <div className="mt-0.5 flex items-center gap-1">
+                    <AudioPlayer text={m.text} />
+                  </div>
+                )}
               </div>
             ))}
 
@@ -483,6 +490,18 @@ export function ChatWorkspace() {
                     aria-label="Assistant"
                   />
                 )}
+                <VoiceRecorder
+                  disabled={streaming}
+                  onTranscript={(text) => {
+                    setDraft((prev) => {
+                      const trimmed = text.trim();
+                      if (!trimmed) return prev;
+                      if (!prev.trim()) return trimmed;
+                      return `${prev.trimEnd()} ${trimmed}`;
+                    });
+                    boxRef.current?.focus();
+                  }}
+                />
                 {streaming && live ? (
                   <button
                     type="button"

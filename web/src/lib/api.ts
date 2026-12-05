@@ -58,6 +58,19 @@ export type CatalogView = components["schemas"]["CatalogView"];
 export type SkillSummary = components["schemas"]["SkillSummary"];
 export type SkillDetail = components["schemas"]["SkillDetail"];
 
+export type MarketCatalog = components["schemas"]["Catalog"];
+export type Listing = components["schemas"]["Listing"];
+export type MarketKind = components["schemas"]["Kind"];
+export type Permission = components["schemas"]["Permission"];
+export type PermissionGroup = components["schemas"]["Group"];
+export type PermissionChoice = components["schemas"]["Choice"];
+export type Trust = components["schemas"]["Trust"];
+export type Installed = components["schemas"]["Installed"];
+export type NewInstall = components["schemas"]["NewInstall"];
+export type InstallChange = components["schemas"]["InstallChange"];
+export type SpeakRequest = components["schemas"]["Speak"];
+export type Transcript = components["schemas"]["Transcript"];
+
 export function formatProblem(error: unknown, fallback = "Request failed"): string {
   if (error && typeof error === "object") {
     const p = error as Partial<Problem>;
