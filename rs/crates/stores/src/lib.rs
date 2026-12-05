@@ -13,6 +13,7 @@ mod erase;
 mod feed;
 mod identities;
 mod imports;
+mod installs;
 mod knowledge;
 mod skills;
 mod threads;
@@ -29,6 +30,7 @@ pub use erase::{ERASED, Erased, Eraser, Erasure};
 pub use feed::{Feed, Item};
 pub use identities::Identities;
 pub use imports::{ImportJob, Imports, Progress};
+pub use installs::{Install, Installs};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use threads::{

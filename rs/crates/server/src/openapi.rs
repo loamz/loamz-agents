@@ -21,6 +21,8 @@ pub fn generated() -> utoipa::openapi::OpenApi {
     doc.merge(crate::topics::Doc::openapi());
     doc.merge(crate::knowledge::Doc::openapi());
     doc.merge(crate::mcp::Doc::openapi());
+    doc.merge(crate::marketplace::Doc::openapi());
+    doc.merge(crate::voice::Doc::openapi());
     doc.info = utoipa::openapi::InfoBuilder::new()
         .title("Loamz Agents")
         .description(Some("Agents that act for a person on governed data. Every call carries a Keycloak bearer token for the audience `loamz-agents`. Errors are RFC 9457 problem documents. A caller who may not see a thing is told it does not exist (404)."))

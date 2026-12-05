@@ -5,6 +5,8 @@
 
 pub mod openai;
 pub mod reader;
+pub mod voice;
 
 pub use openai::{OpenAi, OpenAiEmbedder};
 pub use reader::HttpReader;
+pub use voice::{OpenAiVoice, VoiceModels};

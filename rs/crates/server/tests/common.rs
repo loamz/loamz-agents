@@ -105,6 +105,58 @@ fn sign(pem: &str, sub: &str, aud: &str, exp_in: i64) -> String {
     .expect("token")
 }
 
+/// A speech provider that answers what it was given, so a test can see what reached it.
+pub struct StubVoice;
+
+#[async_trait::async_trait]
+impl loamz_agents_kernel::Voice for StubVoice {
+    async fn transcribe(
+        &self,
+        audio: Vec<u8>,
+        filename: &str,
+        hints: &loamz_agents_kernel::Hints,
+    ) -> Result<String, loamz_agents_kernel::VoiceError> {
+        if audio.is_empty() {
+            return Err(loamz_agents_kernel::VoiceError::Invalid(
+                "the recording is empty".into(),
+            ));
+        }
+        Ok(format!(
+            "{} bytes of {filename} in {}",
+            audio.len(),
+            hints.language.as_deref().unwrap_or("any language")
+        ))
+    }
+
+    async fn speak(
+        &self,
+        say: &loamz_agents_kernel::Say,
+    ) -> Result<loamz_agents_kernel::Speech, loamz_agents_kernel::VoiceError> {
+        if say.text == "refuse" {
+            return Err(loamz_agents_kernel::VoiceError::Unavailable(
+                "the speech provider refused the key".into(),
+            ));
+        }
+        let parts = [say.text.clone().into_bytes(), b" (spoken)".to_vec()];
+        Ok(loamz_agents_kernel::Speech {
+            content_type: "audio/mpeg".into(),
+            chunks: Box::pin(futures_util::stream::iter(parts.map(Ok))),
+        })
+    }
+
+    async fn realtime(
+        &self,
+        model: Option<&str>,
+        _voice: Option<&str>,
+    ) -> Result<loamz_agents_kernel::Realtime, loamz_agents_kernel::VoiceError> {
+        Ok(loamz_agents_kernel::Realtime {
+            client_secret: "ek_test".into(),
+            expires_at: 1_900_000_000,
+            model: model.unwrap_or("gpt-realtime").into(),
+        })
+    }
+}
+
 /// A token for `sub`, as the realm would sign it.
 pub fn token(sub: &str) -> String {
     sign(&keys().good_pem, sub, AUDIENCE, 3600)
@@ -537,6 +589,7 @@ async fn build_with(
         eraser: Eraser::new(db.clone()),
         feed: Feed::new(db.clone()),
         identities: Identities::new(db.clone()),
+        installs: loamz_agents_stores::Installs::new(db.clone()),
         mcp: Arc::new(match mcp {
             Some((endpoints, secrets)) => loamz_agents_server::mcp::Mcp::with_endpoints(
                 Connections::new(db.clone()),
@@ -549,6 +602,7 @@ async fn build_with(
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
         slots: Arc::new(tokio::sync::Semaphore::new(8)),
+        voice: Arc::new(StubVoice),
         model: Arc::new(Scripted {
             gate,
             mode,
@@ -640,6 +694,29 @@ impl Server {
             None => req.body(Body::empty()),
         }
         .expect("request");
+        self.send(req).await
+    }
+
+    /// A call whose body is raw bytes, as a recording or a file is.
+    pub async fn call_bytes(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: &[u8],
+    ) -> Reply {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("content-type", "application/octet-stream");
+        if let Some(t) = token {
+            req = req.header("authorization", format!("Bearer {t}"));
+        }
+        self.send(req.body(Body::from(body.to_vec())).expect("request"))
+            .await
+    }
+
+    async fn send(&self, req: Request<Body>) -> Reply {
         let response = self.router.clone().oneshot(req).await.expect("response");
         let status = response.status();
         let content_type = response

@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
-use loamz_agents_kernel::{Limits, Model};
+use loamz_agents_kernel::{Limits, Model, Voice};
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Directory, Eraser, Feed, Identities, Skills, Threads, Workflows,
+    Agents, Audit, Budgets, Bus, Directory, Eraser, Feed, Identities, Installs, Skills, Threads,
+    Workflows,
 };
 use tokio::sync::{Semaphore, broadcast};
 
@@ -28,10 +29,13 @@ pub struct App {
     pub eraser: Eraser,
     pub feed: Feed,
     pub identities: Identities,
+    pub installs: Installs,
     pub workflows: Workflows,
     /// How many workflow steps run at once on this server.
     pub slots: Arc<Semaphore>,
     pub model: Arc<dyn Model>,
+    /// Speech to text, text to speech and live voice keys.
+    pub voice: Arc<dyn Voice>,
     pub verifier: Verifier,
     /// Loamz Data, when the server runs with it: the tables agents read, volume files, workflow identities and events.
     pub data: Option<Arc<Data>>,

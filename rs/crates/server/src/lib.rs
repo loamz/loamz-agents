@@ -15,6 +15,7 @@ pub mod files;
 pub mod http;
 pub mod identity;
 pub mod knowledge;
+pub mod marketplace;
 pub mod mcp;
 pub mod member;
 pub mod openapi;
@@ -24,6 +25,7 @@ pub mod state;
 pub mod threads;
 pub mod tools;
 pub mod topics;
+pub mod voice;
 pub mod web;
 pub mod workflows;
 
@@ -47,6 +49,8 @@ pub fn routes() -> Routes {
         .merge(topics::routes())
         .merge(knowledge::routes())
         .merge(mcp::routes())
+        .merge(marketplace::routes())
+        .merge(voice::routes())
 }
 
 /// The router, with the state it serves.

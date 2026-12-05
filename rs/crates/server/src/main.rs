@@ -2,7 +2,7 @@ use std::{process::ExitCode, sync::Arc, time::Duration};
 
 use loamz_agents_kernel::Limits;
 use loamz_agents_knowledge::{DocumentReader, PlainText, Readers};
-use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder};
+use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder, OpenAiVoice, VoiceModels};
 use loamz_agents_server::{
     auth::Verifier,
     code::Code,
@@ -82,6 +82,23 @@ async fn main() -> ExitCode {
 }
 
 /// Loamz Data, when it is configured: `LOAMZ_AGENTS_DATA_URL` and the client this server exchanges a person's token with.
+/// The speech models and voices, where the installation names its own.
+fn voice_models() -> VoiceModels {
+    let mut models = VoiceModels::default();
+    for (name, slot) in [
+        ("LOAMZ_AGENTS_TRANSCRIBE_MODEL", &mut models.transcribe),
+        ("LOAMZ_AGENTS_SPEECH_MODEL", &mut models.speak),
+        ("LOAMZ_AGENTS_SPEECH_VOICE", &mut models.voice),
+        ("LOAMZ_AGENTS_REALTIME_MODEL", &mut models.realtime),
+        ("LOAMZ_AGENTS_REALTIME_VOICE", &mut models.realtime_voice),
+    ] {
+        if let Some(value) = setting(name) {
+            *slot = value;
+        }
+    }
+    models
+}
+
 fn data_settings(issuer: &str) -> Result<Option<Arc<Data>>, String> {
     let Some(url) = setting("LOAMZ_AGENTS_DATA_URL") else {
         return Ok(None);
@@ -283,6 +300,7 @@ async fn serve() -> Result<(), String> {
         eraser: Eraser::new(db.clone()),
         feed: Feed::new(db.clone()),
         identities: Identities::new(db.clone()),
+        installs: loamz_agents_stores::Installs::new(db.clone()),
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
@@ -293,6 +311,7 @@ async fn serve() -> Result<(), String> {
         files,
         local_files,
         code,
+        voice: Arc::new(OpenAiVoice::new(&base, key.clone(), voice_models())),
         model: Arc::new(OpenAi::new(&base, key, &model)),
         verifier,
         limits,
