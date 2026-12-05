@@ -38,6 +38,7 @@ services:
       - --import-realm
       - --http-enabled=true
       - --health-enabled=true
+      - --proxy-headers=xforwarded
       # People reach it here; the server reaches it on the internal network and is told the addresses that work there.
       - --hostname=${KEYCLOAK_URL}
       - --hostname-backchannel-dynamic=true

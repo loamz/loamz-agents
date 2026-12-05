@@ -1,0 +1,31 @@
+services:
+  agents:
+    ports: !reset []
+
+  keycloak:
+    ports: !reset []
+
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    environment:
+      CONSOLE_HOST: ${CONSOLE_HOST:?run gen-secrets.sh with CONSOLE_HOST and KEYCLOAK_HOST}
+      KEYCLOAK_HOST: ${KEYCLOAK_HOST:?run gen-secrets.sh with CONSOLE_HOST and KEYCLOAK_HOST}
+      PORT_HTTP: ${PORT_HTTP:-80}
+      PORT_HTTPS: ${PORT_HTTPS:-443}
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${PORT_HTTP:-80}:${PORT_HTTP:-80}"
+      - "${BIND_ADDR:-127.0.0.1}:${PORT_HTTPS:-443}:${PORT_HTTPS:-443}"
+      - "${BIND_ADDR:-127.0.0.1}:${PORT_HTTPS:-443}:${PORT_HTTPS:-443}/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge]
+    depends_on:
+      agents: { condition: service_healthy }
+      keycloak: { condition: service_healthy }
+
+volumes:
+  caddy-data: {}
+  caddy-config: {}
