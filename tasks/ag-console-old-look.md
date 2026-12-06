@@ -7,7 +7,7 @@ The Next.js console was written from scratch and lost the design the owner liked
 
 ## Screens to bring back
 Compare each against the old one and match it: Tools, Skills, Knowledge, Workflows (list, editor with its graph and step panel, runs tab, triggers, versions), Runs, Approvals, Settings, Agent detail. Where to find the old ones:
-- Data's old screens, deleted in commit `1716971c` of `loamz-data`: `git show 1716971c^:web/src/screens/<name>/...` (`agents/`, `knowledge/`, `workflows/`, `components/workflows/StepPanel.tsx`, `WorkflowGraph.tsx`). Copy components and styles; replace the Python API calls with the generated client (`web/src/lib/api.ts`, types from `specs/agents/next/openapi.yaml`).
+- Data's old screens, deleted in commit `1716971c` of `loamz-data`: `git show 1716971c^:web/src/screens/<name>/...` (`agents/`, `knowledge/`, `workflows/`, `components/workflows/StepPanel.tsx`, `WorkflowGraph.tsx`). Copy components and styles; replace the Python API calls with the generated client (`web/src/lib/api.ts`, types from `specs/agents/v1/openapi.yaml`).
 - The old Agents console (Vite) in the worktree `../loamz-agents-console/web/src` for anything Data did not have.
 - Screenshots of the old look are in the owner's chat; ask the lead if unsure.
 Where the Rust API has no equivalent (marketplace, voice, pinning, "Describe it"), **leave it out; do not fake it**. List what you left out in the handoff.

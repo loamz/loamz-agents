@@ -29,9 +29,9 @@ jobs:
             chore
             revert
           scopes: |
-            loamz
-            loamz-runtime
-            loamz-agents-server
+            server
+            web
+            reader
             specs
             deploy
             docs

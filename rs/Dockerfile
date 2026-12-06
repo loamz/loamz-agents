@@ -11,7 +11,7 @@ RUN pnpm build
 FROM rust:1.95-slim-bookworm AS build
 WORKDIR /src
 # The server holds its API description to the committed one at compile time.
-COPY specs/agents/next specs/agents/next
+COPY specs/agents/v1 specs/agents/v1
 COPY rs rs
 WORKDIR /src/rs
 RUN cargo build --locked --release -p loamz-agents-server --no-default-features --features postgres

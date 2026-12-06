@@ -1,7 +1,7 @@
 # Read me first (2026-12-06)
 
 ## What this is
-Loamz Agents is now a Rust server (`rs/`) with a Next.js console (`web/`). Python is still in the repo, but nothing new uses it. The API is the product: `/api/v1`, spec in `specs/agents/next/openapi.yaml` (generated from the code; a test keeps them equal).
+Loamz Agents is now a Rust server (`rs/`) with a Next.js console (`web/`). Python is deleted except the document reader (`reader/`). The API is the product: `/api/v1`, spec in `specs/agents/v1/openapi.yaml` (generated from the code; a test keeps them equal).
 
 ## The one branch to read
 `task/agents-rust` in `loamz-agents`. Everything finished is merged into it and pushed. Other branches are leftovers or waiting:
@@ -9,7 +9,7 @@ Loamz Agents is now a Rust server (`rs/`) with a Next.js console (`web/`). Pytho
 | Branch | Repo | State |
 |---|---|---|
 | `task/agents-rust` | loamz-agents | **the stable one**: Rust server, console, Marketplace, voice, HTTPS overlay, Rust CI |
-| `task/delete-python` | loamz-agents | deletes Python; **do not merge** until `notes/delete-python.md` is done |
+| `task/delete-python` | loamz-agents | deletes Python (merge after `task/agents-rust`) |
 | `task/cp-agents-security` | loamz-agents | lockfile fixes for the Python `main` only |
 | `task/data-openapi`, `task/cp-data-ci` | loamz-data | Data spec from code; CI repairs |
 | `task/cx-rust-agents` | loamz-chat | Chat frames the Rust console |
@@ -31,6 +31,6 @@ Loamz Agents is now a Rust server (`rs/`) with a Next.js console (`web/`). Pytho
 Console: http://localhost:8011, user `admin`, password in `deploy/compose/standalone/secrets/admin_password`. The model there is a stub that echoes. Restart: `cd deploy/compose/standalone && docker compose -f compose.yml -f compose.code.yml -f check/compose.check.yml up -d --build`.
 
 ## Decisions waiting for you
-1. The self-host "cell" compose in `deploy/compose` still builds the Python image: port it to Rust or drop it.
-2. Open the pull request, then delete Python.
+1. The old cell compose in `deploy/compose` was dropped with Python; `deploy/compose/standalone` is the one way to run it.
+2. Merge the pull request, then the Python deletion.
 3. Real OpenAI key run (your own key file).

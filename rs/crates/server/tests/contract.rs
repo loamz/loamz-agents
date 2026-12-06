@@ -23,7 +23,7 @@ fn document() -> Value {
 fn the_committed_document_is_what_the_annotations_say() {
     assert!(
         openapi::yaml().expect("yaml") == openapi::COMMITTED,
-        "specs/agents/next/openapi.yaml is out of date: run `target/debug/loamz-agents openapi > specs/agents/next/openapi.yaml`"
+        "specs/agents/v1/openapi.yaml is out of date: run `target/debug/loamz-agents openapi > specs/agents/v1/openapi.yaml`"
     );
 }
 

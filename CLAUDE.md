@@ -1,10 +1,10 @@
-# loamz-server
+# loamz-agents
 
-The open server side of Loamz: engines (`server/engine`), the agent servers (`server/server`), the document
-reader (`server/reader`), OpenAPI specs (`specs/`) and deployment (`deploy/`).
+The Agents server in Rust (`rs/`), its console (`web/`), the document reader (`reader/`, the only Python), the API spec (`specs/agents/v1`) and deployment (`deploy/`).
 
-- Python: one uv workspace at the root (`uv sync --all-packages --all-extras`, `uv run --package <name> ...`); `server/reader` is outside it (Python 3.13, own lock). Use `uv`, never `pip`. Ruff is the version pinned in `uv.lock`.
-- The client libraries (`loamz-core`, `loamz-identity`, `loamz-data`) come from the loamz-python repo. This repo never edits them.
-- Import contracts are in `.importlinter` (`make imports`): the engines import no server; the data server never imports the agent runtime; layers point downward.
+- Gate: `cd rs && cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`; `cd web && pnpm gen:api && pnpm exec tsc --noEmit && pnpm test && pnpm build`.
+- The OpenAPI file is generated: `make spec`. A test fails when it is stale.
+- Dependencies: official or popular only; each direct Rust dependency has an entry in `rs/DEPENDENCIES.toml` (`python3 scripts/check-deps.py`).
+- Reader: `cd reader && uv run pytest -q` (Python 3.13). Use `uv`, never `pip`.
 - Never commit secrets: `.env*`, `*.pem`, `.workspace/` are ignored. Pushes and releases are done by the owner.
-- No backward compatibility is needed (nothing is deployed): delete old code instead of shimming; APIs are versioned (`/api/v1`) and errors are RFC 9457.
+- No backward compatibility is needed: delete old code instead of shimming. APIs are versioned (`/api/v1`) and errors are RFC 9457.

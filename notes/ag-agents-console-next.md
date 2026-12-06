@@ -4,7 +4,7 @@
 Rebuilt `web/` as a Next.js App Router application (TypeScript, Tailwind v4, static export via `output: "export"` in production) on branch `task/ag-console` (branched from `task/agents-rust`):
 
 - **Generated API contract** (`web/src/lib/api-types.ts`, `web/src/lib/api.ts`):
-  - Generated with `openapi-typescript` from `specs/agents/next/openapi.yaml` and consumed via `openapi-fetch`.
+  - Generated with `openapi-typescript` from `specs/agents/v1/openapi.yaml` and consumed via `openapi-fetch`.
   - Data catalog picker calls Loamz Data `GET /api/v1/workspaces/{ws}/securables?parent_id=`.
 - **Chat** (`web/app/chat/page.tsx`, `web/src/components/chat/ChatWorkspace.tsx`, `web/src/components/chat/ToolStep.tsx`, `web/src/lib/sse.ts`):
   - Lists workspace threads (`GET .../threads`), creates new conversations with the plain assistant or a published agent (`POST .../threads`).
@@ -21,7 +21,7 @@ Rebuilt `web/` as a Next.js App Router application (TypeScript, Tailwind v4, sta
   - Knowledge and Connections navigation placeholders (`Soon`).
 
 ## Dependencies added
-- `openapi-fetch` (MIT) + `openapi-typescript` (MIT): typed client and schema generation directly from `specs/agents/next/openapi.yaml` instead of hand-written API types.
+- `openapi-fetch` (MIT) + `openapi-typescript` (MIT): typed client and schema generation directly from `specs/agents/v1/openapi.yaml` instead of hand-written API types.
 - `eventsource-parser` (MIT): standard SSE parsing for `fetch` `ReadableStream` without a custom parser.
 - `lucide-react`, `@radix-ui/react-*`, `clsx`, `tailwind-merge`, `class-variance-authority`: required by the shared `src/design` system.
 - `vitest`, `@vitejs/plugin-react`, `jsdom`: unit testing.
@@ -36,5 +36,5 @@ Rebuilt `web/` as a Next.js App Router application (TypeScript, Tailwind v4, sta
   - Note on dev stack auth: standalone `loamz-chat` OIDC tokens carry `aud: loamz-chat`, whereas `loamz-agents` defaults to `aud: loamz-agents` (overridable via `LOAMZ_AGENTS_OIDC_AUDIENCE=loamz-chat`) and exchanges tokens with Keycloak for `loamz-data` (which returned 403 in dev when `loamz-chat` token exchange is not enabled for `loamz-agents`). Framed mode inside `loamz-data` or a `loamz-agents` Keycloak client with token exchange enabled resolves this.
 
 ## Next
-- Wire Knowledge and Connections screens once their Rust APIs land in `specs/agents/next/openapi.yaml` and regenerate `src/lib/api-types.ts`.
+- Wire Knowledge and Connections screens once their Rust APIs land in `specs/agents/v1/openapi.yaml` and regenerate `src/lib/api-types.ts`.
 - Move `web/src/design` into a shared workspace package when migrating `loamz-data/web` to Next.js.

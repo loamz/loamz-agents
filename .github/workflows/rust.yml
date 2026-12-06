@@ -3,10 +3,10 @@ name: Rust
 # The Rust workspace (`rs/`). Only official actions are used (checkout, cache): a third-party action runs with our token.
 on:
   pull_request:
-    paths: ["rs/**", "specs/agents/next/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
+    paths: ["rs/**", "specs/agents/v1/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
   push:
     branches: [main]
-    paths: ["rs/**", "specs/agents/next/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
+    paths: ["rs/**", "specs/agents/v1/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
 
 concurrency:
   group: rust-${{ github.event.pull_request.number || github.ref }}
@@ -63,7 +63,7 @@ jobs:
         run: cargo build --locked -p loamz-agents-server
       - name: Committed OpenAPI is generated
         working-directory: .
-        run: ./rs/target/debug/loamz-agents openapi | cmp - specs/agents/next/openapi.yaml
+        run: ./rs/target/debug/loamz-agents openapi | cmp - specs/agents/v1/openapi.yaml
       - name: Test on SQLite
         run: cargo test --workspace --locked
       - name: Test on PostgreSQL

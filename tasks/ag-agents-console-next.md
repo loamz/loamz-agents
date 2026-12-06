@@ -1,6 +1,6 @@
 # Brief for Antigravity: the Agents console, rebuilt in Next.js on the new API
 
-Read `tasks/lanes.md`, `loamz-data/tasks/ag-nextjs.md` (the shell rules), and `specs/agents/next/openapi.yaml` (the API; it is generated from the Rust server and is the contract; it will grow with knowledge and MCP, regenerate your types when it does).
+Read `tasks/lanes.md`, `loamz-data/tasks/ag-nextjs.md` (the shell rules), and `specs/agents/v1/openapi.yaml` (the API; it is generated from the Rust server and is the contract; it will grow with knowledge and MCP, regenerate your types when it does).
 
 The Agents console is **rebuilt** for the Rust server, not ported: the old one talks to the Python API, which goes away. The code in the `task/agents-console` branch (Vite) is a source of the look and of the framed protocol, nothing more.
 

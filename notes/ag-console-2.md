@@ -1,7 +1,7 @@
 # Handoff: Agents console 2 (`task/ag-console-2`)
 
 ## What was built (items 1–11)
-- **Generated API contract**: Regenerated `web/src/lib/api-types.ts` via `pnpm gen:api` from `specs/agents/next/openapi.yaml` and extended `web/src/lib/api.ts` (zero hand-written API types).
+- **Generated API contract**: Regenerated `web/src/lib/api-types.ts` via `pnpm gen:api` from `specs/agents/v1/openapi.yaml` and extended `web/src/lib/api.ts` (zero hand-written API types).
 - **1 & 9. Knowledge**:
   - `web/app/knowledge/page.tsx` + `web/src/components/knowledge/KnowledgeWorkspace.tsx`: workspace collections list, create, delete, document list/add/remove, test search, and Data volume import (`collections_import`) showing loading progress and full `{documents, left_out, incomplete}` results.
   - Added `knowledge` collection picker to `AgentForm`.

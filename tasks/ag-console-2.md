@@ -1,6 +1,6 @@
 # Brief for Antigravity: the rest of the Agents console, and the switch from the Python screens
 
-Branch from `task/agents-rust` (it holds your first console, merged, and the grown API). Name it `task/ag-console-2`. Work in `web/` only. Read `notes/ag-agents-console-next.md` (your handoff), `specs/agents/next/openapi.yaml` (regenerate `src/lib/api-types.ts` with `pnpm gen:api`; CI fails if it is stale), and `tasks/lanes.md`.
+Branch from `task/agents-rust` (it holds your first console, merged, and the grown API). Name it `task/ag-console-2`. Work in `web/` only. Read `notes/ag-agents-console-next.md` (your handoff), `specs/agents/v1/openapi.yaml` (regenerate `src/lib/api-types.ts` with `pnpm gen:api`; CI fails if it is stale), and `tasks/lanes.md`.
 
 ## What to build (every screen on the generated client, none by hand)
 The navigation already has Knowledge and Connections as "Soon". Make them real and add the rest:
