@@ -1,10 +1,10 @@
 """The only program run by gVisor. It speaks newline-delimited JSON over its original pipes."""
+
 import json
 import os
 import sys
 import threading
 import traceback
-
 
 LIMIT = int(sys.argv[1])
 requests = os.fdopen(os.dup(0), "rb")
@@ -70,4 +70,6 @@ for raw in requests:
         stderr.restore()
     out = stdout.result()
     err = stderr.result()
-    reply({"ok": ok, "stdout": out, "stderr": err, "truncated": stdout.truncated or stderr.truncated})
+    reply(
+        {"ok": ok, "stdout": out, "stderr": err, "truncated": stdout.truncated or stderr.truncated}
+    )

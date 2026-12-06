@@ -9,4 +9,11 @@ from loamz.server.reader.documents.types import (
     Strategy,
 )
 
-__all__ = ["ExtractedImage", "ExtractedPage", "ExtractionResult", "ReadLimits", "Reader", "Strategy"]
+__all__ = [
+    "ExtractedImage",
+    "ExtractedPage",
+    "ExtractionResult",
+    "ReadLimits",
+    "Reader",
+    "Strategy",
+]

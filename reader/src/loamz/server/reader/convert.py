@@ -18,6 +18,18 @@ from loamz.server.reader.documents.reading.sniff import Format, sniff
 
 logger = logging.getLogger(__name__)
 
+# The only extensions LibreOffice is handed. The name a caller sends is never put on disk or in a log: it picks one of these.
+_LEGACY_EXTENSIONS = {
+    ".doc": ".doc",
+    ".dot": ".dot",
+    ".ppt": ".ppt",
+    ".pps": ".pps",
+    ".pot": ".pot",
+    ".xls": ".xls",
+    ".xlt": ".xlt",
+    ".rtf": ".rtf",
+}
+
 
 def is_legacy(data: bytes, filename: str, content_type: str | None) -> bool:
     """A binary Office file (OLE: ``.doc``, ``.ppt``, ``.xls``) or RTF — decided from the bytes, like everything else the reader sees."""
@@ -31,7 +43,7 @@ async def convert_via_libreoffice(
     converted PDF bytes, or ``None`` if LibreOffice isn't installed / the
     conversion failed / timed out — NEVER raises, this is a best-effort
     fallback."""
-    ext = Path(filename).suffix or ".docx"
+    ext = _LEGACY_EXTENSIONS.get(Path(filename).suffix.lower(), ".doc")
     in_dir = tempfile.mkdtemp(prefix="soffice-in-")
     out_dir = tempfile.mkdtemp(prefix="soffice-out-")
     try:
@@ -69,11 +81,11 @@ async def convert_via_libreoffice(
                 await asyncio.wait_for(proc.wait(), timeout=5.0)
             except TimeoutError:
                 proc.kill()
-            logger.warning("soffice conversion timed out for %s", filename)
+            logger.warning("soffice conversion timed out (%s)", ext)
             return None
 
         if proc.returncode != 0:
-            logger.warning("soffice conversion failed for %s (exit %s)", filename, proc.returncode)
+            logger.warning("soffice conversion failed (%s, exit %s)", ext, proc.returncode)
             return None
 
         # LibreOffice's own naming convention: same basename, .pdf extension.
@@ -82,7 +94,7 @@ async def convert_via_libreoffice(
             return None
         return out_path.read_bytes()
     except Exception:
-        logger.exception("soffice conversion errored for %s", filename)
+        logger.exception("soffice conversion errored (%s)", ext)
         return None
     finally:
         shutil.rmtree(in_dir, ignore_errors=True)
