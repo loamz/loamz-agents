@@ -6,7 +6,7 @@ import { runtimeConfig } from "./config";
 const KEY = "chat.oidc";
 const SEEN = "chat.signed-in";
 
-export const CALLBACK = "/auth/callback";
+const CALLBACK = "/auth/callback";
 
 function b64url(bytes: Uint8Array): string {
   let s = "";
@@ -18,11 +18,11 @@ function random(bytes: number): string {
   return b64url(crypto.getRandomValues(new Uint8Array(bytes)));
 }
 
-export async function challengeFor(verifier: string): Promise<string> {
+async function challengeFor(verifier: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
 }
 
-export async function authorizeUrl(origin: string, email: string, verifier: string, state: string, idp = "", action = "", silent = false): Promise<string> {
+async function authorizeUrl(origin: string, email: string, verifier: string, state: string, idp = "", action = "", silent = false): Promise<string> {
   const { authority, clientId } = await runtimeConfig();
   const q = new URLSearchParams({
     client_id: clientId,
@@ -47,15 +47,7 @@ export async function beginSignIn(email = "", idp = "", action = "", silent = fa
   window.location.assign(await authorizeUrl(window.location.origin, email.trim(), verifier, state, idp, action, silent));
 }
 
-export const signedInBefore = (): boolean => {
-  try {
-    return localStorage.getItem(SEEN) === "1";
-  } catch {
-    return false;
-  }
-};
-
-export async function logoutUrl(idToken: string | null = null): Promise<string> {
+async function logoutUrl(idToken: string | null = null): Promise<string> {
   const { authority, clientId } = await runtimeConfig();
   const q = new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: window.location.origin + "/" });
   if (idToken) q.set("id_token_hint", idToken);

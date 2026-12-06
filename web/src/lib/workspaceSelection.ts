@@ -2,7 +2,7 @@ import type { SpaceView } from "./api";
 
 export const WS_STORAGE_KEY = "agents.workspace";
 
-export interface WorkspaceResolution {
+interface WorkspaceResolution {
   workspace: string | null;
   staleCleared: boolean;
 }

@@ -1,7 +1,7 @@
 // What the console is told at run time by the server that serves it (`/config.json`), so one build works under any address.
 // Under `next dev` there is no such file and the development defaults stand.
 
-export interface RuntimeConfig {
+interface RuntimeConfig {
   authority: string;
   clientId: string;
   /** Origins that may frame the console and hand it a token. */
