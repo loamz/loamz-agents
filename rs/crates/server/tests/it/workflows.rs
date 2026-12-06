@@ -13,7 +13,7 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use common::{Server, server, token};
+use common::{EVENTUAL_TIMEOUT, Server, eventually, server, token};
 use serde_json::{Value, json};
 
 const BASE: &str = "/api/v1/workspaces/w1";
@@ -95,27 +95,14 @@ async fn step_state(s: &Server, who: &str, run: &str, step: &str) -> String {
 }
 
 async fn wait_for_step(s: &Server, who: &str, run: &str, step: &str, state: &str) {
-    for _ in 0..200 {
-        if step_state(s, who, run, step).await == state {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    panic!(
-        "step {step} never reached {state}: {}",
-        s.call(
-            "GET",
-            &format!("{BASE}/workflow-runs/{run}"),
-            Some(&token(who)),
-            None
-        )
-        .await
-        .body
-    );
+    eventually(EVENTUAL_TIMEOUT, || async {
+        (step_state(s, who, run, step).await == state).then_some(())
+    })
+    .await;
 }
 
 async fn wait_for_run(s: &Server, who: &str, run: &str, state: &str) {
-    for _ in 0..200 {
+    eventually(EVENTUAL_TIMEOUT, || async {
         let v = s
             .call(
                 "GET",
@@ -125,12 +112,9 @@ async fn wait_for_run(s: &Server, who: &str, run: &str, state: &str) {
             )
             .await
             .json();
-        if v["state"] == state {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    panic!("run never reached {state}");
+        (v["state"] == state).then_some(())
+    })
+    .await;
 }
 
 #[tokio::test]

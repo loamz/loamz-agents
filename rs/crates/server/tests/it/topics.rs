@@ -5,7 +5,7 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use common::{Server, server, token};
+use common::{EVENTUAL_TIMEOUT, Server, eventually, server, token};
 use serde_json::json;
 
 const BASE: &str = "/api/v1/workspaces/w1";
@@ -159,14 +159,14 @@ async fn a_message_on_a_topic_starts_a_run_of_each_workflow_that_listens_and_nob
     assert_eq!(nobody.json()["delivered"], 0);
 
     // The engine picks the message up and a run starts, as the person who published it.
-    let mut found = vec![];
-    for _ in 0..200 {
-        found = runs_of(&s, "bob").await;
-        if found.iter().any(|r| r["state"] == "succeeded") {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
+    let found = eventually(EVENTUAL_TIMEOUT, || async {
+        let found = runs_of(&s, "bob").await;
+        found
+            .iter()
+            .any(|r| r["state"] == "succeeded")
+            .then_some(found)
+    })
+    .await;
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0]["state"], "succeeded");
     assert!(runs_of(&s, "carol").await.is_empty());

@@ -10,7 +10,7 @@ use std::{
 };
 
 use axum::http::StatusCode;
-use common::{Mode, Server, server_with_mcp, token};
+use common::{EVENTUAL_TIMEOUT, Mode, Server, eventually, server_with_mcp, token};
 use loamz_agents_mcp::Endpoints;
 use loamz_agents_server::{
     error::{Error, Result},
@@ -61,7 +61,7 @@ async fn run(s: &Server, workflow: &str) -> String {
         .await;
     assert_eq!(started.status, StatusCode::CREATED, "{}", started.body);
     let id = started.json()["id"].as_str().expect("run").to_owned();
-    for _ in 0..200 {
+    eventually(EVENTUAL_TIMEOUT, || async {
         let v = s
             .call(
                 "GET",
@@ -72,12 +72,12 @@ async fn run(s: &Server, workflow: &str) -> String {
             .await
             .json();
         if v["state"] == "succeeded" {
-            return v["steps"][0]["output"].as_str().expect("output").to_owned();
+            return Some(v["steps"][0]["output"].as_str().expect("output").to_owned());
         }
         assert_ne!(v["state"], "failed", "{v}");
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    panic!("the run did not finish");
+        None
+    })
+    .await
 }
 
 fn statements(s: &Server) -> Vec<(String, Option<String>)> {
