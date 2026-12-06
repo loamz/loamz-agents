@@ -6,6 +6,12 @@ import { runtimeConfig } from "./config";
 import { adoptHostColours, allowedHost } from "./hosts";
 import { beginSignIn, endSignIn, finishSignIn, renew, type Token } from "./oidc";
 import { startTheme } from "./theme";
+import {
+  clearStoredWorkspace,
+  resolveWorkspaceSelection,
+  saveStoredWorkspace,
+  WS_STORAGE_KEY,
+} from "./workspaceSelection";
 
 export interface Me {
   user: string;
@@ -16,6 +22,7 @@ export interface Me {
 
 interface AuthState {
   ready: boolean;
+  workspaceReady: boolean;
   framed: boolean;
   token: string | null;
   workspace: string;
@@ -31,8 +38,6 @@ interface AuthState {
 }
 
 const AuthContext = createContext<AuthState | null>(null);
-
-const WS_KEY = "agents.workspace";
 
 function decodeClaims(token: string): Record<string, unknown> {
   try {
@@ -61,15 +66,11 @@ function initialStandaloneWorkspace(): string {
   if (typeof window === "undefined") return "default";
   const q = new URLSearchParams(window.location.search).get("ws");
   if (q) {
-    try {
-      localStorage.setItem(WS_KEY, q);
-    } catch {
-      /* ignore */
-    }
+    saveStoredWorkspace(q);
     return q;
   }
   try {
-    return localStorage.getItem(WS_KEY) || "default";
+    return localStorage.getItem(WS_STORAGE_KEY) || "default";
   } catch {
     return "default";
   }
@@ -116,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [workspace, setWorkspaceState] = useState<string>(initialStandaloneWorkspace);
   const [serverMe, setServerMe] = useState<MeInfo | null>(null);
   const [workspaces, setWorkspaces] = useState<SpaceView[]>([]);
+  const [workspaceLoadedForToken, setWorkspaceLoadedForToken] = useState<string | null>(null);
   const [isWorkspaceAdmin, setIsWorkspaceAdmin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hostOriginRef = useRef<string | null>(null);
@@ -199,11 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const setWorkspace = useCallback((ws: string) => {
     setWorkspaceState(ws);
-    try {
-      localStorage.setItem(WS_KEY, ws);
-    } catch {
-      /* ignore */
-    }
+    saveStoredWorkspace(ws);
   }, []);
 
   const refreshWorkspaces = useCallback(async () => {
@@ -212,8 +210,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const res = await api.GET("/api/v1/workspaces");
     if (res.data) {
       setWorkspaces(res.data.items);
-      if (res.data.items.length > 0 && !res.data.items.some((s) => s.id === workspace)) {
-        setWorkspace(res.data.items[0].id);
+      const resolved = resolveWorkspaceSelection(workspace, res.data.items);
+      if (resolved.staleCleared) clearStoredWorkspace();
+      if (resolved.workspace && resolved.workspace !== workspace) {
+        setWorkspace(resolved.workspace);
       }
     }
   }, [token, workspace, setWorkspace]);
@@ -228,23 +228,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (!meRes.data) {
         setError("The Agents server did not accept this sign-in.");
+        setWorkspaceLoadedForToken(token);
         return;
       }
       if (meRes.data.standalone) {
         const wsRes = await api.GET("/api/v1/workspaces");
         if (!cancelled && wsRes.data) {
           setWorkspaces(wsRes.data.items);
-          if (wsRes.data.items.length > 0 && !wsRes.data.items.some((s) => s.id === workspace)) {
-            setWorkspace(wsRes.data.items[0].id);
+          const resolved = resolveWorkspaceSelection(workspace, wsRes.data.items);
+          if (resolved.staleCleared) clearStoredWorkspace();
+          if (resolved.workspace && resolved.workspace !== workspace) {
+            setWorkspace(resolved.workspace);
           }
         }
       }
-      if (!cancelled) setServerMe(meRes.data);
+      if (!cancelled) {
+        setServerMe(meRes.data);
+        setWorkspaceLoadedForToken(token);
+      }
     })();
     return () => {
       cancelled = true;
     };
   }, [token, workspace, setWorkspace]);
+
+  const workspaceReady = !token || workspaceLoadedForToken === token;
 
   const effectiveServerMe = token ? serverMe : null;
   const effectiveWorkspaces = useMemo(() => (token ? workspaces : []), [token, workspaces]);
@@ -293,6 +301,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthState>(
     () => ({
       ready,
+      workspaceReady,
       framed,
       token,
       workspace,
@@ -306,7 +315,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setWorkspace,
       refreshWorkspaces,
     }),
-    [ready, framed, token, workspace, me, effectiveServerMe, effectiveWorkspaces, effectiveIsAdmin, error, signIn, signOut, setWorkspace, refreshWorkspaces],
+    [ready, workspaceReady, framed, token, workspace, me, effectiveServerMe, effectiveWorkspaces, effectiveIsAdmin, error, signIn, signOut, setWorkspace, refreshWorkspaces],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
