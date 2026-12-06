@@ -1,7 +1,7 @@
 //! Speech: a recording to text, text to audio, and a key for a live voice session. A stand-in speech provider answers what it was given.
 #![allow(clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{server, token};

@@ -2,7 +2,7 @@
 //! never reaches another's, and no path or link leads outside a volume.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{Mode, Server, standalone, token};

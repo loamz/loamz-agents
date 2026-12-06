@@ -1,7 +1,7 @@
 //! What a workspace may spend: an admin sets it, everyone sees it, and a run that would pass it is refused before it starts.
 #![allow(clippy::expect_used, clippy::too_many_lines)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{server, token};

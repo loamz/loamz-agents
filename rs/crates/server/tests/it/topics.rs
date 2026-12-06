@@ -2,7 +2,7 @@
 //! may publish or set what a workflow listens to.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{Server, server, token};

@@ -18,11 +18,7 @@ path = "src/main.rs"
 required-features = ["service"]
 
 [[test]]
-name = "contract"
-required-features = ["service"]
-
-[[test]]
-name = "gvisor"
+name = "it"
 required-features = ["service"]
 
 [lints]

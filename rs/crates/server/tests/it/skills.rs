@@ -1,6 +1,6 @@
 #![allow(clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{Mode, Reply, Server, server_with, token};

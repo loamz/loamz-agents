@@ -1,7 +1,7 @@
 //! Erasing a person: their words go, the workspace's things stay without their name, others are untouched, and the budget is not given back.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{Server, server, token};

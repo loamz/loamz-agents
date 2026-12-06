@@ -1,7 +1,7 @@
 //! Without Loamz Data: its own workspaces and members, agents, chat, knowledge and workflows, and not one call to Data.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{Mode, standalone, token};
