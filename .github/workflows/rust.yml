@@ -29,11 +29,11 @@ jobs:
         working-directory: rs
     steps:
       # actions/checkout v4.2.2; verified by git ls-remote tag refs/tags/v4.2.2.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Toolchain (the one rs/rust-toolchain.toml pins)
         run: rustup show active-toolchain
       # actions/cache v4.2.1; verified by git ls-remote tag refs/tags/v4.2.1.
-      - uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/registry
@@ -70,11 +70,11 @@ jobs:
         working-directory: rs
     steps:
       # actions/checkout v4.2.2; verified by git ls-remote tag refs/tags/v4.2.2.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Toolchain (the one rs/rust-toolchain.toml pins)
         run: rustup show active-toolchain
       # actions/cache v4.2.1; verified by git ls-remote tag refs/tags/v4.2.1.
-      - uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/registry
@@ -109,11 +109,11 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       # actions/checkout v4.2.2; verified by git ls-remote tag refs/tags/v4.2.2.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: Toolchain (the one rs/rust-toolchain.toml pins)
         run: rustup show active-toolchain
       # actions/cache v4.2.1; verified by git ls-remote tag refs/tags/v4.2.1.
-      - uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.cargo/registry
