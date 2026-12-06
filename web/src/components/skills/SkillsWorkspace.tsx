@@ -59,8 +59,24 @@ function SkillEditor({ name }: { name: string }) {
   }, [api, workspace, name, creating]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api || creating) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await api.GET("/api/v1/workspaces/{ws}/skills/{name}", {
+        params: { path: { ws: workspace, name } },
+      });
+      if (cancelled) return;
+      if (!res.data) {
+        setMissing(true);
+        return;
+      }
+      setSkill(res.data);
+      setMarkdown(res.data.markdown);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, name, creating]);
 
   const act = async (
     work: () => Promise<{ error?: unknown }>,

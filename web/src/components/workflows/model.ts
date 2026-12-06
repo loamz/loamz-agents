@@ -37,7 +37,7 @@ export function summary(s: Step, agents: Record<string, string> = {}): string {
 }
 
 /** A step id that is free: `agent`, `agent-2`, … (letters, digits, - and _; the server's rule). */
-export function freshId(steps: readonly Step[], kind: StepKind): string {
+function freshId(steps: readonly Step[], kind: StepKind): string {
   const taken = new Set(steps.map((s) => s.id));
   if (!taken.has(kind)) return kind;
   for (let i = 2; ; i++) if (!taken.has(`${kind}-${i}`)) return `${kind}-${i}`;
@@ -122,4 +122,3 @@ export const runLabel: Record<string, string> = {
   cancelled: "Cancelled",
 };
 
-export const isLive = (state: string) => state === "running";

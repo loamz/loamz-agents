@@ -75,8 +75,28 @@ function AgentDetailView({ agentId }: { agentId: string }) {
   }, [api, workspace, agentId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.GET("/api/v1/workspaces/{ws}/agents/{id}", {
+          params: { path: { ws: workspace, id: agentId } },
+        });
+        if (cancelled) return;
+        if (res.error || !res.data) {
+          toast.error(formatProblem(res.error, "Could not load agent"));
+          setDetail(null);
+        } else {
+          setDetail(res.data);
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, agentId]);
 
   const latestVersion: VersionView | undefined = detail?.versions[0];
 
@@ -356,11 +376,12 @@ export function AgentsWorkspace() {
   const [agents, setAgents] = useState<AgentView[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterKind>("all");
+  const [query, setQuery] = useState("");
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   useEffect(() => {
     if (!api || agentId) return;
     let cancelled = false;
-    setLoading(true);
     void (async () => {
       try {
         const res = await api.GET("/api/v1/workspaces/{ws}/agents", {
@@ -388,8 +409,6 @@ export function AgentsWorkspace() {
     return <AgentDetailView agentId={agentId} />;
   }
 
-  const [query, setQuery] = useState("");
-  const [templatesOpen, setTemplatesOpen] = useState(false);
   const shown = filtered.filter((a) => {
     const q = query.trim().toLowerCase();
     return !q || a.name.toLowerCase().includes(q) || a.summary.toLowerCase().includes(q);

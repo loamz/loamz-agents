@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { MoreHorizontal, PanelLeft, Pencil, Search, SquarePen, Trash2, X } from "lucide-react";
 import { Button, Menu, MenuContent, MenuItem, MenuTrigger, cn } from "@/src/design";
 import type { ThreadView } from "@/src/lib/api";
@@ -41,6 +41,23 @@ function Row({ icon: Icon, label, onClick, collapsed }: { icon: typeof SquarePen
 }
 
 /** The chat's own sidebar: a new chat, search, and the conversations by date. */
+const COLLAPSED_EVENT = "loamz-chat-sidebar-collapsed";
+function subscribeCollapsed(cb: () => void) {
+  window.addEventListener("storage", cb);
+  window.addEventListener(COLLAPSED_EVENT, cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener(COLLAPSED_EVENT, cb);
+  };
+}
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(COLLAPSED) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function ThreadSidebar({
   threads,
   loading,
@@ -60,23 +77,15 @@ export function ThreadSidebar({
 }) {
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [search, setSearch] = useState("");
-  const [collapsed, setCollapsed] = useState(false);
-
-  useEffect(() => {
-    try {
-      setCollapsed(localStorage.getItem(COLLAPSED) === "1");
-    } catch {
-      /* private window: keep it open */
-    }
-  }, []);
+  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
 
   const collapse = (value: boolean) => {
-    setCollapsed(value);
     try {
       localStorage.setItem(COLLAPSED, value ? "1" : "0");
     } catch {
       /* not remembered */
     }
+    window.dispatchEvent(new Event(COLLAPSED_EVENT));
   };
 
   const groups = useMemo(() => {

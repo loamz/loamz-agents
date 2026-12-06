@@ -71,19 +71,32 @@ export function SettingsWorkspace() {
     [api, workspace],
   );
 
-  const loadIdentity = useCallback(async () => {
-    if (!api || standalone) return;
-    const res = await api.GET("/api/v1/workspaces/{ws}/workflow-identity", {
-      params: { path: { ws: workspace } },
-    });
-    if (res.data) setIdentity(res.data);
-  }, [api, workspace, standalone]);
-
   useEffect(() => {
-    if (!isWorkspaceAdmin) return;
-    void loadAudit(null);
-    void loadIdentity();
-  }, [isWorkspaceAdmin, loadAudit, loadIdentity]);
+    if (!isWorkspaceAdmin || !api) return;
+    let cancelled = false;
+    void (async () => {
+      const [auditRes, idRes] = await Promise.all([
+        api.GET("/api/v1/workspaces/{ws}/audit", {
+          params: { path: { ws: workspace } },
+        }),
+        standalone
+          ? Promise.resolve(null)
+          : api.GET("/api/v1/workspaces/{ws}/workflow-identity", {
+              params: { path: { ws: workspace } },
+            }),
+      ]);
+      if (cancelled) return;
+      if (auditRes.data) {
+        setEntries(auditRes.data.items);
+        setNextAfter(auditRes.data.next ?? null);
+      }
+      setLoadingAudit(false);
+      if (idRes?.data) setIdentity(idRes.data);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isWorkspaceAdmin, api, workspace, standalone]);
 
   const handleVerifyChain = async () => {
     if (!api) return;

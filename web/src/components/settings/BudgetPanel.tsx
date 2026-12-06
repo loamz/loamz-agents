@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Gauge } from "lucide-react";
 import { Button, Input, Meter, SettingGroup, SettingRow, toast } from "@/src/design";
 import { formatProblem, type BudgetView } from "@/src/lib/api";
@@ -17,16 +17,19 @@ export function BudgetPanel() {
   const [windows, setWindows] = useState<WindowView[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    const res = await api.GET("/api/v1/workspaces/{ws}/budget", { params: { path: { ws: workspace } } });
-    if (res.data) setWindows(res.data.windows);
-    setFailed(res.data ? null : formatProblem(res.error, "Could not load the limits"));
-  }, [api, workspace]);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await api.GET("/api/v1/workspaces/{ws}/budget", { params: { path: { ws: workspace } } });
+      if (cancelled) return;
+      if (res.data) setWindows(res.data.windows);
+      setFailed(res.data ? null : formatProblem(res.error, "Could not load the limits"));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace]);
 
   const save = async (window: string, limit: number | null) => {
     if (!api) return false;

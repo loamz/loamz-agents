@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import { BookOpen, Bot, type LucideIcon } from "lucide-react";
 import { Button } from "@/src/design";
 import { LoamzMark } from "./LoamzMark";
@@ -28,13 +28,16 @@ function Card({ icon: Icon, title, hint, onClick }: { icon: LucideIcon; title: s
   );
 }
 
+const emptySubscribe = () => () => {};
+
 /** What a new conversation opens on. */
 export function HomeScreen({ name, onMakeAgent, onAddKnowledge }: { name?: string | null; onMakeAgent: () => void; onAddKnowledge: () => void }) {
   // Decided after mount: the hour differs between the build and the browser.
-  const [greeting, setGreeting] = useState("Welcome");
-  useEffect(() => {
-    setGreeting(greetingFor(new Date().getHours()));
-  }, []);
+  const greeting = useSyncExternalStore(
+    emptySubscribe,
+    () => greetingFor(new Date().getHours()),
+    () => "Welcome",
+  );
   const first = name?.trim().split(/\s+/)[0];
 
   return (

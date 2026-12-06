@@ -69,6 +69,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const {
     ready,
+    workspaceReady,
     framed,
     token,
     me,
@@ -174,7 +175,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   // Screens are about one workspace, so they appear only once there is one.
   // The sign-in pages move on by themselves and need none.
   let screen: ReactNode = children;
-  if (!pathname.startsWith("/auth") && !serverMe) {
+  if (!pathname.startsWith("/auth") && (!workspaceReady || !serverMe)) {
     screen = <p className="m-auto text-sm text-muted">{error ?? "Loading…"}</p>;
   } else if (!pathname.startsWith("/auth") && serverMe?.standalone && !workspaces.some((w) => w.id === workspace)) {
     screen = (

@@ -1,7 +1,7 @@
 import { createParser, type EventSourceMessage } from "eventsource-parser";
 import { AGENTS_API_BASE, type StreamEvent } from "./api";
 
-export interface StreamOptions {
+interface StreamOptions {
   ws: string;
   threadId: string;
   text: string;
