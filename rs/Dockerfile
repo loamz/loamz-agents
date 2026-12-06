@@ -8,7 +8,7 @@ RUN corepack enable && pnpm install --frozen-lockfile
 COPY web ./
 RUN pnpm build
 
-FROM rust:1.95-slim-bookworm AS build
+FROM rust:1.100-slim-bookworm AS build
 WORKDIR /src
 # The server holds its API description to the committed one at compile time.
 COPY specs/agents/v1 specs/agents/v1
