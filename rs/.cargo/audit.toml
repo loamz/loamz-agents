@@ -6,8 +6,4 @@ ignore = [
     "RUSTSEC-2026-0459",
     # rsa (Marvin timing attack): only the tests use it, to sign tokens for the fake Keycloak.
     "RUSTSEC-2023-0071",
-    # quick-xml 0.39 (two advisories): in the lockfile only as an optional dependency of object_store, which Polars' optional adapter
-    # (feature `polars` of loamz-agents-compute, off by default) does not compile (`cargo tree -i object_store` prints nothing).
-    "RUSTSEC-2026-0194",
-    "RUSTSEC-2026-0195",
 ]
