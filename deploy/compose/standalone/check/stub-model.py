@@ -33,11 +33,7 @@ def _last_user_text(messages: list[dict]) -> str:
             if isinstance(content, str):
                 return content
             if isinstance(content, list):  # content parts
-                return " ".join(
-                    part.get("text", "")
-                    for part in content
-                    if isinstance(part, dict)
-                )
+                return " ".join(part.get("text", "") for part in content if isinstance(part, dict))
     return ""
 
 
@@ -91,13 +87,8 @@ class Handler(BaseHTTPRequestHandler):
         body = self._read_json()
         model = body.get("model", "stub")
         said = _last_user_text(body.get("messages", []))
-        answer = (
-            "This is the standalone stub model. You said: "
-            f"{said.strip() or '(nothing)'}"
-        )
-        prompt_tokens = sum(
-            len(str(m.get("content", ""))) for m in body.get("messages", [])
-        ) // 4
+        answer = f"This is the standalone stub model. You said: {said.strip() or '(nothing)'}"
+        prompt_tokens = sum(len(str(m.get("content", ""))) for m in body.get("messages", [])) // 4
         completion_tokens = len(answer) // 4
 
         self.send_response(200)
@@ -107,7 +98,7 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
         def emit(obj: dict) -> None:
-            self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode("utf-8"))
+            self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
             self.wfile.flush()
 
         # A few content deltas, then usage, then the terminator.
@@ -119,9 +110,7 @@ class Handler(BaseHTTPRequestHandler):
                     "id": "chatcmpl-stub",
                     "object": "chat.completion.chunk",
                     "model": model,
-                    "choices": [
-                        {"index": 0, "delta": {"content": piece}, "finish_reason": None}
-                    ],
+                    "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
                 }
             )
         emit(

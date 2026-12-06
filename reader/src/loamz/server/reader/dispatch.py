@@ -73,7 +73,7 @@ async def read(
     try:
         result = await engine.aextract(data, filename)
     except Exception as exc:  # noqa: BLE001 — an engine failure must degrade, not 500
-        logger.warning("%s failed for %r: %s", engine.name, filename, exc)
+        logger.warning("%s failed: %s", engine.name, type(exc).__name__)
         result = ExtractionResult(success=False, engine=engine.name, error=str(exc)[:500])
     if result.success and (result.markdown.strip() or any(p.images for p in result.pages)):
         return _with_page_markers(result)

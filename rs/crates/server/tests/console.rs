@@ -100,6 +100,8 @@ async fn pages_settings_and_fences() {
         "{policy}"
     );
     assert!(policy.contains("img-src 'self' data: blob:;"), "{policy}");
+    // Spoken answers are played from a blob.
+    assert!(policy.contains("media-src 'self' blob:;"), "{policy}");
 
     for bad in [
         "https://a.example; script-src *",

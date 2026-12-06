@@ -143,7 +143,8 @@ describe("inMarketTab", () => {
     expect(inMarketTab({ kind: "skill" }, "connectors")).toBe(false);
     expect(inMarketTab({ kind: "skill" }, "plugins")).toBe(false);
 
-    expect(inMarketTab({ kind: "tool" }, "connectors")).toBe(true);
+    expect(inMarketTab({ kind: "tool" }, "tools")).toBe(true);
+    expect(inMarketTab({ kind: "tool" }, "connectors")).toBe(false);
     expect(inMarketTab({ kind: "connector" }, "connectors")).toBe(true);
     expect(inMarketTab({ kind: "tool" }, "skills")).toBe(false);
     expect(inMarketTab({ kind: "connector" }, "plugins")).toBe(false);
@@ -153,8 +154,10 @@ describe("inMarketTab", () => {
     expect(inMarketTab({ kind: "plugin" }, "connectors")).toBe(false);
   });
 
-  it("excludes agent templates from all marketplace tabs", () => {
+  it("maps agent templates to the agents tab", () => {
+    expect(inMarketTab({ kind: "agent" }, "agents")).toBe(true);
     expect(inMarketTab({ kind: "agent" }, "skills")).toBe(false);
+    expect(inMarketTab({ kind: "agent" }, "tools")).toBe(false);
     expect(inMarketTab({ kind: "agent" }, "connectors")).toBe(false);
     expect(inMarketTab({ kind: "agent" }, "plugins")).toBe(false);
   });

@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "@/src/design";
 import { AgentForm, type AgentFormValues } from "@/src/components/agents/AgentForm";
 import { templateById } from "@/src/components/agents/templates";
-import { formatProblem } from "@/src/lib/api";
+import { formatProblem, type Listing } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 
 export default function NewAgentPage() {
@@ -20,10 +20,29 @@ export default function NewAgentPage() {
 
 function NewAgent() {
   const router = useRouter();
-  const template = templateById(useSearchParams().get("template"));
+  const searchParams = useSearchParams();
+  const template = templateById(searchParams.get("template"));
+  const marketId = searchParams.get("market");
   const { workspace } = useAuth();
   const api = useAgentsApi();
   const [submitting, setSubmitting] = useState(false);
+  const [marketTemplate, setMarketTemplate] = useState<Listing | null>(null);
+
+  useEffect(() => {
+    if (!api || !marketId) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await api.GET("/api/v1/workspaces/{ws}/marketplace/{item}", {
+        params: { path: { ws: workspace, item: marketId } },
+      });
+      if (!cancelled && res.data) {
+        setMarketTemplate(res.data);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, marketId]);
 
   const handleCreate = async (values: AgentFormValues) => {
     if (!api) return;
@@ -66,7 +85,14 @@ function NewAgent() {
       <div className="flex-1 overflow-y-auto p-6">
         <div className="mx-auto max-w-2xl">
           <AgentForm
-            initial={{ name: template?.name ?? "", instructions: template?.instructions ?? "", tools: [], catalogs: [], knowledge: [], skills: [] }}
+            initial={{
+              name: marketTemplate ? (marketTemplate.agent_name || marketTemplate.name) : (template?.name ?? ""),
+              instructions: marketTemplate ? marketTemplate.instructions : (template?.instructions ?? ""),
+              tools: [],
+              catalogs: [],
+              knowledge: [],
+              skills: [],
+            }}
             nameEditable={true}
             submitLabel="Create agent"
             submitting={submitting}

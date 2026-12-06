@@ -1,6 +1,6 @@
 import type { Listing, MarketKind, Permission, PermissionChoice, PermissionGroup } from "@/src/lib/api";
 
-export type MarketTab = "skills" | "connectors" | "plugins";
+export type MarketTab = "skills" | "tools" | "connectors" | "plugins" | "agents";
 export type PermissionMap = Record<string, PermissionChoice>;
 
 function fallbackChoice(group: PermissionGroup): PermissionChoice {
@@ -38,9 +38,11 @@ export function mergePermissionChange(
   return { ...current, [group]: choice };
 }
 
-/** Whether a listing belongs to the given Marketplace tab (`agent` templates are excluded). */
+/** Whether a listing belongs to the given Marketplace tab. */
 export function inMarketTab(item: { kind: MarketKind }, tab: MarketTab): boolean {
   if (tab === "skills") return item.kind === "skill";
-  if (tab === "connectors") return item.kind === "tool" || item.kind === "connector";
-  return item.kind === "plugin";
+  if (tab === "tools") return item.kind === "tool";
+  if (tab === "connectors") return item.kind === "connector";
+  if (tab === "plugins") return item.kind === "plugin";
+  return item.kind === "agent";
 }
