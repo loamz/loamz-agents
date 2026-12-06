@@ -1,10 +1,10 @@
-//! The server's `OpenAPI` document, put together from each area's own annotations. `specs/agents/next/openapi.yaml` is its output:
-//! `loamz-agents openapi > specs/agents/next/openapi.yaml`, and a test holds the two equal.
+//! The server's `OpenAPI` document, put together from each area's own annotations. `specs/agents/v1/openapi.yaml` is its output:
+//! `loamz-agents openapi > specs/agents/v1/openapi.yaml`, and a test holds the two equal.
 
 use utoipa::OpenApi as _;
 
 /// The committed document.
-pub const COMMITTED: &str = include_str!("../../../../specs/agents/next/openapi.yaml");
+pub const COMMITTED: &str = include_str!("../../../../specs/agents/v1/openapi.yaml");
 
 #[must_use]
 pub fn generated() -> utoipa::openapi::OpenApi {

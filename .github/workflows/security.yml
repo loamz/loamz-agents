@@ -43,20 +43,19 @@ jobs:
           deny-licenses: AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
 
   audit:
-    # Python-only: uv/pip-audit die with uv.lock and the Python export; remove this job when Python is deleted.
+    # The Rust side is checked by rust.yml (cargo audit, cargo deny); this covers the one Python service, the document reader.
     name: Known vulnerabilities in locked dependencies
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: pip-audit against uv.lock
+      - name: pip-audit against reader/uv.lock
+        working-directory: reader
         run: |
-          uv export --frozen --all-packages --all-extras --no-hashes --no-emit-workspace \
-            --no-emit-package loamz-core --no-emit-package loamz-identity --no-emit-package loamz-data --no-emit-package loamz-agents \
-            -o /tmp/requirements.txt
-          # PYSEC-2026-3740 (nltk): no fixed release exists; nltk arrives only through crawl4ai (the `web` extra).
-          uvx pip-audit --requirement /tmp/requirements.txt --disable-pip --no-deps --strict \
-            --ignore-vuln PYSEC-2026-3740
+          uv export --frozen --all-extras --no-hashes --no-emit-project -o /tmp/requirements.txt
+          # paddlepaddle-gpu comes from Paddle's own package index, not PyPI, so pip-audit cannot look it up.
+          sed -i '/^paddlepaddle-gpu==/d' /tmp/requirements.txt
+          uvx pip-audit --requirement /tmp/requirements.txt --disable-pip --no-deps --strict
 
   scorecard:
     name: OpenSSF Scorecard

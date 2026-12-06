@@ -1,7 +1,7 @@
 # Operations
 
 ## Topologies
-- **Laptop or evaluation:** `deploy/compose` (`./gen-env.sh`, `docker compose --profile agents up -d`).
+- **Laptop or evaluation:** `deploy/compose/standalone` (`./gen-secrets.sh`, `docker compose up -d --build`).
 - **Production today:** one machine, installed by the playbooks in [loamz-deploy](https://github.com/loamz/loamz-deploy) (the Helm chart and Terraform
   modules of the old cell model were removed). Modes: `monolith` (one agent server) or `microservices`.
 
@@ -34,7 +34,7 @@ See [disaster-recovery.md](disaster-recovery.md): what to back up, the restore o
 weekly restore drill.
 
 ## Upgrades
-- Versions are tags: `cell-vX.Y.Z` images, and `loamz-*` packages released together by release-please.
+- Versions are tags: `cell-vX.Y.Z` images.
 - Run the cell's end-to-end script (`deploy/compose/e2e.py`
   adapted to your endpoint) after an upgrade as a smoke test.
 - APIs are versioned under `/api/v1`; a breaking change ships as `/api/v2` beside v1.

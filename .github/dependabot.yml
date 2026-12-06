@@ -2,8 +2,9 @@ version: 2
 
 # One grouped PR per ecosystem, monthly, minor/patch only. Major versions are upgraded by hand, deliberately.
 updates:
-  - package-ecosystem: uv
-    directory: /
+
+  - package-ecosystem: cargo
+    directory: /rs
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
@@ -11,12 +12,23 @@ updates:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
     groups:
-      python-minor-patch:
+      cargo-minor-patch:
         update-types: [minor, patch]
 
-  # reader is outside the uv workspace (Python 3.13, own project).
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+
   - package-ecosystem: uv
-    directory: /server/reader
+    directory: /reader
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
@@ -39,9 +51,8 @@ updates:
       actions-minor-patch:
         update-types: [minor, patch]
 
-  # Dockerfiles in deploy/docker.
   - package-ecosystem: docker
-    directory: /deploy/docker
+    directory: /rs
     schedule:
       interval: monthly
     open-pull-requests-limit: 2
@@ -50,4 +61,16 @@ updates:
         update-types: [version-update:semver-major]
     groups:
       docker-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directory: /reader
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      docker-reader-minor-patch:
         update-types: [minor, patch]

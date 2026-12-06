@@ -3,10 +3,10 @@ name: Web
 # The Agents console (`web/`, Next.js). Official actions only. The API types are generated from the spec and must match it.
 on:
   pull_request:
-    paths: ["web/**", "specs/agents/next/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "specs/agents/v1/**", ".github/workflows/web.yml"]
   push:
     branches: [main]
-    paths: ["web/**", "specs/agents/next/**", ".github/workflows/web.yml"]
+    paths: ["web/**", "specs/agents/v1/**", ".github/workflows/web.yml"]
 
 concurrency:
   group: web-${{ github.event.pull_request.number || github.ref }}

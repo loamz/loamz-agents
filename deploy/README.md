@@ -1,7 +1,7 @@
-# Loamz Agents deployment
+# Deployment
 
-The standalone Compose cell runs the Agents server with PostgreSQL, Redis and Keycloak. Its file store uses a local folder when no Data URL is configured. The shared Keycloak realm remains in `keycloak/`.
+Run it with Docker Compose: `deploy/compose/standalone` (server, PostgreSQL, Keycloak, document reader; optional HTTPS with Caddy). See its README.
 
-Prepare the local environment with `deploy/compose/gen-env.sh`, then use `make cell` or `make cell-dev`. To connect to an existing Loamz Data instance, set `AGENTS_DATA_URL` to the address reachable from the containers and run Compose with both the `agents` and `with-data` profiles. The latter checks the Data endpoint; it does not start a Data service. Run the e2e script with the same URL in its environment to include Data checks.
+The server image is built from the repository root: `docker build -f rs/Dockerfile .`. `.github/workflows/release-images.yml` publishes it on a `cell-vX.Y.Z` tag. Keycloak's realm is in `keycloak/`.
 
-Build `deploy/docker/loamz-agents.Dockerfile` from the repository root. Image release workflows target amd64 and arm64. The inherited Helm and Terraform files have not yet been split for Agents; do not use them as standalone deployment instructions.
+The inherited Helm and Terraform files were never split for Agents; do not use them.

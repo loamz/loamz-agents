@@ -6,6 +6,6 @@
 
 - [ ] Tests added or updated, and they pass locally for the packages I touched
 - [ ] Contract change (anything under `contracts/` or a public API schema)? I ran `oasdiff` and any breaking change is intentional and versioned (`/api/v1`)
-- [ ] Docs updated (README, package docs, changelog is automatic via release-please)
+- [ ] Docs updated (README, package docs)
 - [ ] Architectural decision? I added or updated an ADR (family decisions: `docs/adr/` in loamz-deploy; one product's: `docs/design/` here)
 - [ ] No secrets, tokens, `.env` files or private keys in the diff

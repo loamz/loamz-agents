@@ -1,60 +1,23 @@
-# Root entry points. Python: one uv workspace (uv.lock).
-# The fast tier (`make test`) needs no infrastructure and finishes in a few minutes. PostgreSQL and Redis tests run when
-# LOAMZ_TEST_POSTGRES_URL / LOAMZ_TEST_REDIS_URL point at a server, and skip otherwise.
-.PHONY: spec cell cell-dev sync lint format imports test test-sdk test-runtime test-server test-slow check e2e help
-
-PY_DIRS := server/runtime server/agents
-PYTEST := -q -n 4 --timeout=120
+# Root entry points. The server is Rust (`rs/`), the console is Next.js (`web/`), the document reader is Python on its own (`reader/`).
+.PHONY: help spec lint test web check
 
 help:
-	@echo "make sync         install every Python package (uv)"
-	@echo "make spec         regenerate specs/agents/v1/openapi.json (a test fails when it is stale)"
-	@echo "make lint         ruff check + format --check"
-	@echo "make imports      import-linter architecture contracts (.importlinter)"
-	@echo "make test         the fast tier: runtime and server"
-	@echo "make test-slow    the Docker/model-backed tests"
-	@echo "make e2e          the cell end-to-end test (needs the compose cell up: deploy/compose)"
-	@echo "make check        lint + imports + test"
-	@echo "make cell-dev     run the cell's agent server from this checkout, reloading on save"
-	@echo "make cell         run the cell from built images (rebuilds what changed)"
-
-COMPOSE := docker compose --project-directory deploy/compose -f deploy/compose/compose.yml --profile agents
-
-cell:
-	$(COMPOSE) up -d --build
-
-cell-dev:
-	$(COMPOSE) -f deploy/compose/compose.dev.yml up -d agent-server
+	@echo "make spec    regenerate specs/agents/v1/openapi.yaml from the Rust code (a test fails when it is stale)"
+	@echo "make lint    cargo fmt --check and clippy"
+	@echo "make test    cargo test --workspace (SQLite; set LOAMZ_TEST_POSTGRES for PostgreSQL)"
+	@echo "make web     console: generated types, tsc, tests, build"
+	@echo "make check   lint + test + web"
 
 spec:
-	uv run python scripts/gen_openapi.py
-
-sync:
-	uv sync --all-packages --all-extras --all-groups
+	cd rs && cargo build -q && ./target/debug/loamz-agents openapi > ../specs/agents/v1/openapi.yaml
 
 lint:
-	uv run ruff check .
-	uv run ruff format --check .
+	cd rs && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 
-format:
-	uv run ruff format .
+test:
+	cd rs && cargo test --workspace
 
-imports:
-	uv run lint-imports --config .importlinter
+web:
+	cd web && pnpm gen:api && pnpm exec tsc --noEmit && pnpm test && pnpm build
 
-test-runtime:
-	cd server/runtime && uv run --package loamz-runtime --extra openai --extra anthropic --extra gemini --extra web --extra mcp --extra code --extra tools --extra testing --all-groups pytest $(PYTEST)
-
-test-server:
-	cd server/agents && uv run --package loamz-agents-server --extra models --extra console --all-groups pytest $(PYTEST)
-
-test: test-runtime test-server
-
-test-slow:
-	cd server/agents && uv run --package loamz-agents-server --all-extras --all-groups pytest -q -m "slow or integration" --timeout=300
-	cd server/runtime && uv run --package loamz-runtime --all-extras --all-groups pytest -q -m "slow" --timeout=300
-
-e2e:
-	uv run --package loamz-agents-server python deploy/compose/e2e.py deploy/compose/.env
-
-check: lint imports test
+check: lint test web

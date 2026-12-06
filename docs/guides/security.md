@@ -25,7 +25,7 @@ What the platform enforces, where, and how to check it.
   versioning, and deletion protection (`db_deletion_protection`). Keys are the cloud provider's by default; customer-managed keys are a
   variable in each module (see [encryption.md](encryption.md)).
 - **Secrets.** Never in images or the repository. Helm reads them from one Kubernetes secret (or `existingSecret`);
-  Compose generates them with `gen-env.sh`.
+  Compose generates them with `gen-secrets.sh`.
 - **Privacy.** Erasure requests and exports per person or per tenant (`/api/v1/erasure-requests`, exports), and
   retention maintenance on tables.
 

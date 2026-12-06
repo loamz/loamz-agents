@@ -1,1 +1,0 @@
-"""Organization-scoped people lookup."""

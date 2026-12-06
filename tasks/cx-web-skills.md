@@ -14,4 +14,4 @@ Read `tasks/lanes.md` (dependency rule), `notes/agents-rust-design.md`, `rs/crat
 - No scripts run from a skill (that comes with the sandbox).
 
 ## Gate
-As in `tasks/lanes.md`, on SQLite and `LOAMZ_TEST_POSTGRES`. Migration number `0014`. Shared files (`lib.rs`, `tools.rs`, `agents.rs`, `openapi.rs`, `tests/common.rs`): the minimum wiring, in a separate commit called "shared wiring". Regenerate `specs/agents/next/openapi.yaml` and `web/src/lib/api-types.ts`. Write `notes/cx-web-skills.md`.
+As in `tasks/lanes.md`, on SQLite and `LOAMZ_TEST_POSTGRES`. Migration number `0014`. Shared files (`lib.rs`, `tools.rs`, `agents.rs`, `openapi.rs`, `tests/common.rs`): the minimum wiring, in a separate commit called "shared wiring". Regenerate `specs/agents/v1/openapi.yaml` and `web/src/lib/api-types.ts`. Write `notes/cx-web-skills.md`.

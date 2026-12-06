@@ -6,22 +6,12 @@
 
 *                               @Ravikumarchavva
 
-# Domains
-/agents/                        @Ravikumarchavva
-/data/                          @Ravikumarchavva
-/identity/                      @Ravikumarchavva
-/specs/                     @Ravikumarchavva
+# Areas
+/rs/                            @Ravikumarchavva
+/web/                           @Ravikumarchavva
+/reader/                        @Ravikumarchavva
+/specs/                         @Ravikumarchavva
 /deploy/                        @Ravikumarchavva
-/docs/adr/                      @Ravikumarchavva
 
-# Packages
-/server/engine/                 @Ravikumarchavva
-/server/server/                 @Ravikumarchavva
-/server/reader/                 @Ravikumarchavva
-/sdk/js/                        @Ravikumarchavva
-/apps/                          @Ravikumarchavva
-
-# Repo governance, CI and release machinery
+# Repo governance and CI
 /.github/                       @Ravikumarchavva
-/release-please-config.json     @Ravikumarchavva
-/.release-please-manifest.json  @Ravikumarchavva
