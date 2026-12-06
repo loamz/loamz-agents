@@ -55,16 +55,20 @@ export const signedInBefore = (): boolean => {
   }
 };
 
-export async function endSignIn(idToken: string | null = null): Promise<void> {
+export async function logoutUrl(idToken: string | null = null): Promise<string> {
   const { authority, clientId } = await runtimeConfig();
+  const q = new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: window.location.origin + "/" });
+  if (idToken) q.set("id_token_hint", idToken);
+  return `${authority}/protocol/openid-connect/logout?${q}`;
+}
+
+export async function endSignIn(idToken: string | null = null): Promise<void> {
   try {
     localStorage.removeItem(SEEN);
   } catch {
     /* nothing to forget */
   }
-  const q = new URLSearchParams({ client_id: clientId, post_logout_redirect_uri: window.location.origin + "/" });
-  if (idToken) q.set("id_token_hint", idToken);
-  window.location.assign(`${authority}/protocol/openid-connect/logout?${q}`);
+  window.location.assign(await logoutUrl(idToken));
 }
 
 export interface Token {

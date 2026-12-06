@@ -43,10 +43,22 @@ export function MembersWorkspace() {
   }, [api, workspace]);
 
   useEffect(() => {
-    if (serverMe?.standalone && isWorkspaceAdmin) {
-      void load();
-    }
-  }, [serverMe?.standalone, isWorkspaceAdmin, load]);
+    if (!api || !serverMe?.standalone || !isWorkspaceAdmin) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.GET("/api/v1/workspaces/{ws}/members", {
+          params: { path: { ws: workspace } },
+        });
+        if (!cancelled && res.data) setMembers(res.data.items);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, serverMe?.standalone, isWorkspaceAdmin]);
 
   if (!serverMe?.standalone || !isWorkspaceAdmin) {
     return (

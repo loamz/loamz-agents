@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createAgentsClient, type MeInfo, type SpaceView } from "./api";
 import { runtimeConfig } from "./config";
 import { adoptHostColours, allowedHost } from "./hosts";
@@ -75,12 +75,45 @@ function initialStandaloneWorkspace(): string {
   }
 }
 
+const emptySubscribe = () => () => {};
+
+function clearTimer(timerRef: { current: ReturnType<typeof setTimeout> | null }) {
+  if (timerRef.current) clearTimeout(timerRef.current);
+  timerRef.current = null;
+}
+
+function scheduleTokenRefresh(
+  timerRef: { current: ReturnType<typeof setTimeout> | null },
+  setToken: (t: string | null) => void,
+  setIdToken: (t: string | null) => void,
+  t: Token,
+) {
+  clearTimer(timerRef);
+  if (!t.refreshToken || !t.expiresIn) return;
+  const delayMs = Math.max(10_000, (t.expiresIn - 30) * 1000);
+  const rt = t.refreshToken;
+  timerRef.current = setTimeout(async () => {
+    try {
+      const next = await renew(rt);
+      setToken(next.accessToken);
+      if (next.idToken) setIdToken(next.idToken);
+      scheduleTokenRefresh(timerRef, setToken, setIdToken, next);
+    } catch {
+      setToken(null);
+    }
+  }, delayMs);
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [framed, setFramed] = useState(false);
+  const framed = useSyncExternalStore(
+    emptySubscribe,
+    () => window.parent !== window,
+    () => false,
+  );
   const [token, setToken] = useState<string | null>(null);
   const [idToken, setIdToken] = useState<string | null>(null);
-  const [workspace, setWorkspaceState] = useState<string>("default");
+  const [workspace, setWorkspaceState] = useState<string>(initialStandaloneWorkspace);
   const [serverMe, setServerMe] = useState<MeInfo | null>(null);
   const [workspaces, setWorkspaces] = useState<SpaceView[]>([]);
   const [isWorkspaceAdmin, setIsWorkspaceAdmin] = useState(false);
@@ -88,27 +121,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const hostOriginRef = useRef<string | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const scheduleRefresh = useCallback((t: Token) => {
-    if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-    if (!t.refreshToken || !t.expiresIn) return;
-    const delayMs = Math.max(10_000, (t.expiresIn - 30) * 1000);
-    const rt = t.refreshToken;
-    refreshTimerRef.current = setTimeout(async () => {
-      try {
-        const next = await renew(rt);
-        setToken(next.accessToken);
-        if (next.idToken) setIdToken(next.idToken);
-        scheduleRefresh(next);
-      } catch {
-        setToken(null);
-      }
-    }, delayMs);
-  }, []);
+  const scheduleRefresh = useCallback(
+    (t: Token) => scheduleTokenRefresh(refreshTimerRef, setToken, setIdToken, t),
+    [],
+  );
 
   useEffect(() => {
     const stopTheme = startTheme();
     const isFramed = typeof window !== "undefined" && window.parent !== window;
-    setFramed(isFramed);
 
     if (isFramed) {
       document.documentElement.classList.add("framed");
@@ -149,8 +169,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
     }
 
-    setWorkspaceState(initialStandaloneWorkspace());
-
     let cancelled = false;
     (async () => {
       try {
@@ -174,7 +192,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
-      if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
+      clearTimer(refreshTimerRef);
       stopTheme();
     };
   }, [scheduleRefresh]);
@@ -202,11 +220,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Fetch /api/v1/me when token is available to detect standalone mode
   useEffect(() => {
-    if (!token) {
-      setServerMe(null);
-      setWorkspaces([]);
-      return;
-    }
+    if (!token) return;
     let cancelled = false;
     const api = createAgentsClient(token);
     void (async () => {
@@ -232,14 +246,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [token, workspace, setWorkspace]);
 
+  const effectiveServerMe = token ? serverMe : null;
+  const effectiveWorkspaces = useMemo(() => (token ? workspaces : []), [token, workspaces]);
+
   // What the person is in the workspace: it decides which admin screens are shown.
   useEffect(() => {
-    if (!token || !workspace || !serverMe) {
-      setIsWorkspaceAdmin(false);
-      return;
-    }
-    if (serverMe.standalone && !workspaces.some((w) => w.id === workspace)) {
-      setIsWorkspaceAdmin(false);
+    if (!token || !workspace || !effectiveServerMe) return;
+    if (effectiveServerMe.standalone && !effectiveWorkspaces.some((w) => w.id === workspace)) {
       return;
     }
     let cancelled = false;
@@ -255,7 +268,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [token, workspace, serverMe, workspaces]);
+  }, [token, workspace, effectiveServerMe, effectiveWorkspaces]);
+
+  const effectiveIsAdmin =
+    Boolean(token && workspace && effectiveServerMe) &&
+    (!effectiveServerMe?.standalone || effectiveWorkspaces.some((w) => w.id === workspace)) &&
+    isWorkspaceAdmin;
 
   const signIn = useCallback(() => {
     setError(null);
@@ -279,16 +297,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       token,
       workspace,
       me,
-      serverMe,
-      workspaces,
-      isWorkspaceAdmin,
+      serverMe: effectiveServerMe,
+      workspaces: effectiveWorkspaces,
+      isWorkspaceAdmin: effectiveIsAdmin,
       error,
       signIn,
       signOut,
       setWorkspace,
       refreshWorkspaces,
     }),
-    [ready, framed, token, workspace, me, serverMe, workspaces, isWorkspaceAdmin, error, signIn, signOut, setWorkspace, refreshWorkspaces],
+    [ready, framed, token, workspace, me, effectiveServerMe, effectiveWorkspaces, effectiveIsAdmin, error, signIn, signOut, setWorkspace, refreshWorkspaces],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

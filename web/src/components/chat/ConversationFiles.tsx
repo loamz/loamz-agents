@@ -50,8 +50,20 @@ export function useConversationFiles({
   );
 
   useEffect(() => {
-    void load(threadId);
-  }, [load, threadId, revision]);
+    if (!api || !threadId) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await api.GET("/api/v1/workspaces/{ws}/files/{volume}", {
+        params: { path: { ws: workspace, volume: `chat-${threadId}` } },
+      });
+      if (!cancelled) setFiles(res.data?.items ?? []);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, threadId, revision]);
+
+  const displayedFiles = threadId ? files : [];
 
   const attach = async (picked: File[]) => {
     if (!api) return;
@@ -99,7 +111,7 @@ export function useConversationFiles({
     await load(threadId);
   };
 
-  return { files, uploading, attach, download, remove };
+  return { files: displayedFiles, uploading, attach, download, remove };
 }
 
 type Folder = ReturnType<typeof useConversationFiles>;

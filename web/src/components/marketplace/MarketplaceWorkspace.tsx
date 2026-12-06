@@ -162,8 +162,41 @@ export function MarketplaceWorkspace() {
   }, [api, workspace]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [catalogRes, installsRes] = await Promise.all([
+          api.GET("/api/v1/workspaces/{ws}/marketplace", {
+            params: { path: { ws: workspace } },
+          }),
+          api.GET("/api/v1/workspaces/{ws}/me/installs", {
+            params: { path: { ws: workspace } },
+          }),
+        ]);
+        if (cancelled) return;
+        if (catalogRes.error || !catalogRes.data) {
+          setError(formatProblem(catalogRes.error, "We could not load the Marketplace. Please try again."));
+          return;
+        }
+        if (installsRes.error || !installsRes.data) {
+          setError(formatProblem(installsRes.error, "We could not load your installed items. Please try again."));
+          return;
+        }
+        setAll(catalogRes.data.items);
+        setCategories(catalogRes.data.categories);
+        setInstalled(installsRes.data.items);
+        setError("");
+      } catch {
+        if (!cancelled) setError("We could not load the Marketplace. Please try again.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace]);
 
   const findInstall = useCallback((id: string) => installed.find((i) => i.id === id), [installed]);
 

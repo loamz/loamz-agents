@@ -72,8 +72,52 @@ export function RunsWorkspace() {
   }, [api, workspace, callerLabel]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [wfRes, thRes] = await Promise.all([
+          api.GET("/api/v1/workspaces/{ws}/workflow-runs", {
+            params: { path: { ws: workspace } },
+          }),
+          api.GET("/api/v1/workspaces/{ws}/threads", {
+            params: { path: { ws: workspace } },
+          }),
+        ]);
+        if (cancelled) return;
+        const combined: UnifiedRunRow[] = [];
+        for (const r of wfRes.data?.items ?? []) {
+          combined.push({
+            key: `wf:${r.id}`,
+            kind: "workflow",
+            title: `${r.workflow_name} (v${r.version})`,
+            state: r.state,
+            who: r.started_by,
+            timeMs: r.created_ms,
+            href: `/workflows/run?id=${encodeURIComponent(r.id)}`,
+          });
+        }
+        for (const t of thRes.data?.items ?? []) {
+          combined.push({
+            key: `chat:${t.id}`,
+            kind: "chat",
+            title: t.title || "Conversation",
+            state: "conversation",
+            who: callerLabel,
+            timeMs: t.updated_ms || t.created_ms,
+            href: `/chat?thread=${encodeURIComponent(t.id)}`,
+          });
+        }
+        combined.sort((a, b) => b.timeMs - a.timeMs);
+        setRows(combined);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, callerLabel]);
 
   const columns: Column<UnifiedRunRow>[] = useMemo(
     () => [

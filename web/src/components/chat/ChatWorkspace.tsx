@@ -77,8 +77,11 @@ export function ChatWorkspace() {
   /** The conversation being answered, and the one on screen: a finished answer must not replace what the person moved to. */
   const answeringRef = useRef<string | null>(null);
   const shownRef = useRef<string | null>(selectedId);
-  shownRef.current = selectedId;
   const heldRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    shownRef.current = selectedId;
+  }, [selectedId]);
 
   const [answered, setAnswered] = useState(0);
   const [runsPython, setRunsPython] = useState(false);
@@ -86,7 +89,6 @@ export function ChatWorkspace() {
 
   const loadSidebar = useCallback(async () => {
     if (!api) return;
-    setLoadingList(true);
     try {
       const [tRes, aRes] = await Promise.all([
         api.GET("/api/v1/workspaces/{ws}/threads", { params: { path: { ws: workspace } } }),
@@ -102,13 +104,31 @@ export function ChatWorkspace() {
   }, [api, workspace]);
 
   useEffect(() => {
-    void loadSidebar();
-  }, [loadSidebar]);
+    let cancelled = false;
+    if (!api) return;
+    void (async () => {
+      try {
+        const [tRes, aRes] = await Promise.all([
+          api.GET("/api/v1/workspaces/{ws}/threads", { params: { path: { ws: workspace } } }),
+          api.GET("/api/v1/workspaces/{ws}/agents", { params: { path: { ws: workspace } } }),
+        ]);
+        if (cancelled) return;
+        if (tRes.data) setThreads(tRes.data.items);
+        if (aRes.data) setAgents(aRes.data.items);
+      } catch (err) {
+        if (!cancelled) toast.error(formatProblem(err, "Could not load conversations"));
+      } finally {
+        if (!cancelled) setLoadingList(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace]);
 
   const loadThread = useCallback(
     async (id: string) => {
       if (!api) return;
-      setLoadingThread(true);
       try {
         const res = await api.GET("/api/v1/workspaces/{ws}/threads/{id}", {
           params: { path: { ws: workspace, id } },
@@ -127,14 +147,30 @@ export function ChatWorkspace() {
   );
 
   useEffect(() => {
-    if (!selectedId) {
-      setDetail(null);
-      return;
-    }
+    if (!selectedId || !api) return;
     // While it is being answered, what is on screen is newer than what the server has written down.
     if (answeringRef.current === selectedId && heldRef.current === selectedId) return;
-    void loadThread(selectedId);
-  }, [selectedId, loadThread]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.GET("/api/v1/workspaces/{ws}/threads/{id}", {
+          params: { path: { ws: workspace, id: selectedId } },
+        });
+        if (cancelled) return;
+        if (res.error) {
+          toast.error(formatProblem(res.error, "Could not open thread"));
+          setDetail(null);
+        } else if (res.data) {
+          setDetail(res.data);
+        }
+      } finally {
+        if (!cancelled) setLoadingThread(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, api, workspace]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -311,9 +347,9 @@ export function ChatWorkspace() {
   const activeAgent = detail?.agent_id ? agentById.get(detail.agent_id) : null;
 
   // Files are for the agent's Python, so they are offered where there is some.
-  const talkingTo = detail ? detail.agent_id : newAgentId === "__plain__" ? "" : newAgentId;
+  const shown = selectedId && detail && detail.id === selectedId ? detail : null;
+  const talkingTo = shown ? shown.agent_id : newAgentId === "__plain__" ? "" : newAgentId;
   useEffect(() => {
-    setRunsPython(false);
     if (!api || !talkingTo || !serverMe?.standalone) return;
     let cancelled = false;
     void (async () => {
@@ -326,16 +362,19 @@ export function ChatWorkspace() {
     };
   }, [api, workspace, talkingTo, serverMe?.standalone]);
 
+  const effectiveRunsPython = Boolean(api && talkingTo && serverMe?.standalone && runsPython);
+
   const folder = useConversationFiles({
     // Only a conversation with Python has a folder to list.
-    threadId: runsPython ? selectedId : null,
+    threadId: effectiveRunsPython ? selectedId : null,
     revision: answered,
     ensureThread: async () => selectedId ?? (await createThread(talkingTo || null))?.id ?? null,
   });
 
   const live = liveTurn && liveTurn.threadId === selectedId ? liveTurn : null;
-  const shown = detail && detail.id === selectedId ? detail : null;
-  heldRef.current = detail?.id ?? null;
+  useEffect(() => {
+    heldRef.current = shown?.id ?? null;
+  }, [shown?.id]);
   const empty = !selectedId;
 
   // The box grows with its text, up to a point.
