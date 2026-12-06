@@ -34,6 +34,9 @@ why = "filling a workflow step's prompt from input and earlier answers"
 [petgraph]
 backed_by = "the petgraph organisation (release team), 640M downloads"
 why = "checking that a workflow's steps have no cycle"
+[polars]
+backed_by = "pola-rs (the Polars project and company), the leading Rust and Python DataFrame engine"
+why = "optional compute adapter, off by default (feature `polars` of loamz-agents-compute): runs a query over tables in process; not in the default or production build"
 [rand]
 backed_by = "rust-random (the Rust Random project)"
 why = "test keys only (dev)"

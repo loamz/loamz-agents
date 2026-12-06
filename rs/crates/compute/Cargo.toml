@@ -1,0 +1,26 @@
+[package]
+name = "loamz-agents-compute"
+description = "Loamz Agents: running a query over tabular data. One contract, one adapter per engine, every engine optional and off by default."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[features]
+# Nothing is on by default: the default build, and the production build, do not contain an engine (or Polars' dependency tree).
+default = []
+# The Polars engine, in process (open-source Polars, not the hosted Nanook service). `cargo test -p loamz-agents-compute --features polars`.
+polars = ["dep:polars", "dep:tokio"]
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1"
+polars = { version = "0.55", default-features = false, features = ["lazy", "sql"], optional = true }
+thiserror = "2"
+tokio = { version = "1", features = ["rt"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }
