@@ -14,6 +14,14 @@ Models: chat `gpt-5.4-mini`, embeddings `text-embedding-3-small`; change them wi
 
 Open <http://localhost:8001> and sign in as `admin`. The password is in `secrets/admin_password`.
 
+## Local embeddings and speech
+
+```sh
+docker compose -f compose.yml -f compose.local.yml up -d --build
+```
+
+Embeddings run on Hugging Face text-embeddings-inference (`BAAI/bge-small-en-v1.5`) and transcription and speech on speaches (faster-whisper small, Kokoro voice `af_heart`), both on this machine and both speaking the OpenAI routes. The first start downloads about 1.5 GB; after that no call leaves the machine for them. Chat still uses the OpenAI key. Documents indexed before are indexed again, because vectors of different models are never compared. Live voice (the realtime key) is OpenAI's only. Use another local server with `LOAMZ_AGENTS_EMBEDDING_BASE_URL` and `LOAMZ_AGENTS_VOICE_BASE_URL` (and `_API_KEY` if it wants one).
+
 ## HTTPS
 
 Set both hostnames before generating secrets. For local testing, `.localhost` resolves to `127.0.0.1`:

@@ -40,6 +40,8 @@ pub struct OpenAiVoice {
     http: reqwest::Client,
     base: String,
     key: String,
+    /// Where transcription and speech go when they are not `OpenAI`'s (a local server with the same audio routes).
+    speech: Option<(String, String)>,
     models: VoiceModels,
 }
 
@@ -51,8 +53,23 @@ impl OpenAiVoice {
             http: reqwest::Client::new(),
             base: base.trim_end_matches('/').to_owned(),
             key,
+            speech: None,
             models,
         }
+    }
+
+    /// Sends transcription and speech to another server that speaks the same routes (`/v1/audio/transcriptions`,
+    /// `/v1/audio/speech`); live voice keys still come from the first one.
+    #[must_use]
+    pub fn speech_at(mut self, base: &str, key: String) -> Self {
+        self.speech = Some((base.trim_end_matches('/').to_owned(), key));
+        self
+    }
+
+    fn speech_target(&self) -> (&str, &str) {
+        self.speech
+            .as_ref()
+            .map_or((&self.base, &self.key), |(b, k)| (b, k))
     }
 }
 
@@ -131,9 +148,12 @@ impl Voice for OpenAiVoice {
         }
         let response = self
             .http
-            .post(format!("{}/v1/audio/transcriptions", self.base))
+            .post(format!(
+                "{}/v1/audio/transcriptions",
+                self.speech_target().0
+            ))
             .timeout(DEADLINE)
-            .bearer_auth(&self.key)
+            .bearer_auth(self.speech_target().1)
             .multipart(form)
             .send()
             .await
@@ -172,9 +192,9 @@ impl Voice for OpenAiVoice {
         }
         let response = self
             .http
-            .post(format!("{}/v1/audio/speech", self.base))
+            .post(format!("{}/v1/audio/speech", self.speech_target().0))
             .timeout(DEADLINE)
-            .bearer_auth(&self.key)
+            .bearer_auth(self.speech_target().1)
             .json(&body)
             .send()
             .await
