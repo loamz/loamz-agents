@@ -85,7 +85,7 @@ fn failed(e: VoiceError) -> Error {
 
 #[utoipa::path(
     post, path = "/api/v1/workspaces/{ws}/audio/transcriptions", operation_id = "audio_transcribe", tag = "audio", params(WorkspacePath, Recording),
-    request_body(content = Vec<u8>, content_type = "application/octet-stream", description = "The recording's bytes, at most 25 MiB."),
+    request_body(content = crate::http::Binary, content_type = "application/octet-stream", description = "The recording's bytes, at most 25 MiB."),
     summary = "Turns a recording into text.",
     responses(
         (status = 200, description = "What was said.", body = Transcript),
@@ -122,7 +122,7 @@ async fn transcribe(
     post, path = "/api/v1/workspaces/{ws}/audio/speech", operation_id = "audio_speak", tag = "audio", params(WorkspacePath), request_body = Speak,
     summary = "Speaks a text, streamed back as audio.",
     responses(
-        (status = 200, description = "The audio, in the format asked for.", body = Vec<u8>, content_type = "application/octet-stream"),
+        (status = 200, description = "The audio, in the format asked for.", body = crate::http::Binary, content_type = "application/octet-stream"),
         (status = 400, description = "No text, too long, or an unknown format.", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"),

@@ -19,6 +19,12 @@ pub struct Problem {
     pub detail: String,
 }
 
+/// Raw bytes in a request or answer (a file, a recording, speech): described as a binary string, so generated clients send and
+/// receive bytes, not a list of numbers. Only the `OpenAPI` document uses it.
+#[derive(ToSchema)]
+#[schema(value_type = String, format = Binary)]
+pub struct Binary(#[allow(dead_code)] Vec<u8>);
+
 #[derive(Default)]
 pub struct Routes {
     router: Router<Shared>,

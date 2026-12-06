@@ -103,6 +103,11 @@ async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
         refused.body
     );
     assert_eq!(refused.json()["status"], 429);
+    // Its own type, so a client knows waiting will not help.
+    assert_eq!(
+        refused.json()["type"],
+        "https://loamz.com/problems/quota-exceeded"
+    );
     assert!(
         refused.body.contains("7-day token limit"),
         "{}",

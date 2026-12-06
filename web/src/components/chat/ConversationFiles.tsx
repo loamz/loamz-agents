@@ -74,7 +74,8 @@ export function useConversationFiles({
       for (const file of picked) {
         const res = await api.PUT("/api/v1/workspaces/{ws}/files/{volume}/{path}", {
           params: { path: { ws: workspace, volume: `chat-${thread}`, path: file.name } },
-          body: [],
+          // The bytes are sent as they are; the typed body is only a placeholder for them.
+          body: "",
           bodySerializer: () => file,
           headers: { "Content-Type": "application/octet-stream" },
         });

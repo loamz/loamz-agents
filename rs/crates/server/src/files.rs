@@ -467,7 +467,7 @@ async fn list(
 }
 
 #[utoipa::path(
-    put, path = "/api/v1/workspaces/{ws}/files/{volume}/{path}", operation_id = "files_write", tag = "files", params(FilePath), request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+    put, path = "/api/v1/workspaces/{ws}/files/{volume}/{path}", operation_id = "files_write", tag = "files", params(FilePath), request_body(content = crate::http::Binary, content_type = "application/octet-stream"),
     summary = "Write a file (at most 20 MiB), replacing one of the same name. Members.",
     responses(
         (status = 204, description = "Written."),
@@ -506,7 +506,7 @@ async fn write(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/files/{volume}/{path}", operation_id = "files_read", tag = "files", params(FilePath),
     summary = "A file's bytes, as a download.",
-    responses((status = 200, description = "The bytes.", body = Vec<u8>, content_type = "application/octet-stream"), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "No such file.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The bytes.", body = crate::http::Binary, content_type = "application/octet-stream"), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "No such file.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn read(
     State(app): State<Shared>,
