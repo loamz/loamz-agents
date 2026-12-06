@@ -65,6 +65,8 @@ jobs:
         working-directory: deploy/compose/standalone
         env:
           OPENAI_API_KEY: not-a-real-key
+          CONSOLE_HOST: agents.localhost
+          KEYCLOAK_HOST: keycloak.localhost
         run: |
           ./gen-secrets.sh
           docker compose config -q

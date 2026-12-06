@@ -53,6 +53,8 @@ jobs:
         working-directory: reader
         run: |
           uv export --frozen --all-extras --no-hashes --no-emit-project -o /tmp/requirements.txt
+          # paddlepaddle-gpu comes from Paddle's own package index, not PyPI, so pip-audit cannot look it up.
+          sed -i '/^paddlepaddle-gpu==/d' /tmp/requirements.txt
           uvx pip-audit --requirement /tmp/requirements.txt --disable-pip --no-deps --strict
 
   scorecard:
