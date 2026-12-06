@@ -31,6 +31,7 @@ export function Detail({
   onRemove: () => void;
 }) {
   const connector = item.kind === "connector";
+  const isAgentTemplate = item.kind === "agent";
   const toolEntries = Object.entries(item.tools ?? {});
   const action = install ? (
     <Button variant="primary" onClick={onManage}>
@@ -38,7 +39,7 @@ export function Detail({
     </Button>
   ) : (
     <Button variant="primary" disabled={busy} onClick={onAdd}>
-      {connector ? "Connect" : "Add"}
+      {isAgentTemplate ? "Use template" : connector ? "Connect" : "Add"}
     </Button>
   );
 

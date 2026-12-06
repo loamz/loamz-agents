@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Plus, Search } from "lucide-react";
 import { Button, Input, Page, Segmented, Select, toast } from "@/src/design";
@@ -24,8 +25,10 @@ const ALL_CATEGORIES = "__all__";
 
 const TABS: { id: MarketTab; label: string }[] = [
   { id: "skills", label: "Skills" },
+  { id: "tools", label: "Tools" },
   { id: "connectors", label: "Connectors" },
   { id: "plugins", label: "Plugins" },
+  { id: "agents", label: "Agent templates" },
 ];
 
 const words: Record<MarketTab, { find: string; empty: string; none: string }> = {
@@ -33,6 +36,11 @@ const words: Record<MarketTab, { find: string; empty: string; none: string }> = 
     find: "Search skills",
     empty: "You have not added any skills yet.",
     none: "No skills match.",
+  },
+  tools: {
+    find: "Search tools",
+    empty: "You have not added any tools yet.",
+    none: "No tools match.",
   },
   connectors: {
     find: "Search connectors",
@@ -43,6 +51,11 @@ const words: Record<MarketTab, { find: string; empty: string; none: string }> = 
     find: "Search plugins",
     empty: "You have not added any plugins yet.",
     none: "No plugins match.",
+  },
+  agents: {
+    find: "Search agent templates",
+    empty: "Templates open directly in the new agent form.",
+    none: "No agent templates match.",
   },
 };
 
@@ -100,6 +113,7 @@ function Row({
 }
 
 export function MarketplaceWorkspace() {
+  const router = useRouter();
   const { workspace } = useAuth();
   const api = useAgentsApi();
 
@@ -136,7 +150,7 @@ export function MarketplaceWorkspace() {
         setError(formatProblem(installsRes.error, "We could not load your installed items. Please try again."));
         return;
       }
-      setAll(catalogRes.data.items.filter((i) => i.kind !== "agent"));
+      setAll(catalogRes.data.items);
       setCategories(catalogRes.data.categories);
       setInstalled(installsRes.data.items);
       setError("");
@@ -233,8 +247,12 @@ export function MarketplaceWorkspace() {
       setConsent(null);
     });
 
-  /** Adding from a list: a plugin or a read-only skill/tool goes in straight away; anything else asks what it may do first. */
+  /** Adding from a list: an agent template opens the New agent form; a plugin or read-only item installs straight away; anything else asks first. */
   const add = (item: Listing) => {
+    if (item.kind === "agent") {
+      router.push(`/agents/new?market=${encodeURIComponent(item.id)}`);
+      return;
+    }
     if ((item.kind === "plugin" && !item.needs) || isSimpleInstall(item)) {
       void perform(async () => {
         await installItem(item, defaultPermissions(item));
@@ -358,9 +376,10 @@ export function MarketplaceWorkspace() {
         </>
       );
     }
+    const hint = tab === "agents" ? "Templates from Loamz." : "Skills from Loamz.";
     return (
       <>
-        {heading("Built in", "Skills from Loamz.")}
+        {heading("Built in", hint)}
         {rows(pool)}
       </>
     );
