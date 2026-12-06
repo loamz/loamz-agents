@@ -27,15 +27,6 @@ jobs:
     defaults:
       run:
         working-directory: rs
-    services:
-      postgres:
-        image: postgres:19-alpine
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: agents_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       # actions/checkout v4.2.2; verified by git ls-remote tag refs/tags/v4.2.2.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -65,10 +56,6 @@ jobs:
         working-directory: .
         run: ./rs/target/debug/loamz-agents openapi | cmp - specs/agents/v1/openapi.yaml
       - name: Test on SQLite
-        run: cargo test --workspace --locked
-      - name: Test on PostgreSQL
-        env:
-          LOAMZ_TEST_POSTGRES: postgres://postgres:postgres@localhost:5432/agents_test
         run: cargo test --workspace --locked
       - name: The production feature set (PostgreSQL only, no SQLite code) compiles
         run: cargo check --locked -p loamz-agents-server --no-default-features --features postgres
@@ -102,3 +89,41 @@ jobs:
           command -v cargo-audit >/dev/null || cargo install --locked cargo-audit
           cargo deny check
           cargo audit
+
+  # PostgreSQL tests in a job of their own, so they run beside the SQLite ones instead of after them.
+  postgres:
+    name: Rust on PostgreSQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rs
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agents_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      # actions/checkout v4.2.2; verified by git ls-remote tag refs/tags/v4.2.2.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Toolchain (the one rs/rust-toolchain.toml pins)
+        run: rustup show active-toolchain
+      # actions/cache v4.2.1; verified by git ls-remote tag refs/tags/v4.2.1.
+      - uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rs/target
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-audit
+          key: rust-${{ runner.os }}-${{ hashFiles('rs/Cargo.lock', 'rs/rust-toolchain.toml') }}
+          restore-keys: rust-${{ runner.os }}-
+      - name: Test on PostgreSQL
+        env:
+          LOAMZ_TEST_POSTGRES: postgres://postgres:postgres@localhost:5432/agents_test
+        run: cargo test --workspace --locked
