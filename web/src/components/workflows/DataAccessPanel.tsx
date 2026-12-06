@@ -21,8 +21,18 @@ export function DataAccessPanel({ workflowId, version, running }: { workflowId: 
   }, [api, workspace, workflowId, version]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      const res = await api.GET("/api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access", {
+        params: { path: { ws: workspace, id: workflowId, version } },
+      });
+      if (!cancelled) setAccess(res.data ?? null);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, workflowId, version]);
 
   const decide = async (approve: boolean) => {
     if (!api) return;

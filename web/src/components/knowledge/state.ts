@@ -1,6 +1,6 @@
 import { formatTime, type ImportJob } from "@/src/lib/api";
 
-export type ImportState = ImportJob["state"];
+type ImportState = ImportJob["state"];
 
 export const importStateText: Record<ImportState, string> = {
   running: "Importing",

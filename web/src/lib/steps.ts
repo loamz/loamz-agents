@@ -2,7 +2,7 @@
 // cross wires while the new id is being typed.
 import type { Step } from "./api";
 
-export interface DraftStep {
+interface DraftStep {
   key: string;
   step: Step;
 }

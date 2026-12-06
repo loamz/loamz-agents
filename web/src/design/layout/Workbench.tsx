@@ -1,4 +1,4 @@
-import { ChevronRight, PanelLeft, Search } from "lucide-react";
+import { ChevronRight, Search } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { createContext, Fragment, useContext, useState, type MouseEvent, type ReactNode } from "react";
 import { cn } from "../cn";

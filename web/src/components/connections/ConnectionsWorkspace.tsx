@@ -48,8 +48,22 @@ export function ConnectionsWorkspace() {
   }, [api, workspace]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.GET("/api/v1/workspaces/{ws}/connections", {
+          params: { path: { ws: workspace } },
+        });
+        if (!cancelled && res.data) setConnections(res.data);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace]);
 
   const loadTools = async (connId: string) => {
     if (!api) return;

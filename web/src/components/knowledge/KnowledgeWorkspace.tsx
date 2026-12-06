@@ -151,8 +151,29 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
   }, [api, workspace, collectionId]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!api) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [cRes, dRes] = await Promise.all([
+          api.GET("/api/v1/workspaces/{ws}/collections", { params: { path: { ws: workspace } } }),
+          api.GET("/api/v1/workspaces/{ws}/collections/{id}/documents", {
+            params: { path: { ws: workspace, id: collectionId } },
+          }),
+        ]);
+        if (cancelled) return;
+        if (cRes.data) {
+          setCollection(cRes.data.find((c) => c.id === collectionId) ?? null);
+        }
+        if (dRes.data) setDocs(dRes.data);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [api, workspace, collectionId]);
 
   const handleAddDoc = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -668,22 +689,23 @@ export function KnowledgeWorkspace() {
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    setLoading(true);
-    try {
-      const res = await api.GET("/api/v1/workspaces/{ws}/collections", {
-        params: { path: { ws: workspace } },
-      });
-      if (res.data) setCollections(res.data);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, workspace]);
-
   useEffect(() => {
-    if (!selectedId) void load();
-  }, [selectedId, load]);
+    if (selectedId || !api) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await api.GET("/api/v1/workspaces/{ws}/collections", {
+          params: { path: { ws: workspace } },
+        });
+        if (!cancelled && res.data) setCollections(res.data);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, api, workspace]);
 
   if (selectedId) {
     return <CollectionDetailView collectionId={selectedId} />;

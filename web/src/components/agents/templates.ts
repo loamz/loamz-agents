@@ -1,5 +1,5 @@
 /** Starting points for an agent: what it is for and how it should work. The person still chooses its tools and what it may read. */
-export interface AgentTemplate {
+interface AgentTemplate {
   id: string;
   name: string;
   hint: string;

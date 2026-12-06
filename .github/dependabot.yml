@@ -57,6 +57,8 @@ updates:
       interval: monthly
     open-pull-requests-limit: 2
     ignore:
+      # The compiler is pinned in rs/rust-toolchain.toml; bump all three together.
+      - dependency-name: rust
       - dependency-name: "*"
         update-types: [version-update:semver-major]
     groups:
@@ -69,6 +71,8 @@ updates:
       interval: monthly
     open-pull-requests-limit: 2
     ignore:
+      # requires-python in reader/pyproject.toml caps at 3.13 (PaddlePaddle wheels).
+      - dependency-name: python
       - dependency-name: "*"
         update-types: [version-update:semver-major]
     groups:

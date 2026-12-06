@@ -102,7 +102,7 @@ const brands: Record<string, { bg: string; fg: string; letter: string }> = {
 };
 
 /** A colour for each of our own skills and tools (and the built-in ones), so they are told apart at a glance like the vendors' logos. */
-export const TONES: Record<string, string> = {
+const TONES: Record<string, string> = {
   "data-analysis": "#14b8a6",
   "web-development": "#3b82f6",
   "software-architecture": "#8b5cf6",
@@ -139,7 +139,7 @@ export const TONES: Record<string, string> = {
 };
 
 /** A rounded tile with a coloured symbol on a tint of the same colour: readable on dark and light alike. */
-export function IconTile({
+function IconTile({
   icon: Glyph,
   tone,
   size = 40,

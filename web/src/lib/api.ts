@@ -5,14 +5,12 @@ export type AgentView = components["schemas"]["AgentView"];
 export type AgentDetail = components["schemas"]["AgentDetail"];
 export type VersionView = components["schemas"]["VersionView"];
 export type NewAgent = components["schemas"]["NewAgent"];
-export type NewVersion = components["schemas"]["NewVersion"];
 export type ThreadView = components["schemas"]["ThreadView"];
 export type ThreadDetail = components["schemas"]["ThreadDetail"];
 export type MessageView = components["schemas"]["MessageView"];
-export type ToolCallView = components["schemas"]["ToolCallView"];
 export type ToolView = components["schemas"]["ToolView"];
 export type StreamEvent = components["schemas"]["StreamEvent"];
-export type Problem = components["schemas"]["Problem"];
+type Problem = components["schemas"]["Problem"];
 
 export type MeInfo = components["schemas"]["Me"];
 export type SpaceView = components["schemas"]["SpaceView"];
@@ -34,11 +32,9 @@ export type RunView = components["schemas"]["RunView"];
 export type StepView = components["schemas"]["StepView"];
 export type WaitingView = components["schemas"]["WaitingView"];
 export type DataAccessView = components["schemas"]["DataAccessView"];
-export type PinnedAgent = components["schemas"]["PinnedAgent"];
 
 export type BudgetView = components["schemas"]["BudgetView"];
 export type EntryView = components["schemas"]["EntryView"];
-export type EntryList = components["schemas"]["EntryList"];
 export type Verified = components["schemas"]["Verified"];
 export type IdentityView = components["schemas"]["IdentityView"];
 export type EraseReport = components["schemas"]["EraseReport"];
@@ -58,7 +54,6 @@ export type CatalogView = components["schemas"]["CatalogView"];
 export type SkillSummary = components["schemas"]["SkillSummary"];
 export type SkillDetail = components["schemas"]["SkillDetail"];
 
-export type MarketCatalog = components["schemas"]["Catalog"];
 export type Listing = components["schemas"]["Listing"];
 export type MarketKind = components["schemas"]["Kind"];
 export type Permission = components["schemas"]["Permission"];
@@ -66,9 +61,6 @@ export type PermissionGroup = components["schemas"]["Group"];
 export type PermissionChoice = components["schemas"]["Choice"];
 export type Trust = components["schemas"]["Trust"];
 export type Installed = components["schemas"]["Installed"];
-export type NewInstall = components["schemas"]["NewInstall"];
-export type InstallChange = components["schemas"]["InstallChange"];
-export type SpeakRequest = components["schemas"]["Speak"];
 export type Transcript = components["schemas"]["Transcript"];
 
 export function formatProblem(error: unknown, fallback = "Request failed"): string {

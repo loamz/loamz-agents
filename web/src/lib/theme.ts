@@ -1,9 +1,9 @@
-export type ThemePreference = "system" | "light" | "dark";
+type ThemePreference = "system" | "light" | "dark";
 
 const KEY = "chat.theme";
 const query = () => window.matchMedia("(prefers-color-scheme: dark)");
 
-export function themePreference(): ThemePreference {
+function themePreference(): ThemePreference {
   try {
     const v = localStorage.getItem(KEY);
     if (v === "light" || v === "dark") return v;
@@ -13,7 +13,7 @@ export function themePreference(): ThemePreference {
   return "system";
 }
 
-export function applyTheme(): void {
+function applyTheme(): void {
   if (typeof window === "undefined") return;
   const pref = themePreference();
   const dark = pref === "dark" || (pref === "system" && query().matches);
