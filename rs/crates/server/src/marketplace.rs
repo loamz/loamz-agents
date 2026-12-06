@@ -3,15 +3,21 @@
 //! writing and deleting never do unless the person says so. The catalog is data in `catalog/marketplace.json`, so a listing is added
 //! by editing that file, not code.
 
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, OnceLock},
+};
 
+use async_trait::async_trait;
 use axum::{
     Json,
     extract::{Path, Query, State},
     http::StatusCode,
 };
+use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
 use loamz_agents_stores::Install as Stored;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
@@ -429,6 +435,81 @@ async fn remove(
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Error::NotFound)
+    }
+}
+
+/// The engine tool a marketplace tool is, where the engine has one. A marketplace tool the engine does not have is not given.
+const ENGINE_TOOLS: [(&str, &str); 2] = [("web-search", "web_search"), ("read-page", "web_fetch")];
+
+const SKILLS_INTRO: &str = "\n\nThe person has these skills. When a task matches one, call use_skill with its name to load the full instructions, then follow them:\n";
+
+/// What the plain assistant gets from what the person switched on: the engine tools they allow (a group they left as ask or block
+/// is not given, because a chat has no place to ask yet), a line per skill for the system message, and the tool that loads a skill.
+pub(crate) struct Switched {
+    pub tool_names: Vec<String>,
+    pub instructions: Option<String>,
+    pub skill_tool: Option<Arc<dyn Tool>>,
+}
+
+pub(crate) async fn switched_on(app: &Shared, m: &Member) -> Result<Switched> {
+    let mut tool_names = vec![];
+    let mut skills: Vec<&'static Listing> = vec![];
+    for install in app.installs.list(&m.ws, &m.caller.subject).await? {
+        let (Some(listing), true) = (find(&install.item), install.enabled) else {
+            continue;
+        };
+        let choices = installed(install)?.permissions;
+        match listing.kind {
+            Kind::Skill => skills.push(listing),
+            Kind::Tool => {
+                let engine = ENGINE_TOOLS.iter().find(|(id, _)| *id == listing.id);
+                if let Some((_, name)) = engine
+                    && choices.get(&Group::Read) == Some(&Choice::Allow)
+                {
+                    tool_names.push((*name).to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+    let lines: Vec<String> = skills
+        .iter()
+        .map(|s| format!("- {}: {}", s.name, s.description))
+        .collect();
+    Ok(Switched {
+        tool_names,
+        instructions: (!lines.is_empty())
+            .then(|| format!("{}{}", SKILLS_INTRO.trim_start(), lines.join("\n"))),
+        skill_tool: (!skills.is_empty()).then(|| Arc::new(UseSkill(skills)) as Arc<dyn Tool>),
+    })
+}
+
+/// Loads the full instructions of a skill the person switched on.
+struct UseSkill(Vec<&'static Listing>);
+
+#[async_trait]
+impl Tool for UseSkill {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "use_skill".into(),
+            description: "Loads the full instructions of one of the person's skills, by its name."
+                .into(),
+            parameters: json!({"type": "object", "properties": {"name": {"type": "string"}},
+                "required": ["name"], "additionalProperties": false}),
+        }
+    }
+
+    async fn call(&self, arguments: Value) -> std::result::Result<String, ToolError> {
+        let wanted = arguments["name"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
+        self.0
+            .iter()
+            .find(|s| s.id == wanted || s.name.to_lowercase() == wanted)
+            .map(|s| s.instructions.clone())
+            .ok_or_else(|| ToolError("the person has not switched that skill on".into()))
     }
 }
 

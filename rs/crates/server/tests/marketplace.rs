@@ -4,7 +4,8 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{server, token};
+use common::{Mode, Server, server, server_with_web, token};
+use loamz_agents_server::web::Web;
 use serde_json::json;
 
 const M: &str = "/api/v1/workspaces/w1/marketplace";
@@ -222,4 +223,79 @@ async fn an_item_that_needs_an_account_is_refused_and_a_plugin_adds_what_it_bund
             "{inner}"
         );
     }
+}
+
+/// What the model was given for the person's first message in a new plain conversation.
+async fn first_request(s: &Server, who: &str) -> (Vec<String>, Option<String>) {
+    let caller = token(who);
+    let thread = s
+        .call(
+            "POST",
+            "/api/v1/workspaces/w1/threads",
+            Some(&caller),
+            Some(json!({"title": "t"})),
+        )
+        .await
+        .json();
+    let id = thread["id"].as_str().expect("thread").to_owned();
+    let said = s
+        .call(
+            "POST",
+            &format!("/api/v1/workspaces/w1/threads/{id}/messages"),
+            Some(&caller),
+            Some(json!({"text": "hello"})),
+        )
+        .await;
+    assert_eq!(said.status, StatusCode::OK, "{}", said.body);
+    let requests = s.requests.lock().expect("requests");
+    let request = requests.last().expect("a request");
+    let tools = request.tools.iter().map(|t| t.name.clone()).collect();
+    let system = request
+        .messages
+        .first()
+        .filter(|m| m.role == loamz_agents_kernel::Role::System)
+        .map(|m| m.text.clone());
+    (tools, system)
+}
+
+#[tokio::test]
+async fn what_a_person_switched_on_is_what_the_plain_assistant_has() {
+    let s = server_with_web(Mode::Count, Web::enabled(false, None)).await;
+    let (ana, bob) = (token("ana"), token("bob"));
+    assert_eq!(first_request(&s, "bob").await, (vec![], None));
+
+    s.call("PUT", &format!("{I}/api-testing"), Some(&ana), None)
+        .await;
+    s.call("PUT", &format!("{I}/read-page"), Some(&ana), None)
+        .await;
+    s.call("PUT", &format!("{I}/wikipedia"), Some(&ana), None)
+        .await;
+    let (tools, system) = first_request(&s, "ana").await;
+    let mut tools = tools;
+    tools.sort();
+    assert_eq!(tools, ["use_skill", "web_fetch"]);
+    assert!(system.expect("skills are listed").contains("API testing"));
+    // Someone else's installs are not hers.
+    assert_eq!(first_request(&s, "bob").await, (vec![], None));
+    assert_eq!(
+        s.call("GET", I, Some(&bob), None).await.json()["items"],
+        json!([])
+    );
+
+    // Switched off, or left to ask, it is not given: a chat has no place to ask yet.
+    s.call(
+        "PATCH",
+        &format!("{I}/api-testing"),
+        Some(&ana),
+        Some(json!({"enabled": false})),
+    )
+    .await;
+    s.call(
+        "PATCH",
+        &format!("{I}/read-page"),
+        Some(&ana),
+        Some(json!({"permissions": {"read": "ask"}})),
+    )
+    .await;
+    assert_eq!(first_request(&s, "ana").await, (vec![], None));
 }

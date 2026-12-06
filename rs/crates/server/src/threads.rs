@@ -557,17 +557,22 @@ struct Setup {
     catalogs: Vec<String>,
     knowledge: Vec<String>,
     skills: Vec<loamz_agents_stores::SkillRef>,
+    /// The tool that loads a skill the person switched on in the marketplace (the plain assistant only).
+    switched_skills: Option<Arc<dyn loamz_agents_kernel::Tool>>,
 }
 
 async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
     if thread.agent_id.is_empty() {
+        // The plain assistant has what the person switched on in the marketplace.
+        let on = crate::marketplace::switched_on(app, m).await?;
         return Ok(Setup {
             agent: RunAgent::default(),
-            instructions: None,
-            tool_names: vec![],
+            instructions: on.instructions,
+            tool_names: on.tool_names,
             catalogs: vec![],
             knowledge: vec![],
             skills: vec![],
+            switched_skills: on.skill_tool,
         });
     }
     let agent = app
@@ -600,6 +605,7 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
         catalogs: v.catalogs,
         knowledge: v.knowledge,
         skills: v.skills,
+        switched_skills: None,
     })
 }
 
@@ -649,6 +655,7 @@ async fn send(
         )
         .await?
     };
+    tools.extend(setup.switched_skills.take());
     if let Some(instructions) = &mut setup.instructions
         && let Some(tool) =
             crate::skills::for_run(&app.skills, &m.ws, &setup.skills, instructions).await?
