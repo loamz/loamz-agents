@@ -56,7 +56,7 @@ fn policy(settings: &Settings) -> Result<HeaderValue, String> {
     }
     let framed_by = settings.frame_origins.join(" ");
     HeaderValue::from_str(&format!(
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
+        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; \
          font-src 'self' data:; connect-src 'self' {provider}; object-src 'none'; base-uri 'none'; frame-ancestors 'self' {framed_by}"
     ))
     .map_err(|e| e.to_string())
