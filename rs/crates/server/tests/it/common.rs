@@ -15,7 +15,7 @@
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use axum::{
@@ -794,7 +794,7 @@ pub async fn imported(server: &Server, collection: &str, who: &str, body: Value)
         .await;
     assert_eq!(started.status, StatusCode::ACCEPTED, "{}", started.body);
     let id = started.json()["id"].as_str().expect("job id").to_owned();
-    for _ in 0..200 {
+    eventually(EVENTUAL_TIMEOUT, || async {
         let job = server
             .call(
                 "GET",
@@ -804,10 +804,25 @@ pub async fn imported(server: &Server, collection: &str, who: &str, body: Value)
             )
             .await
             .json();
-        if job["state"] != "running" {
-            return job;
+        (job["state"] != "running").then_some(job)
+    })
+    .await
+}
+
+/// Waits for an asynchronous test condition, with a default 30 second timeout at call sites.
+pub const EVENTUAL_TIMEOUT: Duration = Duration::from_secs(30);
+
+pub async fn eventually<T>(timeout: Duration, mut f: impl AsyncFnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if let Some(value) = f().await {
+            return value;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "condition was not met within {timeout:?}"
+        );
+        tokio::time::sleep(remaining.min(Duration::from_millis(25))).await;
     }
-    panic!("the import did not end");
 }

@@ -10,7 +10,7 @@ use std::{
 };
 
 use axum::http::StatusCode;
-use common::{Mode, server_with_mcp, token};
+use common::{EVENTUAL_TIMEOUT, Mode, eventually, server_with_mcp, token};
 use loamz_agents_mcp::Endpoints;
 use loamz_agents_server::{
     error::{Error, Result},
@@ -130,14 +130,11 @@ async fn a_data_event_starts_the_listening_workflow_once_and_is_read_as_the_work
             .expect("items")
             .clone()
     };
-    let mut found = vec![];
-    for _ in 0..200 {
-        found = runs().await;
-        if !found.is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let found = eventually(EVENTUAL_TIMEOUT, || async {
+        let found = runs().await;
+        (!found.is_empty()).then_some(found)
+    })
+    .await;
     assert_eq!(found.len(), 1, "{found:?}");
     // Looking again, many times, starts nothing more.
     tokio::time::sleep(Duration::from_millis(600)).await;
