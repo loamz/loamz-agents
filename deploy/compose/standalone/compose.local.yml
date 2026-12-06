@@ -1,0 +1,48 @@
+# Embeddings and speech on this machine instead of OpenAI (chat stays on the model in compose.yml):
+#
+#   docker compose -f compose.yml -f compose.local.yml up -d --build
+#
+# Embeddings: Hugging Face text-embeddings-inference. Transcription and speech: speaches (faster-whisper and Kokoro). Both speak
+# the OpenAI routes, so the server needs no other code. The first start downloads the models (about 1.5 GB), then it is offline.
+# Vectors of different models are never compared, so documents indexed with OpenAI are indexed again.
+# Live voice (the realtime key) is OpenAI's only and still needs a real key.
+services:
+  embeddings:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.8
+    command: ["--model-id", "BAAI/bge-small-en-v1.5", "--port", "80"]
+    volumes: [embeddings-cache:/data]
+    # edge too: the first start downloads the model from Hugging Face (internal has no way out).
+    networks: [internal, edge]
+    restart: unless-stopped
+
+  speech:
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    volumes: [speech-cache:/home/ubuntu/.cache/huggingface/hub]
+    networks: [internal, edge]
+    restart: unless-stopped
+
+  # One-shot: asks speech to fetch the two models (it keeps them in the volume, so later starts do nothing).
+  speech-models:
+    image: curlimages/curl:8.11.1
+    depends_on: [speech]
+    networks: [internal]
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        until curl -fs http://speech:8000/health >/dev/null; do sleep 2; done
+        curl -fsS -X POST http://speech:8000/v1/models/Systran/faster-whisper-small
+        curl -fsS -X POST http://speech:8000/v1/models/speaches-ai/Kokoro-82M-v1.0-ONNX
+
+  agents:
+    environment:
+      LOAMZ_AGENTS_EMBEDDING_BASE_URL: http://embeddings:80
+      LOAMZ_AGENTS_EMBEDDING_MODEL: BAAI/bge-small-en-v1.5
+      LOAMZ_AGENTS_VOICE_BASE_URL: http://speech:8000
+      LOAMZ_AGENTS_TRANSCRIBE_MODEL: Systran/faster-whisper-small
+      LOAMZ_AGENTS_SPEECH_MODEL: speaches-ai/Kokoro-82M-v1.0-ONNX
+      LOAMZ_AGENTS_SPEECH_VOICE: af_heart
+
+volumes:
+  embeddings-cache:
+  speech-cache:

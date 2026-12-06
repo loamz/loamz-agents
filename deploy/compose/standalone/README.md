@@ -10,7 +10,17 @@ cd deploy/compose/standalone
 docker compose up -d --build
 ```
 
+Models: chat `gpt-5.4-mini`, embeddings `text-embedding-3-small`; change them with `MODEL=` and `EMBEDDING_MODEL=` in `.env`. The OpenAI key is read from `OPENAI_API_KEY=` in `.env` when set, otherwise from `secrets/openai_api_key`. After editing either, `docker compose up -d`.
+
 Open <http://localhost:8001> and sign in as `admin`. The password is in `secrets/admin_password`.
+
+## Local embeddings and speech
+
+```sh
+docker compose -f compose.yml -f compose.local.yml up -d --build
+```
+
+Embeddings run on Hugging Face text-embeddings-inference (`BAAI/bge-small-en-v1.5`) and transcription and speech on speaches (faster-whisper small, Kokoro voice `af_heart`), both on this machine and both speaking the OpenAI routes. The first start downloads about 1.5 GB; after that no call leaves the machine for them. Chat still uses the OpenAI key. Documents indexed before are indexed again, because vectors of different models are never compared. Live voice (the realtime key) is OpenAI's only. Use another local server with `LOAMZ_AGENTS_EMBEDDING_BASE_URL` and `LOAMZ_AGENTS_VOICE_BASE_URL` (and `_API_KEY` if it wants one).
 
 ## HTTPS
 

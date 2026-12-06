@@ -136,3 +136,49 @@ async fn a_live_voice_key_names_the_model_and_a_bad_key_is_the_providers_refusal
         Err(VoiceError::Unavailable(ref m)) if m.contains("refused the key")
     ));
 }
+
+#[tokio::test]
+async fn transcription_and_speech_can_go_to_a_local_server_while_live_keys_stay_with_the_first() {
+    let local = serve(
+        Router::new()
+            .route(
+                "/v1/audio/transcriptions",
+                post(|h: HeaderMap| async move {
+                    assert_eq!(h["authorization"], "Bearer local");
+                    Json(json!({"text": "from the local server"}))
+                }),
+            )
+            .route(
+                "/v1/audio/speech",
+                post(|h: HeaderMap| async move {
+                    assert_eq!(h["authorization"], "Bearer local");
+                    (StatusCode::OK, Bytes::from_static(b"RIFFwav"))
+                }),
+            ),
+    )
+    .await;
+    let remote = serve(Router::new().route(
+        "/v1/realtime/client_secrets",
+        post(|h: HeaderMap| async move {
+            assert_eq!(h["authorization"], "Bearer remote");
+            Json(json!({"value": "ek_1", "expires_at": 1}))
+        }),
+    ))
+    .await;
+    let voice = OpenAiVoice::new(&remote, "remote".into(), VoiceModels::default())
+        .speech_at(&local, "local".into());
+    let hints = Hints::default();
+    assert_eq!(
+        voice
+            .transcribe(b"RIFFdata".to_vec(), "a.webm", &hints)
+            .await
+            .expect("text"),
+        "from the local server"
+    );
+    let say = Say {
+        text: "hello".into(),
+        ..Say::default()
+    };
+    assert!(voice.speak(&say).await.is_ok());
+    assert!(voice.realtime(None, None).await.is_ok());
+}

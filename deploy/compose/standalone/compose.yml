@@ -105,6 +105,8 @@ services:
       LOAMZ_AGENTS_OIDC_DISCOVERY_URL: http://keycloak:8080/realms/loamz
       LOAMZ_AGENTS_OIDC_AUDIENCE: loamz-agents
       LOAMZ_AGENTS_ADMINS: ${ADMIN_SUBJECT:?run ./gen-secrets.sh}
+      # A key in .env (OPENAI_API_KEY=...) wins; when it is empty the server reads the secret file instead.
+      LOAMZ_AGENTS_OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       LOAMZ_AGENTS_OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
       LOAMZ_AGENTS_OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
       LOAMZ_AGENTS_MODEL: ${MODEL:-gpt-5.4-mini}

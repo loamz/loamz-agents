@@ -81,6 +81,28 @@ async fn main() -> ExitCode {
     }
 }
 
+/// Embeddings: `OpenAI`'s, or, with `LOAMZ_AGENTS_EMBEDDING_BASE_URL`, a local server that speaks `/v1/embeddings` (for example
+/// text-embeddings-inference). Vectors of different models are never compared, so changing it means indexing again.
+fn embedder(base: &str, key: &str) -> Result<OpenAiEmbedder, String> {
+    let model =
+        setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
+    let base = setting("LOAMZ_AGENTS_EMBEDDING_BASE_URL").unwrap_or_else(|| base.to_owned());
+    let key = secret("LOAMZ_AGENTS_EMBEDDING_API_KEY")?.unwrap_or_else(|| key.to_owned());
+    Ok(OpenAiEmbedder::new(&base, key, &model))
+}
+
+/// Speech: `OpenAI`'s, or, with `LOAMZ_AGENTS_VOICE_BASE_URL`, a local server for transcription and speech (live keys stay `OpenAI`'s).
+fn voice(base: &str, key: &str, models: VoiceModels) -> Result<OpenAiVoice, String> {
+    let voice = OpenAiVoice::new(base, key.to_owned(), models);
+    Ok(match setting("LOAMZ_AGENTS_VOICE_BASE_URL") {
+        Some(local) => voice.speech_at(
+            &local,
+            secret("LOAMZ_AGENTS_VOICE_API_KEY")?.unwrap_or_else(|| key.to_owned()),
+        ),
+        None => voice,
+    })
+}
+
 /// Loamz Data, when it is configured: `LOAMZ_AGENTS_DATA_URL` and the client this server exchanges a person's token with.
 /// The speech models and voices, where the installation names its own.
 fn voice_models() -> VoiceModels {
@@ -269,8 +291,7 @@ async fn serve() -> Result<(), String> {
     };
     // A run holds back the most it could write: every step at the longest answer.
     let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
-    let embedding_model =
-        setting("LOAMZ_AGENTS_EMBEDDING_MODEL").unwrap_or_else(|| "text-embedding-3-small".into());
+    let embedder = embedder(&base, &key)?;
     let local = data.is_none().then(|| Local {
         directory: Directory::new(db.clone()),
         admins,
@@ -289,7 +310,7 @@ async fn serve() -> Result<(), String> {
             store: Knowledge::new(db.clone()),
             imports: Imports::new(db.clone()),
             importing: Arc::new(tokio::sync::Semaphore::new(2)),
-            embedder: Arc::new(OpenAiEmbedder::new(&base, key.clone(), &embedding_model)),
+            embedder: Arc::new(embedder),
         },
         mcp: Arc::new(loamz_agents_server::mcp::Mcp::configured(
             Connections::new(db.clone()),
@@ -311,7 +332,7 @@ async fn serve() -> Result<(), String> {
         files,
         local_files,
         code,
-        voice: Arc::new(OpenAiVoice::new(&base, key.clone(), voice_models())),
+        voice: Arc::new(voice(&base, &key, voice_models())?),
         model: Arc::new(OpenAi::new(&base, key, &model)),
         verifier,
         limits,
