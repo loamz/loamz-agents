@@ -1,5 +1,5 @@
 #![allow(clippy::expect_used, clippy::too_many_lines)]
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{Mode, imported, server_with, token};

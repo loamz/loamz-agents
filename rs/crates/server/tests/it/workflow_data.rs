@@ -2,7 +2,7 @@
 //! they were then, and never as the person.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
-mod common;
+use crate::common;
 
 use std::{
     collections::HashMap,

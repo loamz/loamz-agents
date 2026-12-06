@@ -1,7 +1,7 @@
 //! The marketplace: a read-only catalog everyone in a workspace sees, and each person's own installs.
 #![allow(clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{Mode, Server, server, server_with_web, token};

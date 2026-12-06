@@ -1,7 +1,7 @@
 //! Data's events start the workflows that listen: read as the workspace's identity, each once, and nobody can fake one.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
-mod common;
+use crate::common;
 
 use std::{
     collections::HashMap,

@@ -1,7 +1,7 @@
 //! The audit trail over the API: only an admin reads it, it pages, and it says the chain is whole.
 #![allow(clippy::expect_used, clippy::too_many_lines)]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{server, token};

@@ -2,7 +2,7 @@
 //! erasing the person takes both. The sandbox itself is tried against real gVisor in `loamz-sandbox`.
 #![allow(clippy::expect_used, clippy::too_many_lines)]
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 

@@ -10,7 +10,7 @@
     clippy::unnecessary_literal_bound
 )]
 
-mod common;
+use crate::common;
 
 use axum::http::StatusCode;
 use common::{Server, server, token};

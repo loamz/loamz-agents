@@ -2,7 +2,7 @@
 //! outside its folder.
 #![allow(clippy::expect_used)]
 
-mod common;
+use crate::common;
 
 use axum::{
     Router,
