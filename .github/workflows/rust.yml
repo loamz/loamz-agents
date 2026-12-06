@@ -37,10 +37,12 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      # actions/checkout v4.2.2; verified by git ls-remote tag refs/tags/v4.2.2.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Toolchain (the one rs/rust-toolchain.toml pins)
         run: rustup show active-toolchain
-      - uses: actions/cache@v4
+      # actions/cache v4.2.1; verified by git ls-remote tag refs/tags/v4.2.1.
+      - uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f
         with:
           path: |
             ~/.cargo/registry
@@ -57,6 +59,11 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build the server OpenAPI binary
+        run: cargo build --locked -p loamz-agents-server
+      - name: Committed OpenAPI is generated
+        working-directory: .
+        run: ./rs/target/debug/loamz-agents openapi | cmp - specs/agents/next/openapi.yaml
       - name: Test on SQLite
         run: cargo test --workspace --locked
       - name: Test on PostgreSQL

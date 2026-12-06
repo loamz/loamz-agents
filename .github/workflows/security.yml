@@ -43,6 +43,7 @@ jobs:
           deny-licenses: AGPL-3.0-only, AGPL-3.0-or-later, SSPL-1.0
 
   audit:
+    # Python-only: uv/pip-audit die with uv.lock and the Python export; remove this job when Python is deleted.
     name: Known vulnerabilities in locked dependencies
     runs-on: ubuntu-latest
     steps:

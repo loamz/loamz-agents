@@ -69,6 +69,7 @@ jobs:
 
   # ── Style and architecture: ruff, and the import contracts in .importlinter ─
   lint:
+    # Python-only: remove this job when the Python source and uv workspace are deleted.
     name: Lint and import contracts
     needs: changes
     if: needs.changes.outputs.python == 'true'
@@ -89,6 +90,7 @@ jobs:
 
   # ── Python distributions in the uv workspace (one lock, Python 3.14) ──────
   python:
+    # Python-only: remove this matrix job when loamz-runtime and loamz-agents-server move to Rust.
     name: Python / ${{ matrix.name }}
     needs: changes
     if: needs.changes.outputs.python == 'true'
@@ -145,6 +147,7 @@ jobs:
 
   # ── Tests that need Docker (SeaweedFS, Iceberg catalog, pgvector, models) ──
   integration:
+    # Python-era integration: delete this job with make test-slow and the Python Docker tests.
     name: Server integration
     needs: changes
     if: >-
