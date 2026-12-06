@@ -10,6 +10,8 @@ cd deploy/compose/standalone
 docker compose up -d --build
 ```
 
+Models: chat `gpt-5.4-mini`, embeddings `text-embedding-3-small`; change them with `MODEL=` and `EMBEDDING_MODEL=` in `.env`. The OpenAI key is read from `OPENAI_API_KEY=` in `.env` when set, otherwise from `secrets/openai_api_key`. After editing either, `docker compose up -d`.
+
 Open <http://localhost:8001> and sign in as `admin`. The password is in `secrets/admin_password`.
 
 ## HTTPS
