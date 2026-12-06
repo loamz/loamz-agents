@@ -13,7 +13,7 @@
 | A.8.9 Configuration | Chart and Terraform as code, reviewed in pull requests | Repo, Product | `deploy/` |
 | A.8.10 Information deletion | Erasure, retention, legal hold | Product | |
 | A.8.11 Data masking | Column masks and row filters | Product | |
-| A.8.13 Backup | Managed backups, versioning, restore drill | Product, Repo | `disaster-recovery.md` |
+| A.8.13 Backup | Managed backups, versioning, manual restore drill | Product, Repo | `disaster-recovery.md` |
 | A.8.14 Redundancy | Replicas, standby controller, multi-AZ | Product | `operations.md` |
 | A.8.15 Logging | Hash-chained audit log, structured logs, traces | Product | |
 | A.8.16 Monitoring | Metrics, alerts, probes | Product | |

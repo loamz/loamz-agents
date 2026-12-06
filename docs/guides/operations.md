@@ -30,8 +30,7 @@
 - Audit events stream to a SIEM through `audit-events:export`.
 
 ## Backup and restore
-See [disaster-recovery.md](disaster-recovery.md): what to back up, the restore order, the recovery objectives and the
-weekly restore drill.
+See [disaster-recovery.md](disaster-recovery.md): what to back up, the restore order, and the recovery objectives.
 
 ## Upgrades
 - Versions are tags: `cell-vX.Y.Z` images.
