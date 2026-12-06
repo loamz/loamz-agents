@@ -1,0 +1,23 @@
+[package]
+name = "loamz-agents-kernel"
+description = "Loamz Agents: the agent loop and the contracts it runs against. Knows no database, no web, no vendor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-stream = "0.3"
+async-trait = "0.1"
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["time"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time"] }

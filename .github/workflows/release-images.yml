@@ -48,7 +48,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { image: loamz-agents, file: deploy/docker/loamz-agents.Dockerfile }
+          - { image: loamz-agents, file: rs/Dockerfile }
     permissions:
       contents: read
       packages: write

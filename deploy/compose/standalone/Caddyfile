@@ -1,0 +1,20 @@
+{
+	http_port {$PORT_HTTP}
+	https_port {$PORT_HTTPS}
+}
+
+http://{$CONSOLE_HOST}:{$PORT_HTTP} {
+	redir https://{$CONSOLE_HOST}:{$PORT_HTTPS}{uri} permanent
+}
+
+http://{$KEYCLOAK_HOST}:{$PORT_HTTP} {
+	redir https://{$KEYCLOAK_HOST}:{$PORT_HTTPS}{uri} permanent
+}
+
+{$CONSOLE_HOST} {
+	reverse_proxy agents:8001
+}
+
+{$KEYCLOAK_HOST} {
+	reverse_proxy keycloak:8080
+}

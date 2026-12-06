@@ -1,0 +1,9 @@
+# Two advisories are in the lockfile but not in what ships. `cargo deny check` (which looks at the production graph) is the gate
+# for what ships; these are named here so `cargo audit`, which reads the whole lockfile, stays quiet about them and loud about the rest.
+[advisories]
+ignore = [
+    # libsqlite3-sys: the SQLite feature is for development and tests; a production build is PostgreSQL only and has no SQLite code.
+    "RUSTSEC-2026-0459",
+    # rsa (Marvin timing attack): only the tests use it, to sign tokens for the fake Keycloak.
+    "RUSTSEC-2023-0071",
+]

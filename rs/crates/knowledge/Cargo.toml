@@ -1,0 +1,18 @@
+[package]
+name = "loamz-agents-knowledge"
+description = "Loamz Agents: finding the right passages. Chunking, ranking and the contracts for embedding and indexing. Pure."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1"
+thiserror = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt"] }

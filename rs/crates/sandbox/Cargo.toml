@@ -1,0 +1,45 @@
+[package]
+name = "loamz-sandbox"
+description = "The Loamz Python session service, isolated by gVisor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[features]
+default = ["service"]
+# The service itself (Linux only). A caller that only talks to it builds without this.
+service = ["dep:axum", "dep:rustix", "dep:sha2", "dep:subtle", "dep:tracing-subscriber", "dep:uuid", "tokio/fs", "tokio/io-util", "tokio/macros", "tokio/net", "tokio/process", "tokio/rt-multi-thread", "tokio/signal", "tokio/sync", "tokio/time"]
+
+[[bin]]
+name = "loamz-sandbox"
+path = "src/main.rs"
+required-features = ["service"]
+
+[[test]]
+name = "contract"
+required-features = ["service"]
+
+[[test]]
+name = "gvisor"
+required-features = ["service"]
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1"
+axum = { version = "0.8", optional = true }
+reqwest = { workspace = true, features = ["json"] }
+rustix = { version = "1.1", features = ["fs", "mount", "process"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = { version = "0.10", optional = true }
+subtle = { version = "2.6", optional = true }
+thiserror = "2"
+tokio = { version = "1" }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"], optional = true }
+utoipa = { version = "6", features = ["yaml"] }
+uuid = { version = "1", features = ["v4"], optional = true }

@@ -1,0 +1,35 @@
+[package]
+name = "loamz-agents-stores"
+description = "Loamz Agents: what is kept, in SQLite or PostgreSQL with the same SQL."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# SQLite is for development, tests and a single-person setup; a production build is PostgreSQL only and does not contain SQLite's C code
+# (`cargo build --release --no-default-features --features postgres`).
+default = ["sqlite", "postgres"]
+sqlite = ["sqlx/sqlite"]
+# TLS to the database, trusting the system's certificate store (where an organization puts its own authority).
+postgres = ["sqlx/postgres", "sqlx/tls-rustls-ring-native-roots"]
+
+[dependencies]
+loamz-agents-knowledge = { path = "../knowledge" }
+loamz-agents-kernel = { path = "../kernel" }
+async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "migrate", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "sqlite"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

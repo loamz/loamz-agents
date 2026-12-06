@@ -36,19 +36,7 @@ What can be lost, how to bring it back, and how we prove it works.
 Changes made between the recovery point and the failure are lost; the audit log shows where it ends.
 
 ## The drill
-`deploy/scripts/restore_drill.py` takes a real backup of the catalog database, restores it into a scratch database, and
-checks the copy with the application's own code: every governed table has the same number of rows, the audit hash chain
-verifies, and an altered audit event is detected. It prints the time of each step and fails loudly on any mismatch.
+There is no automated restore drill for the Rust server yet. Until there is, do it by hand before an audit or a change window: `pg_dump` the database, `pg_restore` it into a scratch database of the same major version, start the server on it, and check that the agents, threads and audit log are all there.
 
-- **Scheduled:** the `Restore drill` workflow runs it every week against a seeded database and publishes the timings in
-  the run summary. A failing run is the signal that backups can no longer be trusted.
-- **On your cell:** run it against a restored copy or a read replica before an audit or a change window:
-
-  ```bash
-  uv run --package loamz-server python deploy/scripts/restore_drill.py \
-      --source postgresql://…/loamz_data --admin postgresql://…/postgres --prove-detection
-  ```
-
-  Use `pg_dump` and `pg_restore` of the server's major version.
 - A full-cell exercise (steps 1 to 6 in a second region) is the operator's to schedule at least twice a year; record the
   time it took against the objectives above.

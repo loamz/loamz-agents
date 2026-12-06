@@ -1,0 +1,186 @@
+//! Who is calling: a token of the configured `OpenID` provider (Keycloak, or any that signs RS256 access tokens for our audience),
+//! checked against its published keys. Exactly RS256 (never the algorithm a token asks for, which is how
+//! forged tokens get accepted), the issuer and this service's audience, and an expiry.
+
+use std::{collections::HashMap, sync::RwLock, time::Duration};
+
+use axum::{extract::FromRequestParts, http::request::Parts};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
+use serde::Deserialize;
+
+use crate::{error::Error, state::Shared};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Caller {
+    pub subject: String,
+    pub name: String,
+    /// The bearer token itself, kept to act for the person against Data (C2).
+    pub token: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum AuthError {
+    Invalid,
+    UnknownKey,
+}
+
+#[derive(Deserialize)]
+struct Claims {
+    sub: String,
+    name: Option<String>,
+    preferred_username: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawSet {
+    keys: Vec<RawKey>,
+}
+
+#[derive(Deserialize)]
+struct RawKey {
+    kid: Option<String>,
+    kty: String,
+    #[serde(rename = "use")]
+    usage: Option<String>,
+    n: Option<String>,
+    e: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Discovery {
+    jwks_uri: String,
+}
+
+pub struct Verifier {
+    issuer: String,
+    /// Where this server fetches the provider's discovery document from: the issuer's address unless it reaches it another way.
+    discovery: String,
+    audience: String,
+    http: reqwest::Client,
+    keys: RwLock<HashMap<String, (String, String)>>,
+}
+
+impl Verifier {
+    #[must_use]
+    pub fn new(issuer: &str, audience: &str) -> Self {
+        Self {
+            // Compared with a token's `iss` exactly as given: some providers end theirs with a slash.
+            issuer: issuer.to_owned(),
+            discovery: issuer.to_owned(),
+            audience: audience.to_owned(),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap_or_default(),
+            keys: RwLock::new(HashMap::new()),
+        }
+    }
+
+    /// Fetches the keys from `base` instead: a provider that people reach at one address and this server at another (an internal
+    /// network). Tokens are still checked against the issuer as people see it.
+    #[must_use]
+    pub fn discovering_at(mut self, base: &str) -> Self {
+        base.clone_into(&mut self.discovery);
+        self
+    }
+
+    /// Takes the realm's signing keys from a JWKS document.
+    pub fn set_keys(&self, json: &str) -> Result<(), AuthError> {
+        let set: RawSet = serde_json::from_str(json).map_err(|_| AuthError::Invalid)?;
+        let mut keys = HashMap::new();
+        for k in set.keys {
+            if k.kty == "RSA"
+                && k.usage.as_deref().is_none_or(|u| u == "sig")
+                && let (Some(kid), Some(n), Some(e)) = (k.kid, k.n, k.e)
+            {
+                keys.insert(kid, (n, e));
+            }
+        }
+        *self.keys.write().map_err(|_| AuthError::Invalid)? = keys;
+        Ok(())
+    }
+
+    /// Fetches the realm's keys (its discovery document names where).
+    pub async fn refresh(&self) -> Result<(), String> {
+        let found: Discovery = self
+            .http
+            .get(format!(
+                "{}/.well-known/openid-configuration",
+                self.discovery.trim_end_matches('/')
+            ))
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .json()
+            .await
+            .map_err(|e| e.to_string())?;
+        let text = self
+            .http
+            .get(found.jwks_uri)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .text()
+            .await
+            .map_err(|e| e.to_string())?;
+        self.set_keys(&text)
+            .map_err(|_| "the realm's keys are not readable".to_owned())
+    }
+
+    fn key(&self, kid: &str) -> Option<DecodingKey> {
+        let keys = self.keys.read().ok()?;
+        let (n, e) = keys.get(kid)?;
+        DecodingKey::from_rsa_components(n, e).ok()
+    }
+
+    /// The caller a token names, or why it is refused.
+    pub fn verify(&self, token: &str) -> Result<Caller, AuthError> {
+        let header = decode_header(token).map_err(|_| AuthError::Invalid)?;
+        if header.alg != Algorithm::RS256 {
+            return Err(AuthError::Invalid);
+        }
+        let key = self
+            .key(&header.kid.ok_or(AuthError::Invalid)?)
+            .ok_or(AuthError::UnknownKey)?;
+        let mut rules = Validation::new(Algorithm::RS256);
+        rules.set_issuer(&[&self.issuer]);
+        rules.set_audience(&[&self.audience]);
+        rules.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+        let c = decode::<Claims>(token, &key, &rules)
+            .map_err(|_| AuthError::Invalid)?
+            .claims;
+        if c.sub.is_empty() || c.sub.len() > 128 {
+            return Err(AuthError::Invalid);
+        }
+        Ok(Caller {
+            name: c.name.or(c.preferred_username).unwrap_or_default(),
+            subject: c.sub,
+            token: token.to_owned(),
+        })
+    }
+}
+
+impl FromRequestParts<Shared> for Caller {
+    type Rejection = Error;
+
+    async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Result<Self, Error> {
+        let token = parts
+            .headers
+            .get(axum::http::header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .ok_or(Error::Unauthorized)?;
+        match app.verifier.verify(token) {
+            Ok(caller) => Ok(caller),
+            Err(AuthError::UnknownKey) => {
+                // A key may have been rotated: look again, once, then decide.
+                if app.verifier.refresh().await.is_ok() {
+                    app.verifier.verify(token).map_err(|_| Error::Unauthorized)
+                } else {
+                    Err(Error::Unauthorized)
+                }
+            }
+            Err(AuthError::Invalid) => Err(Error::Unauthorized),
+        }
+    }
+}

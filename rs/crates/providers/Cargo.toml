@@ -1,0 +1,27 @@
+[package]
+name = "loamz-agents-providers"
+description = "Loamz Agents: the model vendors, each a thin client over the vendor's REST API behind the kernel's `Model` trait."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.22"
+loamz-agents-kernel = { path = "../kernel" }
+loamz-agents-knowledge = { path = "../knowledge" }
+async-stream = "0.3"
+async-trait = "0.1"
+futures-util = "0.3"
+reqwest = { workspace = true, features = ["json", "stream", "multipart"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }

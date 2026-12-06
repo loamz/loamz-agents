@@ -1,0 +1,19 @@
+[package]
+name = "loamz-agents-workflows"
+description = "Loamz Agents: what a workflow is and what runs next. Pure: no database, no web, no vendor."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+minijinja = "2"
+petgraph = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+utoipa = "6"

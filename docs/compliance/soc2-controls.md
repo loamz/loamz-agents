@@ -9,7 +9,7 @@ organization must provide it (policy, people, evidence); nothing here substitute
 | CC1 Control environment | Code of conduct, contribution rules, code owners | Repo; Org for governance, roles, background checks | `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `.github/CODEOWNERS` |
 | CC2 Communication | Security policy and reporting channel, `security.txt`, documented architecture and operations | Repo; Org for customer notices | `SECURITY.md`, `/.well-known/security.txt`, `docs/` |
 | CC3 Risk assessment | Threat-relevant automated analysis on every change | Repo; Org for the risk register | CodeQL, dependency review (`security.yml`) |
-| CC4 Monitoring | Weekly vulnerability audit and scorecard; request metrics and alerts; restore drill | Repo, Product | `security.yml`, `/metrics` with alert rules, `restore-drill.yml` |
+| CC4 Monitoring | Weekly vulnerability audit and scorecard; request metrics and alerts| Repo, Product | `security.yml`, `/metrics` with alert rules |
 | CC5 Control activities | Import contracts, typed APIs, versioned contract tests | Repo | `.importlinter`, `specs/*/v1`, contract drift tests |
 | CC6.1 Logical access | OIDC authentication; owners, grants, row filters and column masks; tenant isolation; delegated tokens limited to scopes | Product | `security.md` |
 | CC6.2 Provisioning | SCIM user and group provisioning; deactivation disables sign-in | Product; Org for joiner/mover/leaver process | `scim.md` |

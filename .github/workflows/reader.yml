@@ -1,0 +1,33 @@
+name: Reader
+
+# The document reader (`reader/`, Python 3.13: PaddlePaddle). The Paddle models are not downloaded here; their tests are skipped.
+on:
+  pull_request:
+    paths: ["reader/**", ".github/workflows/reader.yml"]
+  push:
+    branches: [main]
+    paths: ["reader/**", ".github/workflows/reader.yml"]
+
+concurrency:
+  group: reader-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  reader:
+    name: Reader
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: reader
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - run: uv sync --frozen --extra test
+      - run: uv run --frozen pytest -q -n 4

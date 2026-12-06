@@ -1,0 +1,35 @@
+# Loamz Agents
+
+Standalone agents server, PostgreSQL, Keycloak and document reader. Docker Compose and an OpenAI API key are required.
+
+## HTTP on this machine
+
+```sh
+cd deploy/compose/standalone
+./gen-secrets.sh
+docker compose up -d --build
+```
+
+Open <http://localhost:8001> and sign in as `admin`. The password is in `secrets/admin_password`.
+
+## HTTPS
+
+Set both hostnames before generating secrets. For local testing, `.localhost` resolves to `127.0.0.1`:
+
+```sh
+CONSOLE_HOST=agents.localhost KEYCLOAK_HOST=keycloak.localhost ./gen-secrets.sh
+docker compose -f compose.yml -f compose.https.yml up -d --build
+```
+
+Open <https://agents.localhost>. Caddy obtains certificates automatically. If ports 80 or 443 are busy, set `PORT_HTTP` and `PORT_HTTPS` before generating secrets and include the HTTPS port in the browser URL. For public hostnames, point DNS to this machine and allow inbound ports 80 and 443 before starting.
+
+To trust Caddy's local CA when using curl:
+
+```sh
+docker cp "$(docker compose -f compose.yml -f compose.https.yml ps -q caddy)":/data/caddy/pki/authorities/local/root.crt /tmp/loamz-caddy-root.crt
+curl --cacert /tmp/loamz-caddy-root.crt https://agents.localhost/healthz
+```
+
+Keycloak imports its realm once. Choose the HTTPS hostnames before the first start; changing them later requires updating the `loamz-console` client's redirect URI in Keycloak.
+
+`docker compose down` keeps data. Add `-v` to delete volumes; remove `secrets/` and `.env` to start over.

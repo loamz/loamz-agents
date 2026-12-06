@@ -1,0 +1,15 @@
+# For checking the stack without a vendor account: a canned model in place of the real one. Not for use.
+#   docker compose -f compose.yml -f check/compose.check.yml up -d --build
+services:
+  stub-model:
+    image: python:3.13-slim
+    user: "65534:65534"
+    command: ["python", "/app/stub-model.py"]
+    volumes:
+      - ./check/stub-model.py:/app/stub-model.py:ro
+    networks: [internal]
+  agents:
+    environment:
+      LOAMZ_AGENTS_OPENAI_BASE_URL: http://stub-model:8080
+    depends_on:
+      stub-model: { condition: service_started }

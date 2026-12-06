@@ -1,0 +1,55 @@
+{
+  "realm": "loamz",
+  "displayName": "Loamz",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "clients": [
+    {
+      "clientId": "loamz-console",
+      "name": "Loamz Agents console",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["${CONSOLE_URL}/auth/callback"],
+      "webOrigins": ["${CONSOLE_URL}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${CONSOLE_URL}/"
+      },
+      "protocolMappers": [
+        {
+          "name": "loamz-agents audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "loamz-agents",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "${ADMIN_SUBJECT}",
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "admin@example.invalid",
+      "firstName": "Installation",
+      "lastName": "Admin",
+      "credentials": [{ "type": "password", "value": "${ADMIN_PASSWORD}", "temporary": false }]
+    }
+  ]
+}

@@ -1,0 +1,142 @@
+# Loamz Agents on its own (no Loamz Data): the server with its web console, PostgreSQL, Keycloak and the document reader.
+#
+#   ./gen-secrets.sh        once
+#   docker compose up -d --build
+#
+# Then open http://localhost:8001. See README.md. Nothing secret is in this file.
+name: loamz-agents
+
+x-secret-env: &secret-env
+  # Keycloak and the reader read plain variables, not *_FILE; this reads the files into them. The server reads *_FILE itself.
+  entrypoint: ["/bin/sh", "/opt/secret-env.sh"]
+
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_USER: loamz
+      POSTGRES_DB: agentdb
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./10-keycloak-db.sh:/docker-entrypoint-initdb.d/10-keycloak-db.sh:ro
+    secrets: [postgres_password]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U loamz -d agentdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1
+    <<: *secret-env
+    command:
+      - /opt/keycloak/bin/kc.sh
+      - start
+      - --import-realm
+      - --http-enabled=true
+      - --health-enabled=true
+      - --proxy-headers=xforwarded
+      # People reach it here; the server reaches it on the internal network and is told the addresses that work there.
+      - --hostname=${KEYCLOAK_URL}
+      - --hostname-backchannel-dynamic=true
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD_FILE: /run/secrets/keycloak_admin_password
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: loamz
+      KC_DB_PASSWORD_FILE: /run/secrets/postgres_password
+      # Substituted into the realm file at its first import.
+      ADMIN_SUBJECT: ${ADMIN_SUBJECT:?run ./gen-secrets.sh}
+      ADMIN_PASSWORD_FILE: /run/secrets/admin_password
+      CONSOLE_URL: ${CONSOLE_URL}
+    volumes:
+      - ./realm-loamz.json:/opt/keycloak/data/import/realm-loamz.json:ro
+      - ./secret-env.sh:/opt/secret-env.sh:ro
+    secrets: [postgres_password, keycloak_admin_password, admin_password]
+    ports:
+      - "127.0.0.1:${PORT_KEYCLOAK}:8080"
+    networks: [edge, internal]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      # The image has no curl; the management port answers /health/ready.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\nHost: localhost\\r\\n\\r\\n' >&3 && grep -q '\"status\": \"UP\"' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+    restart: unless-stopped
+
+  # Reads PDF and Office files. It has no way out of the internal network.
+  reader:
+    build:
+      context: ../../..
+      dockerfile: reader/Dockerfile
+    image: loamz-reader:standalone
+    <<: *secret-env
+    command: ["uvicorn", "loamz.server.reader.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      LOAMZ_READER_MODE: raw_text
+      LOAMZ_READER_AUTH_TOKEN_FILE: /run/secrets/reader_token
+    volumes:
+      - ./secret-env.sh:/opt/secret-env.sh:ro
+    secrets: [reader_token]
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/v1/health >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+    restart: unless-stopped
+
+  agents:
+    build:
+      context: ../../..
+      dockerfile: rs/Dockerfile
+    image: loamz-agents:standalone
+    environment:
+      LOAMZ_AGENTS_DATABASE_URL_FILE: /run/secrets/database_url
+      LOAMZ_AGENTS_OIDC_ISSUER: ${KEYCLOAK_URL}/realms/loamz
+      LOAMZ_AGENTS_OIDC_DISCOVERY_URL: http://keycloak:8080/realms/loamz
+      LOAMZ_AGENTS_OIDC_AUDIENCE: loamz-agents
+      LOAMZ_AGENTS_ADMINS: ${ADMIN_SUBJECT:?run ./gen-secrets.sh}
+      LOAMZ_AGENTS_OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+      LOAMZ_AGENTS_OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
+      LOAMZ_AGENTS_MODEL: ${MODEL:-gpt-5.4-mini}
+      LOAMZ_AGENTS_EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      LOAMZ_AGENTS_READER_URL: http://reader:8080
+      LOAMZ_AGENTS_READER_TOKEN_FILE: /run/secrets/reader_token
+      LOAMZ_AGENTS_FILES_DIR: /data/files
+    volumes:
+      - files:/data/files
+    secrets: [database_url, openai_api_key, reader_token]
+    ports:
+      - "127.0.0.1:${PORT_AGENTS}:8001"
+    networks: [edge, internal]
+    depends_on:
+      keycloak: { condition: service_healthy }
+      postgres: { condition: service_healthy }
+      reader: { condition: service_healthy }
+    restart: unless-stopped
+
+secrets:
+  postgres_password: { file: ./secrets/postgres_password }
+  database_url: { file: ./secrets/database_url }
+  keycloak_admin_password: { file: ./secrets/keycloak_admin_password }
+  admin_password: { file: ./secrets/admin_password }
+  reader_token: { file: ./secrets/reader_token }
+  openai_api_key: { file: ./secrets/openai_api_key }
+
+networks:
+  edge: {}
+  internal:
+    internal: true
+
+volumes:
+  pgdata: {}
+  files: {}

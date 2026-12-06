@@ -1,0 +1,104 @@
+name: Rust
+
+# The Rust workspace (`rs/`). Only official actions are used (checkout, cache): a third-party action runs with our token.
+on:
+  pull_request:
+    paths: ["rs/**", "specs/agents/v1/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
+  push:
+    branches: [main]
+    paths: ["rs/**", "specs/agents/v1/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
+
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rs
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agents_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      # actions/checkout v4.2.2; verified by git ls-remote tag refs/tags/v4.2.2.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Toolchain (the one rs/rust-toolchain.toml pins)
+        run: rustup show active-toolchain
+      # actions/cache v4.2.1; verified by git ls-remote tag refs/tags/v4.2.1.
+      - uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rs/target
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-audit
+          key: rust-${{ runner.os }}-${{ hashFiles('rs/Cargo.lock', 'rs/rust-toolchain.toml') }}
+          restore-keys: rust-${{ runner.os }}-
+      - name: Dependency rules
+        working-directory: .
+        run: python3 scripts/check-deps.py
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Build the server OpenAPI binary
+        run: cargo build --locked -p loamz-agents-server
+      - name: Committed OpenAPI is generated
+        working-directory: .
+        run: ./rs/target/debug/loamz-agents openapi | cmp - specs/agents/v1/openapi.yaml
+      - name: Test on SQLite
+        run: cargo test --workspace --locked
+      - name: Test on PostgreSQL
+        env:
+          LOAMZ_TEST_POSTGRES: postgres://postgres:postgres@localhost:5432/agents_test
+        run: cargo test --workspace --locked
+      - name: The production feature set (PostgreSQL only, no SQLite code) compiles
+        run: cargo check --locked -p loamz-agents-server --no-default-features --features postgres
+
+  # Its own job so it runs beside the tests instead of after them (cargo-deny and cargo-audit are built once, then cached).
+  supply-chain:
+    name: Rust supply chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: rs
+    steps:
+      # actions/checkout v4.2.2; verified by git ls-remote tag refs/tags/v4.2.2.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Toolchain (the one rs/rust-toolchain.toml pins)
+        run: rustup show active-toolchain
+      # actions/cache v4.2.1; verified by git ls-remote tag refs/tags/v4.2.1.
+      - uses: actions/cache@0c907a75c2c80ebcb7f088228285e798b750cf8f
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-audit
+          key: rust-tools-${{ runner.os }}-${{ hashFiles('rs/rust-toolchain.toml') }}
+          restore-keys: rust-tools-${{ runner.os }}-
+      - name: Licences, sources, known advisories
+        run: |
+          command -v cargo-deny >/dev/null || cargo install --locked cargo-deny
+          command -v cargo-audit >/dev/null || cargo install --locked cargo-audit
+          cargo deny check
+          cargo audit

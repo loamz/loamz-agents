@@ -1,0 +1,61 @@
+//! The Loamz Agents REST API.
+
+pub mod agents;
+pub mod audit;
+pub mod auth;
+pub mod budget;
+pub mod code;
+pub mod console;
+pub mod data;
+pub mod engine;
+pub mod erase;
+pub mod error;
+pub mod events;
+pub mod files;
+pub mod http;
+pub mod identity;
+pub mod knowledge;
+pub mod marketplace;
+pub mod mcp;
+pub mod member;
+pub mod openapi;
+pub mod skills;
+pub mod spaces;
+pub mod state;
+pub mod threads;
+pub mod tools;
+pub mod topics;
+pub mod voice;
+pub mod web;
+pub mod workflows;
+
+use axum::{Router, http::StatusCode, routing::get};
+use http::Routes;
+use state::Shared;
+
+/// Every route the server has. A test holds this list to the `OpenAPI` document.
+#[must_use]
+pub fn routes() -> Routes {
+    threads::routes()
+        .merge(agents::routes())
+        .merge(workflows::routes())
+        .merge(audit::routes())
+        .merge(budget::routes())
+        .merge(files::routes())
+        .merge(spaces::routes())
+        .merge(skills::routes())
+        .merge(erase::routes())
+        .merge(identity::routes())
+        .merge(topics::routes())
+        .merge(knowledge::routes())
+        .merge(mcp::routes())
+        .merge(marketplace::routes())
+        .merge(voice::routes())
+}
+
+/// The router, with the state it serves.
+pub fn router(app: Shared) -> Router {
+    let (api, _) = routes().into_parts();
+    api.route("/healthz", get(|| async { StatusCode::OK }))
+        .with_state(app)
+}
