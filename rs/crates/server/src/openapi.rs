@@ -32,6 +32,6 @@ pub fn generated() -> utoipa::openapi::OpenApi {
 }
 
 /// The document as YAML.
-pub fn yaml() -> Result<String, String> {
-    generated().to_yaml().map_err(|e| e.to_string())
+pub fn yaml() -> Result<String, yaml_serde::Error> {
+    generated().to_yaml()
 }

@@ -43,23 +43,39 @@ pub fn is_origin(origin: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':' | b'[' | b']'))
 }
 
+/// Why the console could not be set up.
+#[derive(Debug, thiserror::Error)]
+pub enum ConsoleError {
+    #[error("the sign-in provider's address: {0}")]
+    Authority(String),
+    #[error("{0} is not an origin such as https://data.example.com")]
+    NotAnOrigin(String),
+    #[error("the content policy is not a valid header")]
+    Policy,
+    #[error("{}: {source}", folder.display())]
+    Pages {
+        folder: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{} has no index.html: build the console first", .0.display())]
+    NoIndex(PathBuf),
+}
+
 /// Pages load only from here, and talk only to here and to the sign-in provider. The static export carries its own inline scripts.
-fn policy(settings: &Settings) -> Result<HeaderValue, String> {
+fn policy(settings: &Settings) -> Result<HeaderValue, ConsoleError> {
     let provider = reqwest::Url::parse(&settings.authority)
-        .map_err(|e| format!("the sign-in provider's address: {e}"))?
+        .map_err(|e| ConsoleError::Authority(e.to_string()))?
         .origin()
         .ascii_serialization();
     if let Some(bad) = settings.frame_origins.iter().find(|o| !is_origin(o)) {
-        return Err(format!(
-            "{bad} is not an origin such as https://data.example.com"
-        ));
+        return Err(ConsoleError::NotAnOrigin(bad.clone()));
     }
     let framed_by = settings.frame_origins.join(" ");
     HeaderValue::from_str(&format!(
         "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; \
          font-src 'self' data:; connect-src 'self' {provider}; object-src 'none'; base-uri 'none'; frame-ancestors 'self' {framed_by}"
     ))
-    .map_err(|e| e.to_string())
+    .map_err(|_| ConsoleError::Policy)
 }
 
 /// Every page of the export by the path a person asks for: `/chat` and `/chat/` are `chat.html`.
@@ -121,7 +137,11 @@ async fn guard(State(policy): State<HeaderValue>, request: Request, next: Next) 
 }
 
 /// Adds the console to the API's router: `/config.json` always, and the pages when there is a folder of them.
-pub fn mount(api: Router, settings: Settings, folder: Option<&Path>) -> Result<Router, String> {
+pub fn mount(
+    api: Router,
+    settings: Settings,
+    folder: Option<&Path>,
+) -> Result<Router, ConsoleError> {
     let policy = policy(&settings)?;
     let mut console = Router::new().route(
         "/config.json",
@@ -131,12 +151,12 @@ pub fn mount(api: Router, settings: Settings, folder: Option<&Path>) -> Result<R
         }),
     );
     if let Some(folder) = folder {
-        let found = pages(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        let found = pages(folder).map_err(|source| ConsoleError::Pages {
+            folder: folder.to_owned(),
+            source,
+        })?;
         if !found.contains_key("/") {
-            return Err(format!(
-                "{} has no index.html: build the console first",
-                folder.display()
-            ));
+            return Err(ConsoleError::NoIndex(folder.to_owned()));
         }
         let files =
             ServeDir::new(folder).not_found_service(ServeFile::new(folder.join("404.html")));

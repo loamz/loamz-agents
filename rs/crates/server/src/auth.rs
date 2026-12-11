@@ -51,6 +51,15 @@ struct Discovery {
     jwks_uri: String,
 }
 
+/// Why the realm's keys could not be fetched.
+#[derive(Debug, thiserror::Error)]
+pub enum KeysError {
+    #[error("{0}")]
+    Unreachable(#[from] reqwest::Error),
+    #[error("the realm's keys are not readable")]
+    Unreadable,
+}
+
 pub struct Verifier {
     issuer: String,
     /// Where this server fetches the provider's discovery document from: the issuer's address unless it reaches it another way.
@@ -101,7 +110,7 @@ impl Verifier {
     }
 
     /// Fetches the realm's keys (its discovery document names where).
-    pub async fn refresh(&self) -> Result<(), String> {
+    pub async fn refresh(&self) -> Result<(), KeysError> {
         let found: Discovery = self
             .http
             .get(format!(
@@ -109,22 +118,11 @@ impl Verifier {
                 self.discovery.trim_end_matches('/')
             ))
             .send()
-            .await
-            .map_err(|e| e.to_string())?
+            .await?
             .json()
-            .await
-            .map_err(|e| e.to_string())?;
-        let text = self
-            .http
-            .get(found.jwks_uri)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?
-            .text()
-            .await
-            .map_err(|e| e.to_string())?;
-        self.set_keys(&text)
-            .map_err(|_| "the realm's keys are not readable".to_owned())
+            .await?;
+        let text = self.http.get(found.jwks_uri).send().await?.text().await?;
+        self.set_keys(&text).map_err(|_| KeysError::Unreadable)
     }
 
     fn key(&self, kid: &str) -> Option<DecodingKey> {

@@ -71,7 +71,7 @@ impl Base {
                 &self.catalogs,
             )
             .await
-            .map_err(ToolError)?;
+            .map_err(|e| ToolError(e.to_string()))?;
         Ok(v["items"].as_array().cloned().unwrap_or_default())
     }
 
@@ -163,7 +163,7 @@ impl Tool for DescribeTable {
                 &self.0.catalogs,
             )
             .await
-            .map_err(ToolError)?;
+            .map_err(|e| ToolError(e.to_string()))?;
         Ok(clip(
             json!({"table": table, "columns": v["columns"]}).to_string(),
         ))
@@ -201,7 +201,7 @@ impl Tool for Query {
                 &body,
             )
             .await
-            .map_err(ToolError)?;
+            .map_err(|e| ToolError(e.to_string()))?;
         if status == 202 {
             let id = run["id"]
                 .as_str()
@@ -219,7 +219,7 @@ impl Tool for Query {
                         &self.0.catalogs,
                     )
                     .await
-                    .map_err(ToolError)?;
+                    .map_err(|e| ToolError(e.to_string()))?;
                 if !matches!(run["state"].as_str(), Some("queued" | "running")) {
                     break;
                 }

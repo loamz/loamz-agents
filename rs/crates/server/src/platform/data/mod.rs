@@ -21,7 +21,7 @@ use crate::{
     mcp::Mcp,
     member::Standing,
 };
-pub use client::{Data, Exchange};
+pub use client::{Data, DataError, Exchange};
 pub use tools::TOOLS;
 
 pub struct LoamzData {
@@ -105,8 +105,7 @@ impl Platform for LoamzData {
                 &token,
                 &format!("/api/v1/workspaces/{workspace}/securables"),
             )
-            .await
-            .map_err(Error::Unavailable)?;
+            .await?;
         Ok(found["items"]
             .as_array()
             .into_iter()
@@ -153,11 +152,7 @@ impl EventSource for LoamzData {
             }
             Some(_) => return Err(Error::Unavailable("Data's cursor was not readable".into())),
         };
-        let value = self
-            .data
-            .unnarrowed(credential.token(), &path)
-            .await
-            .map_err(Error::Unavailable)?;
+        let value = self.data.unnarrowed(credential.token(), &path).await?;
         let page: Page = serde_json::from_value(value)
             .map_err(|e| Error::Unavailable(format!("Data's events were not readable: {e}")))?;
         Ok(Events {
