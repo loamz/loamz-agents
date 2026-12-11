@@ -1089,6 +1089,12 @@ export interface components {
             /** Format: int64 */
             updated_ms: number;
         };
+        /**
+         * Format: binary
+         * @description Raw bytes in a request or answer (a file, a recording, speech): described as a binary string, so generated clients send and
+         *     receive bytes, not a list of numbers. Only the `OpenAPI` document uses it.
+         */
+        Binary: string;
         BudgetView: {
             /** @description Every window, shortest first. */
             windows: components["schemas"]["WindowView"][];
@@ -2382,7 +2388,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/octet-stream": number[];
+                    "application/octet-stream": components["schemas"]["Binary"];
                 };
             };
             /** @description No text, too long, or an unknown format. */
@@ -2444,7 +2450,7 @@ export interface operations {
         /** @description The recording's bytes, at most 25 MiB. */
         requestBody: {
             content: {
-                "application/octet-stream": number[];
+                "application/octet-stream": components["schemas"]["Binary"];
             };
         };
         responses: {
@@ -3393,7 +3399,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/octet-stream": number[];
+                    "application/octet-stream": components["schemas"]["Binary"];
                 };
             };
             /** @description No valid token. */
@@ -3430,7 +3436,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/octet-stream": number[];
+                "application/octet-stream": components["schemas"]["Binary"];
             };
         };
         responses: {

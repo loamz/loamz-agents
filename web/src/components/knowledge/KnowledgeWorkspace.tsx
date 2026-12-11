@@ -286,7 +286,8 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       for (const file of files) {
         const written = await api.PUT("/api/v1/workspaces/{ws}/files/{volume}/{path}", {
           params: { path: { ws: workspace, volume: collectionId, path: file.name } },
-          body: [],
+          // The bytes are sent as they are; the typed body is only a placeholder for them.
+          body: "",
           bodySerializer: () => file,
           headers: { "Content-Type": "application/octet-stream" },
         });

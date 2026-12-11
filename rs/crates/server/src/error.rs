@@ -48,8 +48,13 @@ impl IntoResponse for Error {
             Self::Exhausted(_) => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         };
+        // A spent budget will not pass in seconds, so it has its own type and clients do not retry it; the rest say it all by status.
+        let kind = match self {
+            Self::Exhausted(_) => "https://loamz.com/problems/quota-exceeded",
+            _ => "about:blank",
+        };
         let body = json!({
-            "type": "about:blank",
+            "type": kind,
             "title": status.canonical_reason().unwrap_or("Error"),
             "status": status.as_u16(),
             "detail": self.to_string(),

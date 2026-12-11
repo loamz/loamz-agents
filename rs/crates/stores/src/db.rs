@@ -39,9 +39,24 @@ impl Db {
         {
             return Err(DbError::Unsupported);
         }
-        // SQLite takes one writer at a time: one connection avoids "database is locked".
+        // SQLite takes one writer at a time: one connection avoids "database is locked" inside the server. Another process on the same
+        // file (a backup, a second start) can still hold it for a moment, so a write waits up to 30 s for it instead of failing at once,
+        // and WAL lets readers go on while one writes.
         let pool = AnyPoolOptions::new()
             .max_connections(if sqlite { 1 } else { 8 })
+            .after_connect(move |conn, _| {
+                Box::pin(async move {
+                    if sqlite {
+                        sqlx::query("PRAGMA busy_timeout = 30000")
+                            .execute(&mut *conn)
+                            .await?;
+                        sqlx::query("PRAGMA journal_mode = WAL")
+                            .execute(&mut *conn)
+                            .await?;
+                    }
+                    Ok(())
+                })
+            })
             .connect(url)
             .await?;
         sqlx::migrate!("./migrations").run(&pool).await?;

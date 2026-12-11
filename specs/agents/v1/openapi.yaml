@@ -473,11 +473,7 @@ paths:
           content:
             application/octet-stream:
               schema:
-                type: array
-                items:
-                  type: integer
-                  format: int32
-                  minimum: 0
+                $ref: '#/components/schemas/Binary'
         '400':
           description: No text, too long, or an unknown format.
           content:
@@ -543,11 +539,7 @@ paths:
         content:
           application/octet-stream:
             schema:
-              type: array
-              items:
-                type: integer
-                format: int32
-                minimum: 0
+              $ref: '#/components/schemas/Binary'
         required: true
       responses:
         '200':
@@ -1343,11 +1335,7 @@ paths:
           content:
             application/octet-stream:
               schema:
-                type: array
-                items:
-                  type: integer
-                  format: int32
-                  minimum: 0
+                $ref: '#/components/schemas/Binary'
         '401':
           description: No valid token.
           content:
@@ -1386,11 +1374,7 @@ paths:
         content:
           application/octet-stream:
             schema:
-              type: array
-              items:
-                type: integer
-                format: int32
-                minimum: 0
+              $ref: '#/components/schemas/Binary'
         required: true
       responses:
         '204':
@@ -3438,6 +3422,12 @@ components:
         updated_ms:
           type: integer
           format: int64
+    Binary:
+      type: string
+      format: binary
+      description: |-
+        Raw bytes in a request or answer (a file, a recording, speech): described as a binary string, so generated clients send and
+        receive bytes, not a list of numbers. Only the `OpenAPI` document uses it.
     BudgetView:
       type: object
       required:
