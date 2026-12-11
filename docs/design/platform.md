@@ -1,6 +1,6 @@
 # One platform interface
 
-Status: step 1 is done; steps 2 to 5 are not. Rules it follows: [standards](../standards.md).
+Status: steps 1 and 2 are done; 3 to 5 are not. Rules it follows: [standards](../standards.md).
 
 ## Problem (before step 1)
 
@@ -64,7 +64,7 @@ pub struct App {
 Each is one pull request with every test passing. The API does not change.
 
 1. Done: `Platform` with `Standalone` and `LoamzData`; every mode check deleted.
-2. `prepare` for runs; chat and workflows call it.
+2. Done: `prepare` for runs; chat and workflows call it.
 3. Feature folders (`api.rs`, `service.rs`). Declare the shared problem responses once: 176 repeated lines today across 85 endpoints.
 4. Typed errors and states (24 `Result<_, String>`, states compared as strings).
 5. Settings as one `clap` struct, replacing the hand-read environment in `main.rs`.

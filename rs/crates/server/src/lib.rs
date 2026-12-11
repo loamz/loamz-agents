@@ -19,6 +19,7 @@ pub mod mcp;
 pub mod member;
 pub mod openapi;
 pub mod platform;
+mod prepare;
 pub mod skills;
 pub mod spaces;
 pub mod state;

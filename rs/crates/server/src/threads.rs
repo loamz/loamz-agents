@@ -20,6 +20,7 @@ use crate::{
     error::{Error, Result},
     http::{Problem, Routes},
     member::Member,
+    prepare::{Acting, AgentSpec, Prepared, Scope, prepare},
     state::Shared,
 };
 
@@ -548,17 +549,10 @@ fn tail(
     Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
-/// What the thread's agent says: its instructions, the tools it has and the catalogs it may read; the version it runs as. The plain
-/// assistant has none of these.
+/// What the thread's agent says, and the version it runs as. The plain assistant has no version and nothing of its own to say.
 struct Setup {
     agent: RunAgent,
-    instructions: Option<String>,
-    tool_names: Vec<String>,
-    catalogs: Vec<String>,
-    knowledge: Vec<String>,
-    skills: Vec<loamz_agents_stores::SkillRef>,
-    /// The tool that loads a skill the person switched on in the marketplace (the plain assistant only).
-    switched_skills: Option<Arc<dyn loamz_agents_kernel::Tool>>,
+    spec: AgentSpec,
 }
 
 async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
@@ -567,12 +561,12 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
         let on = crate::marketplace::switched_on(app, m).await?;
         return Ok(Setup {
             agent: RunAgent::default(),
-            instructions: on.instructions,
-            tool_names: on.tool_names,
-            catalogs: vec![],
-            knowledge: vec![],
-            skills: vec![],
-            switched_skills: on.skill_tool,
+            spec: AgentSpec {
+                instructions: on.instructions,
+                tools: on.tool_names,
+                switched_skills: on.skill_tool,
+                ..AgentSpec::default()
+            },
         });
     }
     let agent = app
@@ -600,12 +594,7 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
             id: agent.id,
             version,
         },
-        instructions: Some(v.instructions),
-        tool_names: v.tools,
-        catalogs: v.catalogs,
-        knowledge: v.knowledge,
-        skills: v.skills,
-        switched_skills: None,
+        spec: AgentSpec::of(v),
     })
 }
 
@@ -639,29 +628,17 @@ async fn send(
         .get(&m.ws, &m.caller.subject, &id)
         .await?
         .ok_or(Error::NotFound)?;
-    let mut setup = setup(&app, &m, &thread).await?;
-    let mut tools = if setup.tool_names.is_empty() {
-        vec![]
-    } else {
-        let credential = app.platform.act_for(&m.caller).await?;
-        crate::tools::assemble(
-            &app,
-            &m.ws,
-            &credential,
-            &setup.tool_names,
-            &setup.catalogs,
-            &setup.knowledge,
-            &crate::code::Session::Conversation(id.clone()),
-        )
-        .await?
+    let Setup { agent, spec } = setup(&app, &m, &thread).await?;
+    let session = crate::code::Session::Conversation(id.clone());
+    let scope = Scope {
+        workspace: &m.ws,
+        acting: Acting::Person(&m.caller),
+        session: &session,
     };
-    tools.extend(setup.switched_skills.take());
-    if let Some(instructions) = &mut setup.instructions
-        && let Some(tool) =
-            crate::skills::for_run(&app.skills, &m.ws, &setup.skills, instructions).await?
-    {
-        tools.push(tool);
-    }
+    let Prepared {
+        instructions,
+        tools,
+    } = prepare(&app, spec, &scope).await?;
     let start = match app
         .threads
         .begin_run(
@@ -670,7 +647,7 @@ async fn send(
             &id,
             &message.text,
             app.model.name(),
-            &setup.agent,
+            &agent,
         )
         .await?
     {
@@ -689,7 +666,7 @@ async fn send(
         }
     };
     let mut history = start.history;
-    if let Some(instructions) = setup.instructions {
+    if let Some(instructions) = instructions {
         history.insert(0, Message::new(Role::System, instructions));
     }
     let who = Who {
