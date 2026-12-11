@@ -15,7 +15,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
 };
@@ -264,7 +264,7 @@ fn only_the_owner(w: &Workflow, m: &Member) -> Result<()> {
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/workflows", operation_id = "workflows_list", tag = "workflows", params(WorkspacePath),
     summary = "The workflows of the workspace: the ones the caller made and the ones published.",
-    responses((status = 200, description = "The workflows, by name.", body = WorkflowList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The workflows, by name.", body = WorkflowList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(State(app): State<Shared>, m: Member) -> Result<Json<WorkflowList>> {
     let items = app
@@ -283,7 +283,7 @@ async fn list(State(app): State<Shared>, m: Member) -> Result<Json<WorkflowList>
     responses(
         (status = 201, description = "The workflow.", body = WorkflowView),
         (status = 400, description = "The definition cannot run, or the caller may only read in this workspace.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The name is taken in this workspace.", body = Problem, content_type = "application/problem+json")
     )
@@ -316,7 +316,7 @@ async fn create(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/workflows/{id}", operation_id = "workflows_get", tag = "workflows", params(WorkflowPath),
     summary = "A workflow and the definition people run.",
-    responses((status = 200, description = "The workflow.", body = WorkflowDetail), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The workflow.", body = WorkflowDetail), Unauthorized, (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn get(
     State(app): State<Shared>,
@@ -345,7 +345,7 @@ async fn get(
     responses(
         (status = 200, description = "The number of the new version.", body = SavedVersion),
         (status = 400, description = "The definition cannot run, or the workflow is not the caller's.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -374,7 +374,7 @@ async fn save_version(
     responses(
         (status = 204, description = "Done."),
         (status = 400, description = "There is no such version, or the workflow is not the caller's.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -405,7 +405,7 @@ async fn publish(
     responses(
         (status = 204, description = "Deleted."),
         (status = 400, description = "The workflow is not the caller's.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -452,7 +452,7 @@ pub(crate) async fn begin(
     responses(
         (status = 201, description = "The run, with every step pending.", body = RunView),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The workflow is not published.", body = Problem, content_type = "application/problem+json")
     )
@@ -489,7 +489,7 @@ async fn start_run(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/workflow-runs", operation_id = "workflow_runs_list", tag = "workflows", params(WorkspacePath),
     summary = "The caller's runs, newest first.",
-    responses((status = 200, description = "The runs.", body = RunList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The runs.", body = RunList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn runs(State(app): State<Shared>, m: Member) -> Result<Json<RunList>> {
     let mut items = Vec::new();
@@ -503,7 +503,7 @@ async fn runs(State(app): State<Shared>, m: Member) -> Result<Json<RunList>> {
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/workflow-runs/{run}", operation_id = "workflow_runs_get", tag = "workflows", params(RunPath),
     summary = "A run and where each of its steps has got to. The person who started it, and the workflow's owner.",
-    responses((status = 200, description = "The run.", body = RunView), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The run.", body = RunView), Unauthorized, (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn run_get(
     State(app): State<Shared>,
@@ -524,7 +524,7 @@ async fn run_get(
     summary = "Cancel a run that is going: its steps that have not ended are skipped.",
     responses(
         (status = 204, description = "Cancelled."),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The run is over already.", body = Problem, content_type = "application/problem+json")
     )
@@ -549,7 +549,7 @@ async fn cancel(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/approvals", operation_id = "approvals_list", tag = "workflows", params(WorkspacePath),
     summary = "The steps waiting for the caller to decide: in runs they started and in workflows they made.",
-    responses((status = 200, description = "The waiting steps, oldest first.", body = WaitingList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The waiting steps, oldest first.", body = WaitingList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn approvals(State(app): State<Shared>, m: Member) -> Result<Json<WaitingList>> {
     let items = app
@@ -567,7 +567,7 @@ async fn approvals(State(app): State<Shared>, m: Member) -> Result<Json<WaitingL
     summary = "Approve or refuse a step that waits. A refusal fails the step and everything after it is skipped.",
     responses(
         (status = 204, description = "Decided."),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The run is not one the person may decide in, or does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The step is not waiting.", body = Problem, content_type = "application/problem+json")
     )

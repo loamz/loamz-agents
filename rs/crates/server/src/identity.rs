@@ -20,7 +20,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
     workflows::visible,
@@ -86,7 +86,7 @@ pub(crate) fn reference(workspace: &str) -> String {
     summary = "Whether the workspace's workflows can read data.",
     responses(
         (status = 200, description = "Whether an identity is set.", body = IdentityView),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -102,7 +102,7 @@ async fn get(State(app): State<Shared>, m: Member) -> Result<Json<IdentityView>>
     responses(
         (status = 200, description = "Set.", body = IdentityView),
         (status = 400, description = "Data does not accept the token for this workspace.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person administers.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The vault or Data is not reachable.", body = Problem, content_type = "application/problem+json")
     )
@@ -135,7 +135,7 @@ async fn set(State(app): State<Shared>, m: Member, body: Bytes) -> Result<Json<I
     summary = "Take the identity away: workflows read nothing again. Admins only.",
     responses(
         (status = 204, description = "Gone."),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person administers.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -219,7 +219,7 @@ async fn data_access(
     summary = "Whether a version of a workflow may read data, and with which agents.",
     responses(
         (status = 200, description = "The state.", body = DataAccessView),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "An agent of the workflow is gone.", body = Problem, content_type = "application/problem+json")
     )
@@ -238,7 +238,7 @@ async fn access_get(
     summary = "Let this version of a workflow read as the workspace's identity, pinning its agents as they are now. Admins only.",
     responses(
         (status = 200, description = "Approved.", body = DataAccessView),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The person does not administer the workspace, or it does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "An agent of the workflow is gone.", body = Problem, content_type = "application/problem+json")
     )
@@ -268,7 +268,7 @@ async fn access_approve(
     summary = "Stop this version of a workflow reading data. Admins only.",
     responses(
         (status = 204, description = "Revoked."),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The person does not administer the workspace, or it does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]

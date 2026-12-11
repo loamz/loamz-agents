@@ -15,7 +15,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     platform::LocalFiles,
     state::Shared,
@@ -119,7 +119,7 @@ fn writer(m: &Member) -> Result<()> {
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/files/{volume}", operation_id = "files_list", tag = "files", params(VolumePath),
     summary = "The files of a volume (a server without Loamz Data).",
-    responses((status = 200, description = "The files.", body = FileList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "No such volume, or this server keeps no files.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The files.", body = FileList), Unauthorized, (status = 404, description = "No such volume, or this server keeps no files.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(
     State(app): State<Shared>,
@@ -143,7 +143,7 @@ async fn list(
     responses(
         (status = 204, description = "Written."),
         (status = 400, description = "The path is not valid, or the caller may only read.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "This server keeps no files.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "The workspace's file storage is full.", body = Problem, content_type = "application/problem+json")
     )
@@ -177,7 +177,7 @@ async fn write(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/files/{volume}/{path}", operation_id = "files_read", tag = "files", params(FilePath),
     summary = "A file's bytes, as a download.",
-    responses((status = 200, description = "The bytes.", body = crate::http::Binary, content_type = "application/octet-stream"), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "No such file.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The bytes.", body = crate::http::Binary, content_type = "application/octet-stream"), Unauthorized, (status = 404, description = "No such file.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn read(
     State(app): State<Shared>,
@@ -204,7 +204,7 @@ async fn read(
 #[utoipa::path(
     delete, path = "/api/v1/workspaces/{ws}/files/{volume}/{path}", operation_id = "files_delete", tag = "files", params(FilePath),
     summary = "Delete a file. Members.",
-    responses((status = 204, description = "Deleted."), (status = 400, description = "The caller may only read.", body = Problem, content_type = "application/problem+json"), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "No such file.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 204, description = "Deleted."), (status = 400, description = "The caller may only read.", body = Problem, content_type = "application/problem+json"), Unauthorized, (status = 404, description = "No such file.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn remove(
     State(app): State<Shared>,

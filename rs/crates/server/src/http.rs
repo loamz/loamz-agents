@@ -5,7 +5,10 @@ use axum::{
     handler::Handler,
     routing::{delete, get, patch, post, put},
 };
-use utoipa::ToSchema;
+use utoipa::{
+    ToSchema,
+    openapi::{ContentBuilder, Ref, RefOr, Response, ResponseBuilder},
+};
 
 use crate::state::Shared;
 
@@ -17,6 +20,22 @@ pub struct Problem {
     pub title: String,
     pub status: u16,
     pub detail: String,
+}
+
+/// The 401 that every endpoint behind sign-in can answer. Name it in `responses(...)` instead of writing it out each time.
+pub struct Unauthorized;
+
+impl utoipa::IntoResponses for Unauthorized {
+    fn responses() -> std::collections::BTreeMap<String, RefOr<Response>> {
+        let problem = ContentBuilder::new()
+            .schema(Some(Ref::from_schema_name("Problem")))
+            .build();
+        let response = ResponseBuilder::new()
+            .description("No valid token.")
+            .content("application/problem+json", problem)
+            .build();
+        [("401".to_owned(), RefOr::T(response))].into()
+    }
 }
 
 /// Raw bytes in a request or answer (a file, a recording, speech): described as a binary string, so generated clients send and

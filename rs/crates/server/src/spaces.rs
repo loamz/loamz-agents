@@ -14,7 +14,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 use crate::{
     auth::Caller,
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     member::Standing,
     platform::Workspaces,
@@ -134,7 +134,7 @@ fn changed(outcome: &Membered) -> Result<StatusCode> {
 #[utoipa::path(
     get, path = "/api/v1/me", operation_id = "me_get", tag = "workspaces",
     summary = "Who the caller is.",
-    responses((status = 200, description = "The caller.", body = Me), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The caller.", body = Me), Unauthorized)
 )]
 async fn me(State(app): State<Shared>, caller: Caller) -> Json<Me> {
     let own = app.platform.own_workspaces();
@@ -149,7 +149,7 @@ async fn me(State(app): State<Shared>, caller: Caller) -> Json<Me> {
 #[utoipa::path(
     get, path = "/api/v1/workspaces", operation_id = "workspaces_list", tag = "workspaces",
     summary = "The caller's workspaces (a server without Loamz Data).",
-    responses((status = 200, description = "The workspaces.", body = SpaceList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "This server's workspaces are Loamz Data's.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The workspaces.", body = SpaceList), Unauthorized, (status = 404, description = "This server's workspaces are Loamz Data's.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(State(app): State<Shared>, caller: Caller) -> Result<Json<SpaceList>> {
     let items = local(&app)?
@@ -168,7 +168,7 @@ async fn list(State(app): State<Shared>, caller: Caller) -> Result<Json<SpaceLis
     responses(
         (status = 201, description = "The workspace.", body = SpaceView),
         (status = 400, description = "The name is not valid, or the caller may not create workspaces.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "This server's workspaces are Loamz Data's.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The name is taken.", body = Problem, content_type = "application/problem+json")
     )
@@ -202,7 +202,7 @@ async fn create(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}", operation_id = "workspaces_get", tag = "workspaces", params(SpacePath),
     summary = "One workspace and the caller's role in it (a server without Loamz Data).",
-    responses((status = 200, description = "The workspace.", body = SpaceView), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The caller is not in it.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The workspace.", body = SpaceView), Unauthorized, (status = 404, description = "The caller is not in it.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn get(
     State(app): State<Shared>,
@@ -227,7 +227,7 @@ struct StandingView {
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/standing", operation_id = "workspaces_standing", tag = "workspaces", params(SpacePath),
     summary = "What the caller is in the workspace, with or without Loamz Data.",
-    responses((status = 200, description = "The caller's role.", body = StandingView), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The caller is not in it.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The caller's role.", body = StandingView), Unauthorized, (status = 404, description = "The caller is not in it.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn standing(m: Member) -> Json<StandingView> {
     Json(StandingView {
@@ -238,7 +238,7 @@ async fn standing(m: Member) -> Json<StandingView> {
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/members", operation_id = "members_list", tag = "workspaces", params(SpacePath),
     summary = "Who is in the workspace. Admins.",
-    responses((status = 200, description = "The members.", body = MemberList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "Not the caller's to see.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The members.", body = MemberList), Unauthorized, (status = 404, description = "Not the caller's to see.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn members(
     State(app): State<Shared>,
@@ -265,7 +265,7 @@ async fn members(
     responses(
         (status = 204, description = "Done."),
         (status = 400, description = "The role or subject is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "Not the caller's to change.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "It would leave no admin.", body = Problem, content_type = "application/problem+json")
     )
@@ -296,7 +296,7 @@ async fn set_member(
     summary = "Take a person out of the workspace. Admins.",
     responses(
         (status = 204, description = "Done."),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "Not the caller's to change, or not a member.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "It would leave no admin.", body = Problem, content_type = "application/problem+json")
     )

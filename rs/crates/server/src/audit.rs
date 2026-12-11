@@ -10,7 +10,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
 };
@@ -91,7 +91,7 @@ fn admin(m: &Member) -> Result<()> {
     responses(
         (status = 200, description = "A page of entries.", body = EntryList),
         (status = 400, description = "The page is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person administers.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -123,7 +123,7 @@ async fn list(
     summary = "Checks the whole chain: no entry altered, removed or inserted. Admins only.",
     responses(
         (status = 200, description = "Whether the chain is whole.", body = Verified),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person administers.", body = Problem, content_type = "application/problem+json")
     )
 )]

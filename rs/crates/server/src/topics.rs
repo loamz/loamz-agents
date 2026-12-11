@@ -15,7 +15,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
     workflows::visible,
@@ -75,7 +75,7 @@ fn topic(name: &str) -> Result<Topic> {
     responses(
         (status = 202, description = "Written for each listener; they are handled shortly.", body = Published),
         (status = 400, description = "The topic or the body is not valid, or the caller may only read in this workspace.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -121,7 +121,7 @@ async fn publish(
     summary = "The topics that start this workflow.",
     responses(
         (status = 200, description = "The topics.", body = Triggers),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -143,7 +143,7 @@ async fn get(
     responses(
         (status = 200, description = "The topics now.", body = Triggers),
         (status = 400, description = "A topic is not valid, there are too many, or the workflow is not the caller's.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]

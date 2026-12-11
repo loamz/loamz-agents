@@ -12,7 +12,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     platform,
     state::Shared,
@@ -278,7 +278,7 @@ struct CatalogList {
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/catalogs", operation_id = "catalogs_list", tag = "agents", params(WorkspacePath),
     summary = "The catalogs of Loamz Data the caller can see, which an agent may be given. None on a server without Data.",
-    responses((status = 200, description = "The catalogs.", body = CatalogList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"), (status = 503, description = "Loamz Data is not reachable.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The catalogs.", body = CatalogList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"), (status = 503, description = "Loamz Data is not reachable.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn catalogs(State(app): State<Shared>, m: Member) -> Result<Json<CatalogList>> {
     let items = app
@@ -297,7 +297,7 @@ async fn catalogs(State(app): State<Shared>, m: Member) -> Result<Json<CatalogLi
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/tools", operation_id = "tools_list", tag = "agents", params(WorkspacePath),
     summary = "The tools an agent can be given.",
-    responses((status = 200, description = "The tools.", body = ToolList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The tools.", body = ToolList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
     let mut items: Vec<_> = [(
@@ -335,7 +335,7 @@ async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/agents", operation_id = "agents_list", tag = "agents", params(WorkspacePath),
     summary = "The agents of the workspace: the ones the caller made and the ones published to everyone.",
-    responses((status = 200, description = "The agents, by name.", body = AgentList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The agents, by name.", body = AgentList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(State(app): State<Shared>, m: Member) -> Result<Json<AgentList>> {
     let mut items = vec![];
@@ -355,7 +355,7 @@ async fn list(State(app): State<Shared>, m: Member) -> Result<Json<AgentList>> {
     responses(
         (status = 201, description = "The agent.", body = AgentView),
         (status = 400, description = "The body is not valid, or the caller may only read in this workspace.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The name is taken in this workspace.", body = Problem, content_type = "application/problem+json")
     )
@@ -399,7 +399,7 @@ async fn create(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/agents/{id}", operation_id = "agents_get", tag = "agents", params(AgentPath),
     summary = "An agent and its versions.",
-    responses((status = 200, description = "The agent.", body = AgentDetail), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The agent.", body = AgentDetail), Unauthorized, (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn get(
     State(app): State<Shared>,
@@ -428,7 +428,7 @@ async fn get(
     responses(
         (status = 200, description = "The number of the new version.", body = SavedVersion),
         (status = 400, description = "The body is not valid, or the agent is not the caller's.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -463,7 +463,7 @@ async fn save_version(
     responses(
         (status = 204, description = "Done."),
         (status = 400, description = "There is no such version, or the caller may not publish.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -498,7 +498,7 @@ async fn publish(
     responses(
         (status = 204, description = "Deleted."),
         (status = 400, description = "The caller may not delete it.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]

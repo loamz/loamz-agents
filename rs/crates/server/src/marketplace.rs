@@ -22,7 +22,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
 };
@@ -215,7 +215,7 @@ fn text(choices: &BTreeMap<Group, Choice>) -> Result<String> {
     summary = "The catalog, narrowed by kind, category or words. Skills come without their full instructions.",
     responses(
         (status = 200, description = "The listings and the categories of the catalog.", body = Catalog),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -264,7 +264,7 @@ async fn list(_: Member, Query(f): Query<Filter>) -> Json<Catalog> {
     summary = "One listing, with a skill's full instructions.",
     responses(
         (status = 200, description = "The listing.", body = Listing),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "No such listing, or the workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -277,7 +277,7 @@ async fn get(_: Member, Path((_, item)): Path<(String, String)>) -> Result<Json<
     summary = "What the person has switched on, in the order they added it.",
     responses(
         (status = 200, description = "The installs.", body = InstalledList),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -294,7 +294,7 @@ async fn mine(State(app): State<Shared>, m: Member) -> Result<Json<InstalledList
     responses(
         (status = 200, description = "The install.", body = Installed),
         (status = 400, description = "The item needs a connected account first, or the body is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "No such listing, or the workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -363,7 +363,7 @@ async fn put(
     responses(
         (status = 200, description = "The install now.", body = Installed),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The person has not added that item, or the workspace is not theirs.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -422,7 +422,7 @@ async fn one(app: &Shared, m: &Member, item: &str) -> Result<Json<Installed>> {
     summary = "Takes an item away.",
     responses(
         (status = 204, description = "Removed."),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The person has not added that item, or the workspace is not theirs.", body = Problem, content_type = "application/problem+json")
     )
 )]
