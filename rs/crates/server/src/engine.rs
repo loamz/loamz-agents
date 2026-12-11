@@ -11,7 +11,10 @@ use loamz_agents_workflows::{
     Definition, Kind, Outcome, State, States, Step, blocked, outcome, ready, render,
 };
 
-use crate::state::Shared;
+use crate::{
+    prepare::{Acting, AgentSpec, Prepared, Scope, prepare},
+    state::Shared,
+};
 
 /// A step must say it is alive within this long; the server working on it says so well inside it.
 const LEASE: Duration = Duration::from_secs(20);
@@ -233,42 +236,23 @@ async fn answer(
         .await
         .map_err(|e| e.to_string())?
         .ok_or("the agent has no version")?;
-    let mut instructions = v.instructions;
-    let credential = if pinned.is_none() || (v.tools.is_empty() && v.skills.is_empty()) {
-        None
-    } else {
-        app.platform
-            .act_for_workflow(&run.workspace)
-            .await
-            .map_err(|e| e.to_string())?
-    };
-    let approved = credential.is_some();
     // A step has an interpreter of its own, with no folder, closed when the step is answered.
     let session = crate::code::Session::Step(uuid::Uuid::new_v4().to_string());
-    let mut tools = match credential {
-        Some(credential) => crate::tools::assemble(
-            app,
-            &run.workspace,
-            &credential,
-            &v.tools,
-            &v.catalogs,
-            &v.knowledge,
-            &session,
-        )
-        .await
-        .map_err(|e| e.to_string())?,
-        None => vec![],
+    let scope = Scope {
+        workspace: &run.workspace,
+        acting: Acting::Workflow {
+            approved: pinned.is_some(),
+        },
+        session: &session,
     };
-    if approved
-        && let Some(tool) =
-            crate::skills::for_run(&app.skills, &run.workspace, &v.skills, &mut instructions)
-                .await
-                .map_err(|e| e.to_string())?
-    {
-        tools.push(tool);
-    }
+    let Prepared {
+        instructions,
+        tools,
+    } = prepare(app, AgentSpec::of(v), &scope)
+        .await
+        .map_err(|e| e.to_string())?;
     let history = vec![
-        Message::new(Role::System, instructions),
+        Message::new(Role::System, instructions.unwrap_or_default()),
         Message::new(Role::User, text),
     ];
     let answered = collect(run_model(app, tools, history)).await;
