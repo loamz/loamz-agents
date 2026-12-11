@@ -8,11 +8,12 @@ use axum::{
     http::StatusCode,
 };
 use loamz_agents_stores::{Run, StepRow, Waiting, Workflow};
-use loamz_agents_workflows::{Definition, Kind, validate};
+use loamz_agents_workflows::Definition;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
+use super::service;
 use crate::{
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
@@ -223,53 +224,13 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
 }
 
-/// A definition that can run, naming only agents the saver can see in this workspace.
-async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> {
-    validate(definition).map_err(|e| Error::Invalid(e.0))?;
-    for step in &definition.steps {
-        if let Kind::Agent { agent_id, .. } = &step.kind {
-            let agent = app.agents.get(&m.ws, agent_id).await?;
-            let visible =
-                agent.is_some_and(|a| a.owner == m.caller.subject || a.published_version > 0);
-            if !visible {
-                return Err(Error::Invalid(format!(
-                    "step {} names an agent that is not in this workspace",
-                    step.id
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(crate) async fn visible(app: &Shared, m: &Member, id: &str) -> Result<Workflow> {
-    let w = app.workflows.get(&m.ws, id).await?.ok_or(Error::NotFound)?;
-    if w.owner == m.caller.subject || w.published_version > 0 {
-        Ok(w)
-    } else {
-        Err(Error::NotFound)
-    }
-}
-
-fn only_the_owner(w: &Workflow, m: &Member) -> Result<()> {
-    if w.owner == m.caller.subject {
-        Ok(())
-    } else {
-        Err(Error::Invalid(
-            "only the person who made a workflow changes it".into(),
-        ))
-    }
-}
-
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/workflows", operation_id = "workflows_list", tag = "workflows", params(WorkspacePath),
     summary = "The workflows of the workspace: the ones the caller made and the ones published.",
     responses((status = 200, description = "The workflows, by name.", body = WorkflowList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(State(app): State<Shared>, m: Member) -> Result<Json<WorkflowList>> {
-    let items = app
-        .workflows
-        .list(&m.ws, &m.caller.subject)
+    let items = service::list(&app, &m)
         .await?
         .iter()
         .map(|w| view(w, &m.caller.subject))
@@ -293,23 +254,8 @@ async fn create(
     m: Member,
     body: Bytes,
 ) -> Result<(StatusCode, Json<WorkflowView>)> {
-    if !m.standing.may_build() {
-        return Err(Error::Invalid("a viewer cannot make workflows".into()));
-    }
     let req: NewWorkflow = parse(&body)?;
-    let name = req.name.trim();
-    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
-        return Err(Error::Invalid("a name is 1 to 80 characters".into()));
-    }
-    check(&app, &m, &req.definition).await?;
-    let text = serde_json::to_string(&req.definition).map_err(|_| Error::Internal)?;
-    let made = app
-        .workflows
-        .create(&m.ws, &m.caller.subject, name, &text)
-        .await?
-        .ok_or_else(|| {
-            Error::Conflict(format!("a workflow named {name} exists in this workspace"))
-        })?;
+    let made = service::create(&app, &m, &req.name, &req.definition).await?;
     Ok((StatusCode::CREATED, Json(view(&made, &m.caller.subject))))
 }
 
@@ -323,16 +269,7 @@ async fn get(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<WorkflowDetail>> {
-    let w = visible(&app, &m, &id).await?;
-    let shown = if w.owner == m.caller.subject {
-        w.latest_version
-    } else {
-        w.published_version
-    };
-    let definition = match app.workflows.version(&w.id, shown).await? {
-        Some(v) => serde_json::from_str(&v.definition).ok(),
-        None => None,
-    };
+    let (w, definition) = service::get(&app, &m, &id).await?;
     Ok(Json(WorkflowDetail {
         workflow: view(&w, &m.caller.subject),
         definition,
@@ -355,17 +292,9 @@ async fn save_version(
     Path((_, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<Json<SavedVersion>> {
-    let w = visible(&app, &m, &id).await?;
-    only_the_owner(&w, &m)?;
     let req: NewVersion = parse(&body)?;
-    check(&app, &m, &req.definition).await?;
-    let text = serde_json::to_string(&req.definition).map_err(|_| Error::Internal)?;
-    Ok(Json(SavedVersion {
-        version: app
-            .workflows
-            .add_version(&w, &text, &m.caller.subject)
-            .await?,
-    }))
+    let version = service::save_version(&app, &m, &id, &req.definition).await?;
+    Ok(Json(SavedVersion { version }))
 }
 
 #[utoipa::path(
@@ -384,18 +313,8 @@ async fn publish(
     Path((_, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<StatusCode> {
-    let w = visible(&app, &m, &id).await?;
-    only_the_owner(&w, &m)?;
     let req: Publish = parse(&body)?;
-    if req.version != 0 && app.workflows.version(&w.id, req.version).await?.is_none() {
-        return Err(Error::Invalid(format!(
-            "the workflow has no version {}",
-            req.version
-        )));
-    }
-    app.workflows
-        .publish(&w, req.version, &m.caller.subject)
-        .await?;
+    service::publish(&app, &m, &id, req.version).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -414,36 +333,8 @@ async fn delete(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    let w = visible(&app, &m, &id).await?;
-    only_the_owner(&w, &m)?;
-    app.workflows.delete(&w, &m.caller.subject).await?;
-    if let Ok(actor) = loamz_agents_kernel::Actor::new("workflow", &w.id) {
-        app.bus.forget(&w.workspace, &actor).await?;
-    }
+    service::delete(&app, &m, &id).await?;
     Ok(StatusCode::NO_CONTENT)
-}
-
-/// Starts a run of `version` of a workflow for `by` with `input`: the run keeps a copy of the definition and every step starts pending.
-pub(crate) async fn begin(
-    app: &Shared,
-    w: &Workflow,
-    version: i64,
-    by: &str,
-    input: &Value,
-) -> Result<String> {
-    let v = app
-        .workflows
-        .version(&w.id, version)
-        .await?
-        .ok_or(Error::Internal)?;
-    let definition: Definition =
-        serde_json::from_str(&v.definition).map_err(|_| Error::Internal)?;
-    let ids: Vec<String> = definition.steps.iter().map(|s| s.id.clone()).collect();
-    let input = serde_json::to_string(input).map_err(|_| Error::Internal)?;
-    Ok(app
-        .workflows
-        .start_run(w, version, &v.definition, &ids, by, &input)
-        .await?)
 }
 
 #[utoipa::path(
@@ -463,26 +354,12 @@ async fn start_run(
     Path((_, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<RunView>)> {
-    let w = visible(&app, &m, &id).await?;
     let req = if body.is_empty() {
         StartRun { input: Value::Null }
     } else {
         parse::<StartRun>(&body)?
     };
-    let version = if w.published_version > 0 {
-        w.published_version
-    } else if w.owner == m.caller.subject {
-        w.latest_version
-    } else {
-        return Err(Error::Conflict("the workflow is not published".into()));
-    };
-    let run_id = begin(&app, &w, version, &m.caller.subject, &req.input).await?;
-    let run = app
-        .workflows
-        .run(&m.ws, &m.caller.subject, &run_id)
-        .await?
-        .ok_or(Error::Internal)?;
-    let steps = app.workflows.steps(&run_id).await?;
+    let (run, steps) = service::start_run(&app, &m, &id, &req.input).await?;
     Ok((StatusCode::CREATED, Json(run_view(run, steps))))
 }
 
@@ -492,11 +369,11 @@ async fn start_run(
     responses((status = 200, description = "The runs.", body = RunList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn runs(State(app): State<Shared>, m: Member) -> Result<Json<RunList>> {
-    let mut items = Vec::new();
-    for r in app.workflows.runs(&m.ws, &m.caller.subject, 50).await? {
-        let steps = app.workflows.steps(&r.id).await?;
-        items.push(run_view(r, steps));
-    }
+    let items = service::runs(&app, &m)
+        .await?
+        .into_iter()
+        .map(|(run, steps)| run_view(run, steps))
+        .collect();
     Ok(Json(RunList { items }))
 }
 
@@ -510,12 +387,7 @@ async fn run_get(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<RunView>> {
-    let run = app
-        .workflows
-        .run(&m.ws, &m.caller.subject, &id)
-        .await?
-        .ok_or(Error::NotFound)?;
-    let steps = app.workflows.steps(&run.id).await?;
+    let (run, steps) = service::run(&app, &m, &id).await?;
     Ok(Json(run_view(run, steps)))
 }
 
@@ -534,16 +406,8 @@ async fn cancel(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    let run = app
-        .workflows
-        .run(&m.ws, &m.caller.subject, &id)
-        .await?
-        .ok_or(Error::NotFound)?;
-    if app.workflows.cancel(&run, &m.caller.subject).await? {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(Error::Conflict("the run is over already".into()))
-    }
+    service::cancel(&app, &m, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -552,9 +416,7 @@ async fn cancel(
     responses((status = 200, description = "The waiting steps, oldest first.", body = WaitingList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn approvals(State(app): State<Shared>, m: Member) -> Result<Json<WaitingList>> {
-    let items = app
-        .workflows
-        .waiting_for(&m.ws, &m.caller.subject)
+    let items = service::approvals(&app, &m)
         .await?
         .into_iter()
         .map(waiting_view)
@@ -578,28 +440,9 @@ async fn decide(
     Path((_, id, step)): Path<(String, String, String)>,
     body: Bytes,
 ) -> Result<StatusCode> {
-    let run = app
-        .workflows
-        .run(&m.ws, &m.caller.subject, &id)
-        .await?
-        .ok_or(Error::NotFound)?;
     let d: Decision = parse(&body)?;
-    if d.comment.chars().count() > 2000 {
-        return Err(Error::Invalid(
-            "a comment is at most 2000 characters".into(),
-        ));
-    }
-    if app
-        .workflows
-        .decide(&run, &step, &m.caller.subject, d.approve, &d.comment)
-        .await?
-    {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(Error::Conflict(
-            "the step is not waiting for a decision".into(),
-        ))
-    }
+    service::decide(&app, &m, &id, &step, d.approve, &d.comment).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[must_use]
