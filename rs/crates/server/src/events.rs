@@ -8,7 +8,7 @@ use loamz_agents_kernel::Topic;
 use loamz_agents_stores::Item;
 use serde_json::Value;
 
-use crate::{platform::EventSource, state::Shared};
+use crate::{error::Error, platform::EventSource, state::Shared};
 
 /// Topics that start so are Data's: nobody else publishes to them.
 pub const PREFIX: &str = "data.";
@@ -37,18 +37,13 @@ pub fn spawn(app: Shared, every: Duration) -> tokio::task::JoinHandle<()> {
     })
 }
 
-async fn look(app: &Shared) -> Result<(), String> {
+async fn look(app: &Shared) -> Result<(), Error> {
     let Some(source) = app.platform.events() else {
         return Ok(());
     };
     let topics: Vec<String> = KINDS.iter().map(|k| format!("{PREFIX}{k}")).collect();
     let topics: Vec<&str> = topics.iter().map(String::as_str).collect();
-    for workspace in app
-        .feed
-        .listening(&topics)
-        .await
-        .map_err(|e| e.to_string())?
-    {
+    for workspace in app.feed.listening(&topics).await? {
         // One workspace that cannot be read does not stop the others.
         if let Err(why) = read(app, source, &workspace).await {
             tracing::warn!(%workspace, reason = %why, "could not read the workspace's events");
@@ -57,37 +52,17 @@ async fn look(app: &Shared) -> Result<(), String> {
     Ok(())
 }
 
-async fn read(app: &Shared, source: &dyn EventSource, workspace: &str) -> Result<(), String> {
-    let Some(credential) = app
-        .platform
-        .act_for_workflow(workspace)
-        .await
-        .map_err(|e| e.to_string())?
-    else {
+async fn read(app: &Shared, source: &dyn EventSource, workspace: &str) -> Result<(), Error> {
+    let Some(credential) = app.platform.act_for_workflow(workspace).await? else {
         return Ok(());
     };
-    let Some(mut from) = app
-        .feed
-        .cursor(workspace)
-        .await
-        .map_err(|e| e.to_string())?
-    else {
+    let Some(mut from) = app.feed.cursor(workspace).await? else {
         // Start from now: what happened before anyone listened starts nothing.
-        let now = source
-            .events(&credential, workspace, None)
-            .await
-            .map_err(|e| e.to_string())?;
-        return app
-            .feed
-            .begin(workspace, &now.next)
-            .await
-            .map_err(|e| e.to_string());
+        let now = source.events(&credential, workspace, None).await?;
+        return Ok(app.feed.begin(workspace, &now.next).await?);
     };
     for _ in 0..MAX_PAGES {
-        let got = source
-            .events(&credential, workspace, Some(&from))
-            .await
-            .map_err(|e| e.to_string())?;
+        let got = source.events(&credential, workspace, Some(&from)).await?;
         if got.next == from {
             break;
         }
@@ -95,8 +70,7 @@ async fn read(app: &Shared, source: &dyn EventSource, workspace: &str) -> Result
         if !app
             .feed
             .take(workspace, &from, &got.next, SOURCE, &items)
-            .await
-            .map_err(|e| e.to_string())?
+            .await?
         {
             break;
         }

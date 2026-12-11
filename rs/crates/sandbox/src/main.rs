@@ -13,7 +13,7 @@ use tokio::{
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match env::args().nth(1).as_deref() {
         Some("openapi") => {
-            print!("{}", api::yaml().map_err(io::Error::other)?);
+            print!("{}", api::yaml()?);
             return Ok(());
         }
         Some(_) => return Err(io::Error::other("usage: loamz-sandbox [openapi]").into()),

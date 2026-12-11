@@ -238,8 +238,8 @@ struct Api;
 
 pub const COMMITTED: &str = include_str!("../../../../specs/sandbox/v1/openapi.yaml");
 
-pub fn yaml() -> Result<String, String> {
-    Api::openapi().to_yaml().map_err(|error| error.to_string())
+pub fn yaml() -> std::io::Result<String> {
+    Api::openapi().to_yaml().map_err(std::io::Error::other)
 }
 
 #[cfg(test)]

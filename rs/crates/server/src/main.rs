@@ -250,6 +250,7 @@ fn with_console(api: axum::Router, issuer: &str) -> Result<axum::Router, String>
     };
     let folder = setting("LOAMZ_AGENTS_CONSOLE_DIR");
     console::mount(api, settings, folder.as_deref().map(std::path::Path::new))
+        .map_err(|e| e.to_string())
 }
 
 /// The provider may still be starting when this server does: ask for two minutes before giving up.

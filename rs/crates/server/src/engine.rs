@@ -98,7 +98,7 @@ async fn deliver(app: &Shared) -> Result<(), loamz_agents_stores::DbError> {
             Ok(()) => app.bus.finish(&message.id, Ok(())).await?,
             Err(why) => {
                 tracing::warn!(message = %message.id, reason = %why, "a message for a workflow could not start a run");
-                app.bus.finish(&message.id, Err(why)).await?;
+                app.bus.finish(&message.id, Err(&why.to_string())).await?;
             }
         }
     }
@@ -108,15 +108,14 @@ async fn deliver(app: &Shared) -> Result<(), loamz_agents_stores::DbError> {
 const MAX_PER_TICK: usize = 20;
 const LEASE_MS_FOR_MESSAGES: i64 = 30_000;
 
-async fn start_for(app: &Shared, message: &loamz_agents_stores::Delivery) -> Result<(), String> {
+async fn start_for(app: &Shared, message: &loamz_agents_stores::Delivery) -> Result<(), Failure> {
     let workflow = app
         .workflows
         .get(&message.workspace, message.to.key())
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("the workflow is gone")?;
+        .await?
+        .ok_or(Failure::WorkflowGone)?;
     if workflow.published_version == 0 {
-        return Err("the workflow is not published".into());
+        return Err(Failure::NotPublished);
     }
     let input: serde_json::Value =
         serde_json::from_str(&message.body).unwrap_or(serde_json::Value::Null);
@@ -125,10 +124,34 @@ async fn start_for(app: &Shared, message: &loamz_agents_stores::Delivery) -> Res
         .from
         .strip_prefix("user/")
         .unwrap_or(&workflow.owner);
-    crate::workflows::begin(app, &workflow, workflow.published_version, by, &input)
-        .await
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    crate::workflows::begin(app, &workflow, workflow.published_version, by, &input).await?;
+    Ok(())
+}
+
+/// Why a step or a message for a workflow could not go on. Its words are what the run's record says.
+#[derive(Debug, thiserror::Error)]
+enum Failure {
+    #[error("the workflow is gone")]
+    WorkflowGone,
+    #[error("the workflow is not published")]
+    NotPublished,
+    #[error("the workspace has used its {0} token limit")]
+    OverBudget(&'static str),
+    #[error("the agent of this step does not exist any more")]
+    AgentGone,
+    #[error("the agent has no version")]
+    NoVersion,
+    #[error("the model stopped without answering")]
+    NoAnswer,
+    /// What the model run itself reported.
+    #[error("{0}")]
+    Model(String),
+    #[error("{0}")]
+    Prompt(String),
+    #[error(transparent)]
+    Server(#[from] crate::error::Error),
+    #[error(transparent)]
+    Store(#[from] loamz_agents_stores::DbError),
 }
 
 async fn execute(
@@ -176,7 +199,11 @@ async fn execute(
                 .finish_step(&run, &step.id, Ok(&a.text), tokens)
                 .await
         }
-        Err(why) => app.workflows.finish_step(&run, &step.id, Err(why), 0).await,
+        Err(why) => {
+            app.workflows
+                .finish_step(&run, &step.id, Err(&why.to_string()), 0)
+                .await
+        }
     };
     if let Err(e) = done {
         tracing::error!(error = %e, run = %run.id, step = %step.id, "could not record how a step ended");
@@ -198,32 +225,22 @@ async fn answer(
     agent_id: &str,
     prompt: &str,
     outputs: &std::collections::BTreeMap<String, String>,
-) -> Result<Answer, String> {
-    if let Some(window) = app
-        .budgets
-        .exhausted(&run.workspace)
-        .await
-        .map_err(|e| e.to_string())?
-    {
-        return Err(format!(
-            "the workspace has used its {} token limit",
-            window.label()
-        ));
+) -> Result<Answer, Failure> {
+    if let Some(window) = app.budgets.exhausted(&run.workspace).await? {
+        return Err(Failure::OverBudget(window.label()));
     }
     let input: serde_json::Value =
         serde_json::from_str(&run.input).unwrap_or(serde_json::Value::Null);
-    let text = render(prompt, &input, outputs).map_err(|e| e.0)?;
+    let text = render(prompt, &input, outputs).map_err(|e| Failure::Prompt(e.0))?;
     let agent = app
         .agents
         .get(&run.workspace, agent_id)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("the agent of this step does not exist any more")?;
+        .await?
+        .ok_or(Failure::AgentGone)?;
     let pinned = app
         .identities
         .approval(&run.workflow_id, run.version)
-        .await
-        .map_err(|e| e.to_string())?
+        .await?
         .and_then(|pins| pins.get(agent_id).copied());
     let version = pinned.unwrap_or(if agent.published_version > 0 {
         agent.published_version
@@ -233,9 +250,8 @@ async fn answer(
     let v = app
         .agents
         .version(&agent.id, version)
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("the agent has no version")?;
+        .await?
+        .ok_or(Failure::NoVersion)?;
     // A step has an interpreter of its own, with no folder, closed when the step is answered.
     let session = crate::code::Session::Step(uuid::Uuid::new_v4().to_string());
     let scope = Scope {
@@ -248,9 +264,7 @@ async fn answer(
     let Prepared {
         instructions,
         tools,
-    } = prepare(app, AgentSpec::of(v), &scope)
-        .await
-        .map_err(|e| e.to_string())?;
+    } = prepare(app, AgentSpec::of(v), &scope).await?;
     let history = vec![
         Message::new(Role::System, instructions.unwrap_or_default()),
         Message::new(Role::User, text),
@@ -264,7 +278,7 @@ async fn answer(
 
 async fn collect(
     events: impl futures_util::Stream<Item = RunEvent> + Send,
-) -> Result<Answer, String> {
+) -> Result<Answer, Failure> {
     let mut events = Box::pin(events);
     while let Some(event) = events.next().await {
         match event {
@@ -273,11 +287,11 @@ async fn collect(
                     .unwrap_or(i64::MAX);
                 return Ok(Answer { text, tokens });
             }
-            RunEvent::Failed { reason } => return Err(reason),
+            RunEvent::Failed { reason } => return Err(Failure::Model(reason)),
             _ => {}
         }
     }
-    Err("the model stopped without answering".into())
+    Err(Failure::NoAnswer)
 }
 
 fn run_model(

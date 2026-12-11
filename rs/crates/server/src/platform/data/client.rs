@@ -22,6 +22,32 @@ const FRESH: Duration = Duration::from_mins(1);
 /// What was last heard of a person's standing in a workspace, and when.
 type Standings = HashMap<(String, String), (Instant, Option<Standing>)>;
 
+/// Why a call to Data did not give an answer. Its words go back to the model as the tool's error.
+#[derive(Debug, thiserror::Error)]
+pub enum DataError {
+    #[error("the data service could not be reached")]
+    Unreachable,
+    #[error("{0}")]
+    Refused(String),
+}
+
+impl DataError {
+    fn refused(body: &Value) -> Self {
+        Self::Refused(
+            body["detail"]
+                .as_str()
+                .unwrap_or("the data service refused the request")
+                .to_owned(),
+        )
+    }
+}
+
+impl From<DataError> for Error {
+    fn from(e: DataError) -> Self {
+        Self::Unavailable(e.to_string())
+    }
+}
+
 pub struct Exchange {
     pub endpoint: String,
     pub client_id: String,
@@ -197,7 +223,7 @@ impl Data {
         token: &str,
         path: &str,
         catalogs: &[String],
-    ) -> std::result::Result<Value, String> {
+    ) -> std::result::Result<Value, DataError> {
         let r = self
             .http
             .get(format!("{}{path}", self.base))
@@ -209,7 +235,11 @@ impl Data {
     }
 
     /// A call to Data with no narrowing to catalogs, as whoever the token names: it sees what they were granted.
-    pub async fn unnarrowed(&self, token: &str, path: &str) -> std::result::Result<Value, String> {
+    pub async fn unnarrowed(
+        &self,
+        token: &str,
+        path: &str,
+    ) -> std::result::Result<Value, DataError> {
         let r = self
             .http
             .get(format!("{}{path}", self.base))
@@ -225,7 +255,7 @@ impl Data {
         path: &str,
         catalogs: &[String],
         body: &Value,
-    ) -> std::result::Result<(u16, Value), String> {
+    ) -> std::result::Result<(u16, Value), DataError> {
         let r = self
             .http
             .post(format!("{}{path}", self.base))
@@ -234,27 +264,23 @@ impl Data {
             .json(body)
             .send()
             .await;
-        let r = r.map_err(|_| "the data service could not be reached".to_owned())?;
+        let r = r.map_err(|_| DataError::Unreachable)?;
         let status = r.status().as_u16();
         let value: Value = r.json().await.unwrap_or(Value::Null);
         if status >= 400 {
-            return Err(value["detail"]
-                .as_str()
-                .unwrap_or("the data service refused the request")
-                .to_owned());
+            return Err(DataError::refused(&value));
         }
         Ok((status, value))
     }
 
-    async fn answer(r: reqwest::Result<reqwest::Response>) -> std::result::Result<Value, String> {
-        let r = r.map_err(|_| "the data service could not be reached".to_owned())?;
+    async fn answer(
+        r: reqwest::Result<reqwest::Response>,
+    ) -> std::result::Result<Value, DataError> {
+        let r = r.map_err(|_| DataError::Unreachable)?;
         let status = r.status().as_u16();
         let value: Value = r.json().await.unwrap_or(Value::Null);
         if status >= 400 {
-            return Err(value["detail"]
-                .as_str()
-                .unwrap_or("the data service refused the request")
-                .to_owned());
+            return Err(DataError::refused(&value));
         }
         Ok(value)
     }
