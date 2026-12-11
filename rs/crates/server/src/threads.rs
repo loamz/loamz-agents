@@ -643,11 +643,11 @@ async fn send(
     let mut tools = if setup.tool_names.is_empty() {
         vec![]
     } else {
-        let token = crate::tools::data_token(&app, &m.caller.token).await?;
+        let credential = app.platform.act_for(&m.caller).await?;
         crate::tools::assemble(
             &app,
             &m.ws,
-            &token,
+            &credential,
             &setup.tool_names,
             &setup.catalogs,
             &setup.knowledge,

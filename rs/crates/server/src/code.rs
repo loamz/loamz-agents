@@ -9,7 +9,7 @@ use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
 use loamz_sandbox::{CodeRunner, Error, ExecRequest, ExecResult, Mount, OpenSession};
 use serde_json::{Value, json};
 
-use crate::{files::LocalFiles, state::Shared};
+use crate::{platform::LocalFiles, state::Shared};
 
 pub const NAME: &str = "run_python";
 pub const DESCRIPTION: &str = "Runs Python in a private sandbox with no network.";
@@ -85,7 +85,7 @@ pub(crate) async fn forget(
     if let Some(code) = &app.code {
         code.close(&session).await;
     }
-    if let (Some(files), Some(volume)) = (&app.local_files, session.volume()) {
+    if let (Some(files), Some(volume)) = (app.platform.uploads(), session.volume()) {
         files.remove_volume(workspace, &volume).await?;
     }
     Ok(())

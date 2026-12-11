@@ -17,7 +17,8 @@ use crate::{
     http::{Problem, Routes},
     member::Member,
     member::Standing,
-    state::{Local, Shared},
+    platform::Workspaces,
+    state::Shared,
 };
 
 const MAX_NAME: usize = 80;
@@ -96,16 +97,16 @@ fn view(space: Space, role: String) -> SpaceView {
     }
 }
 
-fn local(app: &Shared) -> Result<&Local> {
-    app.local.as_ref().ok_or(Error::NotFound)
+fn local(app: &Shared) -> Result<&Workspaces> {
+    app.platform.own_workspaces().ok_or(Error::NotFound)
 }
 
-fn installation_admin(local: &Local, caller: &Caller) -> bool {
+fn installation_admin(local: &Workspaces, caller: &Caller) -> bool {
     local.admins.contains(&caller.subject)
 }
 
 /// May change who is in the workspace: its admins, and the installation's (who can give a workspace back an admin).
-async fn manages<'a>(local: &'a Local, caller: &Caller, ws: &str) -> Result<&'a Directory> {
+async fn manages<'a>(local: &'a Workspaces, caller: &Caller, ws: &str) -> Result<&'a Directory> {
     let role = local.directory.role(ws, &caller.subject).await?;
     let admin = role.as_deref().and_then(Standing::parse) == Some(Standing::Admin);
     if admin || installation_admin(local, caller) {
@@ -136,12 +137,10 @@ fn changed(outcome: &Membered) -> Result<StatusCode> {
     responses((status = 200, description = "The caller.", body = Me), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn me(State(app): State<Shared>, caller: Caller) -> Json<Me> {
+    let own = app.platform.own_workspaces();
     Json(Me {
-        standalone: app.local.is_some(),
-        may_create_workspaces: app
-            .local
-            .as_ref()
-            .is_some_and(|l| installation_admin(l, &caller)),
+        standalone: own.is_some(),
+        may_create_workspaces: own.is_some_and(|w| installation_admin(w, &caller)),
         subject: caller.subject,
         name: caller.name,
     })

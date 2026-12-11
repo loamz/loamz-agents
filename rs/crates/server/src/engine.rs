@@ -234,24 +234,22 @@ async fn answer(
         .map_err(|e| e.to_string())?
         .ok_or("the agent has no version")?;
     let mut instructions = v.instructions;
-    let token = if pinned.is_none() || (v.tools.is_empty() && v.skills.is_empty()) {
+    let credential = if pinned.is_none() || (v.tools.is_empty() && v.skills.is_empty()) {
         None
-    } else if app.data.is_none() {
-        // Without Loamz Data there is nobody to read as: the approved tools (knowledge, MCP) need no token.
-        Some(String::new())
     } else {
-        crate::identity::token(app, &run.workspace)
+        app.platform
+            .act_for_workflow(&run.workspace)
             .await
             .map_err(|e| e.to_string())?
     };
-    let approved = token.is_some();
+    let approved = credential.is_some();
     // A step has an interpreter of its own, with no folder, closed when the step is answered.
     let session = crate::code::Session::Step(uuid::Uuid::new_v4().to_string());
-    let mut tools = match token {
-        Some(token) => crate::tools::assemble(
+    let mut tools = match credential {
+        Some(credential) => crate::tools::assemble(
             app,
             &run.workspace,
-            &token,
+            &credential,
             &v.tools,
             &v.catalogs,
             &v.knowledge,

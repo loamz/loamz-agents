@@ -586,24 +586,19 @@ async fn import(
     if !prefix.is_empty() && !clean_path(prefix) {
         return Err(Error::Invalid("invalid folder path".into()));
     }
-    let files = app.files.clone().ok_or_else(|| {
+    let files = app.platform.files().ok_or_else(|| {
         Error::Invalid(
             "this server keeps no files to import; add the text of a document instead".into(),
         )
     })?;
-    let token = crate::tools::data_token(&app, &m.caller.token).await?;
+    let credential = app.platform.act_for(&m.caller).await?;
     let access = Access {
         workspace: &m.ws,
-        token: &token,
+        token: credential.token(),
         catalogs: None,
     };
     let listed = match files.list(&access, &req.volume).await {
-        // Data answers "not found" also when it may not be read, by the person or by this application acting for them.
-        Err(Error::NotFound) if app.data.is_some() => {
-            return Err(Error::Invalid(
-                "the volume was not found, or may not be read: both you and the Loamz Agents application need READ VOLUME on it, with USE CATALOG and USE SCHEMA".into(),
-            ));
-        }
+        Err(Error::NotFound) => return Err(app.platform.volume_missing()),
         listed => listed?,
     };
     let selected: Vec<_> = listed
@@ -633,7 +628,7 @@ async fn import(
         files,
         workspace: m.ws.clone(),
         owner: m.caller.subject.clone(),
-        token,
+        token: credential.token().to_owned(),
         collection: p.id,
         job: job.id.clone(),
         volume: req.volume,
@@ -715,12 +710,12 @@ async fn documents(
     }
     collection(api, &m, &p.id, false).await?;
     let docs = api.store.documents(&m.ws, &p.id).await?;
-    let allowed = match &app.files {
+    let allowed = match app.platform.files() {
         Some(files) if docs.iter().any(|d| !d.volume.is_empty()) => {
-            let token = crate::tools::data_token(&app, &m.caller.token).await?;
+            let credential = app.platform.act_for(&m.caller).await?;
             let access = Access {
                 workspace: &m.ws,
-                token: &token,
+                token: credential.token(),
                 catalogs: None,
             };
             allowed_files(files.as_ref(), &access, &docs).await?
@@ -799,10 +794,11 @@ async fn search(
     collection(api, &m, &p.id, false).await?;
     let req = body(req)?;
     let question = label(&req.question, 4096)?;
-    let token = crate::tools::data_token(&app, &m.caller.token).await?;
+    let credential = app.platform.act_for(&m.caller).await?;
+    let files = app.platform.files();
     let access = SearchAccess {
-        files: app.files.as_deref(),
-        token: &token,
+        files: files.as_deref(),
+        token: credential.token(),
         workspace: &m.ws,
         catalogs: None,
     };
