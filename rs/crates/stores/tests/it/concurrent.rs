@@ -12,11 +12,8 @@ async fn db() -> Db {
     }
     let dir = std::env::temp_dir().join(format!("loamz-agents-concurrent-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("time")
-        .as_nanos();
-    let file = dir.join(format!("{nanos:x}.db"));
+    // Tests run at once and two can read the same time from the clock, so the name is random.
+    let file = dir.join(format!("{}.db", uuid::Uuid::new_v4()));
     Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
         .await
         .expect("connect")
