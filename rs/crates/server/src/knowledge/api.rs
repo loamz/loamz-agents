@@ -1,53 +1,27 @@
-//! Workspace knowledge. A Data import keeps its source rights when it is read from the index.
+//! The HTTP side of knowledge: reads requests, builds responses.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-    time::Duration,
-};
+use std::collections::HashMap;
 
 use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
 };
-use loamz_agents_knowledge::{Chunker, DocumentReader, Embedder, ReadError, normalize};
-use loamz_agents_stores::{
-    Collection, Document, ImportJob, Imports, IndexedDocument, Knowledge, Match, Progress, Saved,
-    Search,
-};
+use loamz_agents_stores::{Collection, Document, ImportJob, Match, Saved};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Semaphore;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
+use super::{
+    import::{Importing, Incomplete, LeftOut, Report},
+    service::{MAX_FILES, MAX_TEXT, SearchAccess, allowed_files, collection, index, label},
+};
 use crate::{
     error::{Error, Result},
-    files::{Access, FileEntry, Files, MAX_FILE_BYTES, clean_path},
+    files::{Access, clean_path},
     http::Routes,
     member::Member,
     state::Shared,
 };
-
-const MAX_TEXT: usize = 128 * 1024;
-const MAX_FILES: usize = 2000;
-/// How many files left out, and how many read in part, an import names; the counts are of all of them.
-const MAX_NAMED: usize = 200;
-/// How often a running import says it is alive.
-const IMPORT_BEAT: Duration = Duration::from_secs(5);
-/// Passages one document may become.
-const MAX_PASSAGES: usize = 1000;
-const MAX_EMBED_BATCH: usize = 32;
-
-#[derive(Clone)]
-pub struct KnowledgeApi {
-    pub store: Knowledge,
-    pub embedder: Arc<dyn Embedder>,
-    /// Turns the files of an import into text.
-    pub reader: Arc<dyn DocumentReader>,
-    pub imports: Imports,
-    /// How many imports are read at once on this server; the others wait their turn.
-    pub importing: Arc<Semaphore>,
-}
 
 #[derive(IntoParams, Deserialize)]
 #[into_params(parameter_in = Path)]
@@ -118,7 +92,7 @@ impl From<Document> for DocumentView {
 }
 
 #[derive(Serialize, ToSchema)]
-struct PassageView {
+pub(super) struct PassageView {
     source: String,
     text: String,
     score: f64,
@@ -165,70 +139,6 @@ fn body<T>(value: std::result::Result<Json<T>, JsonRejection>) -> Result<T> {
     value
         .map(|Json(value)| value)
         .map_err(|_| Error::Invalid("invalid request body".into()))
-}
-
-fn label(value: &str, max: usize) -> Result<&str> {
-    let value = value.trim();
-    if value.is_empty() || value.len() > max || value.chars().any(char::is_control) {
-        return Err(Error::Invalid("invalid name or source".into()));
-    }
-    Ok(value)
-}
-
-fn available() -> Error {
-    Error::Unavailable("embeddings are not available".into())
-}
-
-async fn embed(embedder: &dyn Embedder, texts: &[String]) -> Result<Vec<Vec<f32>>> {
-    let vectors = tokio::time::timeout(Duration::from_secs(20), embedder.embed(texts))
-        .await
-        .map_err(|_| available())?
-        .map_err(|_| available())?;
-    if vectors.len() != texts.len()
-        || vectors
-            .iter()
-            .any(|v| v.is_empty() || v.len() > 4096 || v.iter().any(|n| !n.is_finite()))
-    {
-        return Err(available());
-    }
-    Ok(vectors.into_iter().map(normalize).collect())
-}
-
-async fn index(
-    embedder: &dyn Embedder,
-    source: &str,
-    text: &str,
-    volume: &str,
-    file_path: &str,
-) -> Result<IndexedDocument> {
-    let chunks = Chunker::default().chunks(text);
-    if chunks.is_empty() || chunks.len() > MAX_PASSAGES {
-        return Err(Error::Invalid(format!(
-            "document must contain text and fit in {MAX_PASSAGES} passages"
-        )));
-    }
-    let mut vectors = Vec::new();
-    for batch in chunks.chunks(MAX_EMBED_BATCH) {
-        let texts: Vec<_> = batch.iter().map(|c| c.text.clone()).collect();
-        vectors.extend(embed(embedder, &texts).await?);
-    }
-    Ok(IndexedDocument {
-        source: source.into(),
-        content_hash: IndexedDocument::hash(text),
-        volume: volume.into(),
-        file_path: file_path.into(),
-        model: embedder.model().into(),
-        chunks: chunks.into_iter().zip(vectors).collect(),
-    })
-}
-
-async fn collection(api: &KnowledgeApi, m: &Member, id: &str, write: bool) -> Result<()> {
-    api.store
-        .get(&m.ws, id)
-        .await?
-        .filter(|c| !write || (m.standing.may_build() && c.owner == m.caller.subject))
-        .ok_or(Error::NotFound)?;
-    Ok(())
 }
 
 #[utoipa::path(get, path = "/api/v1/workspaces/{ws}/collections", operation_id = "collections_list", tag = "knowledge", params(WorkspacePath),
@@ -336,29 +246,6 @@ async fn delete_document(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// A file an import did not index, and why.
-#[derive(Serialize, Deserialize, ToSchema)]
-struct LeftOut {
-    path: String,
-    reason: String,
-}
-
-/// A file indexed without some of its pages.
-#[derive(Serialize, Deserialize, ToSchema)]
-struct Incomplete {
-    path: String,
-    unread_pages: Vec<u32>,
-}
-
-/// What an import has to say about files that did not go in whole.
-#[derive(Default, Serialize, Deserialize)]
-struct Report {
-    left_out: Vec<LeftOut>,
-    left_out_total: u64,
-    incomplete: Vec<Incomplete>,
-    incomplete_total: u64,
-}
-
 /// An import of a volume's files, as far as it has got.
 #[derive(Serialize, ToSchema)]
 struct ImportView {
@@ -403,156 +290,6 @@ impl From<ImportJob> for ImportView {
             error: job.error,
             created_ms: job.created_ms,
             finished_ms: job.finished_ms,
-        }
-    }
-}
-
-/// One import being worked on: whose it is, where its files are and what it may read them with.
-struct Importing {
-    api: KnowledgeApi,
-    files: Arc<dyn Files>,
-    workspace: String,
-    owner: String,
-    token: String,
-    collection: String,
-    job: String,
-    volume: String,
-}
-
-/// What became of one file.
-enum Outcome {
-    Indexed(Box<IndexedDocument>, Vec<u32>),
-    Unchanged(Vec<u32>),
-    LeftOut(String),
-}
-
-impl Importing {
-    /// One file, read and indexed. A file that cannot be read is left out and said why; a service that cannot be reached ends the
-    /// import.
-    async fn one(&self, file: &FileEntry) -> Result<Outcome> {
-        if !self.api.reader.reads(&file.path) {
-            return Ok(Outcome::LeftOut("not a kind of file that is read".into()));
-        }
-        if usize::try_from(file.size).map_or(true, |size| size > MAX_FILE_BYTES) {
-            return Ok(Outcome::LeftOut("too large".into()));
-        }
-        let access = Access {
-            workspace: &self.workspace,
-            token: &self.token,
-            catalogs: None,
-        };
-        let bytes = self
-            .files
-            .read(&access, &self.volume, &file.path, MAX_FILE_BYTES)
-            .await?;
-        let read = match self.api.reader.read(&file.path, bytes).await {
-            Ok(read) => read,
-            Err(ReadError::Unreadable(why)) => return Ok(Outcome::LeftOut(why)),
-            Err(ReadError::Unavailable(why)) => return Err(Error::Unavailable(why)),
-        };
-        let known = self
-            .api
-            .store
-            .indexed_hash(
-                &self.collection,
-                &self.volume,
-                &file.path,
-                self.api.embedder.model(),
-            )
-            .await?;
-        if known.is_some_and(|hash| hash == IndexedDocument::hash(&read.text)) {
-            return Ok(Outcome::Unchanged(read.unread_pages));
-        }
-        match index(
-            self.api.embedder.as_ref(),
-            &file.path,
-            &read.text,
-            &self.volume,
-            &file.path,
-        )
-        .await
-        {
-            Ok(doc) => Ok(Outcome::Indexed(Box::new(doc), read.unread_pages)),
-            Err(Error::Invalid(why)) => Ok(Outcome::LeftOut(why)),
-            Err(other) => Err(other),
-        }
-    }
-
-    /// Every file in turn, each saved as soon as it is read, so that what is done stays done.
-    async fn all(&self, selected: Vec<FileEntry>) -> Result<()> {
-        let mut report = Report::default();
-        let mut at = Progress::default();
-        for file in selected {
-            let (unread, left_out) = match self.one(&file).await? {
-                Outcome::Indexed(doc, unread) => {
-                    // The collection can be deleted while it is being filled.
-                    self.api
-                        .store
-                        .replace_documents(
-                            &self.workspace,
-                            &self.owner,
-                            &self.collection,
-                            std::slice::from_ref(&doc),
-                        )
-                        .await?
-                        .ok_or(Error::NotFound)?;
-                    at.indexed += 1;
-                    (unread, None)
-                }
-                Outcome::Unchanged(unread) => {
-                    at.unchanged += 1;
-                    (unread, None)
-                }
-                Outcome::LeftOut(reason) => (vec![], Some(reason)),
-            };
-            if let Some(reason) = left_out {
-                report.left_out_total += 1;
-                if report.left_out.len() < MAX_NAMED {
-                    report.left_out.push(LeftOut {
-                        path: file.path.clone(),
-                        reason,
-                    });
-                }
-            }
-            if !unread.is_empty() {
-                report.incomplete_total += 1;
-                if report.incomplete.len() < MAX_NAMED {
-                    report.incomplete.push(Incomplete {
-                        path: file.path,
-                        unread_pages: unread,
-                    });
-                }
-            }
-            at.done += 1;
-            let written = serde_json::to_string(&report).map_err(|_| Error::Internal)?;
-            self.api.imports.progress(&self.job, at, &written).await?;
-        }
-        Ok(())
-    }
-
-    /// Runs the job to its end, saying all along that it is alive, also while it waits its turn.
-    async fn run(self, selected: Vec<FileEntry>) {
-        let (imports, job) = (self.api.imports.clone(), self.job.clone());
-        let beating = tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(IMPORT_BEAT).await;
-                if let Err(error) = imports.beat(&job).await {
-                    tracing::warn!(%error, "could not say an import is alive");
-                }
-            }
-        });
-        let result = match self.api.importing.clone().acquire_owned().await {
-            Ok(_turn) => self.all(selected).await,
-            Err(_) => Err(Error::Internal),
-        };
-        beating.abort();
-        let why = result.err().map(|error| match error {
-            Error::Unauthorized => "your sign-in expired; import again to continue".to_owned(),
-            Error::NotFound => "the collection or a file is gone".to_owned(),
-            other => other.to_string(),
-        });
-        if let Err(error) = self.api.imports.finish(&self.job, why.as_deref()).await {
-            tracing::error!(%error, "could not record how an import ended");
         }
     }
 }
@@ -674,29 +411,6 @@ async fn import_status(
     Ok(Json(job.into()))
 }
 
-async fn allowed_files(
-    files: &dyn Files,
-    access: &Access<'_>,
-    docs: &[Document],
-) -> Result<HashMap<String, HashSet<String>>> {
-    let volumes: HashSet<_> = docs
-        .iter()
-        .map(|d| &d.volume)
-        .filter(|v| !v.is_empty())
-        .collect();
-    let mut allowed = HashMap::new();
-    for volume in volumes {
-        match files.list(access, volume).await {
-            Ok(found) => {
-                allowed.insert(volume.clone(), found.into_iter().map(|f| f.path).collect());
-            }
-            Err(Error::NotFound) => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(allowed)
-}
-
 #[utoipa::path(get, path = "/api/v1/workspaces/{ws}/collections/{id}/documents", operation_id = "collections_list_documents", tag = "knowledge", params(CollectionPath),
     responses((status = 200, description = "Visible documents.", body = [DocumentView]), (status = 404, description = "Collection not found.")))]
 async fn documents(
@@ -729,54 +443,6 @@ async fn documents(
                 .is_some_and(|paths| paths.contains(&d.file_path))
     });
     Ok(Json(visible.map(Into::into).collect()))
-}
-
-pub struct SearchAccess<'a> {
-    /// Where documents imported from volumes came from; none when the server keeps no files.
-    pub files: Option<&'a dyn Files>,
-    pub token: &'a str,
-    pub workspace: &'a str,
-    pub catalogs: Option<&'a [String]>,
-}
-
-impl KnowledgeApi {
-    pub async fn search(
-        &self,
-        access: &SearchAccess<'_>,
-        id: &str,
-        question: &str,
-        limit: usize,
-    ) -> Result<Vec<Match>> {
-        let docs = self.store.documents(access.workspace, id).await?;
-        // A passage from a volume is given only to whoever can still see the file it came from.
-        let files = match access.files {
-            Some(files) => {
-                let at = Access {
-                    workspace: access.workspace,
-                    token: access.token,
-                    catalogs: access.catalogs,
-                };
-                allowed_files(files, &at, &docs).await?
-            }
-            None => HashMap::new(),
-        };
-        let mut vectors = embed(self.embedder.as_ref(), &[question.into()]).await?;
-        let embedding = vectors.pop().ok_or_else(available)?;
-        Ok(self
-            .store
-            .search(
-                access.workspace,
-                id,
-                Search {
-                    model: self.embedder.model(),
-                    question,
-                    embedding: &embedding,
-                    limit,
-                    files: &files,
-                },
-            )
-            .await?)
-    }
 }
 
 #[utoipa::path(post, path = "/api/v1/workspaces/{ws}/collections/{id}/search", operation_id = "collections_search", tag = "knowledge", params(CollectionPath), request_body = Question,
@@ -845,60 +511,3 @@ pub fn routes() -> Routes {
     search
 ))]
 pub struct Doc;
-
-pub(crate) struct SearchTool {
-    pub api: KnowledgeApi,
-    pub files: Option<Arc<dyn Files>>,
-    pub token: String,
-    pub workspace: String,
-    pub catalogs: Vec<String>,
-    pub collections: Vec<String>,
-}
-
-#[async_trait::async_trait]
-impl loamz_agents_kernel::Tool for SearchTool {
-    fn spec(&self) -> loamz_agents_kernel::ToolSpec {
-        loamz_agents_kernel::ToolSpec {
-            name: "search_knowledge".into(),
-            description:
-                "Find passages and their sources in the collections this agent can search.".into(),
-            parameters: serde_json::json!({
-                "type": "object",
-                "properties": {"question": {"type": "string"}},
-                "required": ["question"],
-                "additionalProperties": false
-            }),
-        }
-    }
-
-    async fn call(
-        &self,
-        args: serde_json::Value,
-    ) -> std::result::Result<String, loamz_agents_kernel::ToolError> {
-        use loamz_agents_kernel::ToolError;
-        let question = args["question"]
-            .as_str()
-            .and_then(|q| label(q, 4096).ok())
-            .ok_or_else(|| ToolError("provide a question of up to 4096 bytes".into()))?;
-        let access = SearchAccess {
-            files: self.files.as_deref(),
-            token: &self.token,
-            workspace: &self.workspace,
-            catalogs: Some(&self.catalogs),
-        };
-        let mut hits = Vec::new();
-        for id in &self.collections {
-            hits.extend(
-                self.api
-                    .search(&access, id, question, 5)
-                    .await
-                    .map_err(|_| ToolError("knowledge search did not finish".into()))?,
-            );
-        }
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score));
-        let passages: Vec<PassageView> = hits.into_iter().take(10).map(Into::into).collect();
-        let text = serde_json::to_string(&passages)
-            .map_err(|_| ToolError("knowledge search could not return its answer".into()))?;
-        Ok(crate::tools::clip(text))
-    }
-}
