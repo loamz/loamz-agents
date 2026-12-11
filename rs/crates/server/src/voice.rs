@@ -15,7 +15,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
 };
@@ -90,7 +90,7 @@ fn failed(e: VoiceError) -> Error {
     responses(
         (status = 200, description = "What was said.", body = Transcript),
         (status = 400, description = "The recording is empty, too large or not a format the provider reads.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The speech provider refused or could not be reached.", body = Problem, content_type = "application/problem+json")
     )
@@ -124,7 +124,7 @@ async fn transcribe(
     responses(
         (status = 200, description = "The audio, in the format asked for.", body = crate::http::Binary, content_type = "application/octet-stream"),
         (status = 400, description = "No text, too long, or an unknown format.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The speech provider refused or could not be reached.", body = Problem, content_type = "application/problem+json")
     )
@@ -162,7 +162,7 @@ async fn speak(State(app): State<Shared>, _: Member, body: axum::body::Bytes) ->
     responses(
         (status = 200, description = "The key.", body = RealtimeSession),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"),
         (status = 503, description = "The speech provider refused or could not be reached.", body = Problem, content_type = "application/problem+json")
     )

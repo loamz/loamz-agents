@@ -18,7 +18,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     prepare::{Acting, AgentSpec, Prepared, Scope, prepare},
     state::Shared,
@@ -185,7 +185,7 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
     responses(
         (status = 201, description = "The new, empty thread.", body = ThreadView),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to, or the agent is not visible to them.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -229,7 +229,7 @@ async fn create(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/threads", operation_id = "threads_list", tag = "threads", params(WorkspacePath),
     summary = "The person's conversations in the workspace.",
-    responses((status = 200, description = "The threads.", body = ThreadList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The threads.", body = ThreadList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(State(app): State<Shared>, m: Member) -> Result<Json<ThreadList>> {
     let items = app
@@ -255,7 +255,7 @@ struct Rename {
     responses(
         (status = 204, description = "Renamed."),
         (status = 400, description = "The title is empty or too long.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -287,7 +287,7 @@ async fn rename(
     summary = "Deletes a conversation: what was said, and the files it made. The tokens it used stay counted.",
     responses(
         (status = 204, description = "Deleted."),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "It is still being answered; it was told to stop. Ask again.", body = Problem, content_type = "application/problem+json")
     )
@@ -312,7 +312,7 @@ async fn delete_thread(
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/threads/{id}", operation_id = "threads_get", tag = "threads", params(ThreadPath),
     summary = "A conversation and everything said in it, including what the tools answered.",
-    responses((status = 200, description = "The thread.", body = ThreadDetail), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The thread.", body = ThreadDetail), Unauthorized, (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn get(
     State(app): State<Shared>,
@@ -605,7 +605,7 @@ async fn setup(app: &Shared, m: &Member, thread: &Thread) -> Result<Setup> {
     responses(
         (status = 200, description = "The stream of the run.", body = StreamEvent, content_type = "text/event-stream"),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The thread is still answering the last message, or its agent is gone or not published.", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "The workspace has used what its budget allows.", body = Problem, content_type = "application/problem+json")
@@ -709,7 +709,7 @@ struct After {
     description = "The same server-sent events as the stream a message gives, read from what was written down; it ends with the event that ends the run. Pass `after` (or the `Last-Event-ID` header) to carry on from the last event seen.",
     responses(
         (status = 200, description = "The stream of the run.", body = StreamEvent, content_type = "text/event-stream"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -750,7 +750,7 @@ async fn run_events(
     summary = "Stop the answer that is being written.",
     responses(
         (status = 204, description = "Stopped; the run ends as failed with the reason `stopped`."),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Nothing is being answered.", body = Problem, content_type = "application/problem+json")
     )

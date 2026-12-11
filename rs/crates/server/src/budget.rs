@@ -12,7 +12,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
 };
@@ -62,7 +62,7 @@ struct NewBudget {
     summary = "What the workspace may spend and what it has spent.",
     responses(
         (status = 200, description = "The budget.", body = BudgetView),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -92,7 +92,7 @@ async fn view(app: &Shared, ws: &str) -> Result<Json<BudgetView>> {
     responses(
         (status = 200, description = "The budget now.", body = BudgetView),
         (status = 400, description = "The limit is not a positive number.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "No such window, or the workspace is not one the person administers.", body = Problem, content_type = "application/problem+json")
     )
 )]

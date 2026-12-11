@@ -7,7 +7,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
 };
@@ -45,7 +45,7 @@ struct EraseReport {
     responses(
         (status = 200, description = "Erased.", body = EraseReport),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
-        (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+        Unauthorized,
         (status = 404, description = "The person may not erase that subject here.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Something of theirs is still running; it was told to stop.", body = Problem, content_type = "application/problem+json")
     )

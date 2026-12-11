@@ -20,7 +20,7 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use crate::{
     error::{Error, Result},
-    http::{Problem, Routes},
+    http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
 };
@@ -242,7 +242,7 @@ fn may_write(m: &Member) -> Result<()> {
 
 #[utoipa::path(get, path = "/api/v1/workspaces/{ws}/skills", operation_id = "skills_list", tag = "skills", params(Scope),
     responses((status = 200, description = "Built-in and visible workspace skills.", body = SkillList),
-    (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+    Unauthorized,
     (status = 404, description = "Workspace is not visible.", body = Problem, content_type = "application/problem+json")))]
 async fn list(State(app): State<Shared>, m: Member) -> Result<Json<SkillList>> {
     let mut items: Vec<_> = builtins().iter().map(Builtin::info).collect();
@@ -260,7 +260,7 @@ async fn list(State(app): State<Shared>, m: Member) -> Result<Json<SkillList>> {
 #[utoipa::path(post, path = "/api/v1/workspaces/{ws}/skills", operation_id = "skills_create", tag = "skills", params(Scope), request_body = SkillMarkdown,
     responses((status = 201, description = "An unpublished first version.", body = SkillDetail),
     (status = 400, description = "Invalid skill Markdown.", body = Problem, content_type = "application/problem+json"),
-    (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+    Unauthorized,
     (status = 404, description = "Workspace or action is not visible.", body = Problem, content_type = "application/problem+json"),
     (status = 409, description = "The name is already in use.", body = Problem, content_type = "application/problem+json")))]
 async fn create(
@@ -313,7 +313,7 @@ async fn known(app: &Shared, m: &Member, name: &str, version: i64) -> Result<Jso
 
 #[utoipa::path(get, path = "/api/v1/workspaces/{ws}/skills/{name}", operation_id = "skills_get", tag = "skills", params(SkillPath),
     responses((status = 200, description = "The latest visible version.", body = SkillDetail),
-    (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+    Unauthorized,
     (status = 404, description = "The skill is not visible.", body = Problem, content_type = "application/problem+json")))]
 async fn get(
     State(app): State<Shared>,
@@ -325,7 +325,7 @@ async fn get(
 
 #[utoipa::path(get, path = "/api/v1/workspaces/{ws}/skills/{name}/versions/{version}", operation_id = "skills_get_version", tag = "skills", params(SkillVersionPath),
     responses((status = 200, description = "The requested version.", body = SkillDetail),
-    (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+    Unauthorized,
     (status = 404, description = "The version is not visible.", body = Problem, content_type = "application/problem+json")))]
 async fn version(
     State(app): State<Shared>,
@@ -342,7 +342,7 @@ async fn version(
 #[utoipa::path(post, path = "/api/v1/workspaces/{ws}/skills/{name}/versions", operation_id = "skills_save_version", tag = "skills", params(SkillPath), request_body = SkillMarkdown,
     responses((status = 201, description = "An unpublished version was saved.", body = SavedSkillVersion),
     (status = 400, description = "Invalid skill Markdown.", body = Problem, content_type = "application/problem+json"),
-    (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+    Unauthorized,
     (status = 404, description = "The skill is not owned by the caller.", body = Problem, content_type = "application/problem+json")))]
 async fn save(
     State(app): State<Shared>,
@@ -376,7 +376,7 @@ async fn save(
 #[utoipa::path(put, path = "/api/v1/workspaces/{ws}/skills/{name}/published", operation_id = "skills_publish", tag = "skills", params(SkillPath), request_body = PublishSkill,
     responses((status = 204, description = "Publication changed."),
     (status = 400, description = "Invalid request.", body = Problem, content_type = "application/problem+json"),
-    (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+    Unauthorized,
     (status = 404, description = "The skill or version is not available to the caller.", body = Problem, content_type = "application/problem+json")))]
 async fn publish(
     State(app): State<Shared>,
@@ -398,7 +398,7 @@ async fn publish(
 
 #[utoipa::path(delete, path = "/api/v1/workspaces/{ws}/skills/{name}", operation_id = "skills_delete", tag = "skills", params(SkillPath),
     responses((status = 204, description = "Skill deleted."),
-    (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"),
+    Unauthorized,
     (status = 404, description = "The skill is not owned by the caller.", body = Problem, content_type = "application/problem+json")))]
 async fn delete(
     State(app): State<Shared>,
