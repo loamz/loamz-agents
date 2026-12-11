@@ -520,13 +520,7 @@ async fn build_with(
 ) -> Server {
     let dir = std::env::temp_dir().join(format!("loamz-agents-api-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("dir");
-    let file = dir.join(format!(
-        "{:x}.db",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("time")
-            .as_nanos()
-    ));
+    let file = dir.join(format!("{}.db", uuid_like()));
     let db = match std::env::var("LOAMZ_TEST_POSTGRES") {
         Ok(url) => Db::connect_scratch(&url).await.expect("db"),
         Err(_) => Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
@@ -637,14 +631,9 @@ async fn build_with(
     }
 }
 
+/// A name no other test has. Tests run at once and two can read the same time from the clock, so it is random.
 fn uuid_like() -> String {
-    format!(
-        "{:x}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .expect("time")
-            .as_nanos()
-    )
+    uuid::Uuid::new_v4().simple().to_string()
 }
 
 pub struct Reply {
