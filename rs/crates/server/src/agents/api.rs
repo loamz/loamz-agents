@@ -6,22 +6,17 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use loamz_agents_stores::{Agent, AgentVersion, NewVersion, Saved};
+use loamz_agents_stores::{Agent, AgentVersion};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
+use super::service::{self, Draft};
 use crate::{
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
     member::Member,
-    platform,
     state::Shared,
-    tools::NAMES,
 };
-
-const MAX_NAME: usize = 80;
-const MAX_INSTRUCTIONS: usize = 20_000;
-const MAX_CATALOGS: usize = 50;
 
 #[derive(IntoParams)]
 #[into_params(parameter_in = Path)]
@@ -78,11 +73,7 @@ fn view(a: &Agent, person: &str) -> AgentView {
         name: a.name.clone(),
         mine: a.owner == person,
         published_version: a.published_version,
-        latest_version: if a.owner == person {
-            a.latest_version
-        } else {
-            a.published_version
-        },
+        latest_version: service::shown_version(a, person),
         created_ms: a.created_ms,
         updated_ms: a.updated_ms,
         summary: String::new(),
@@ -150,6 +141,18 @@ struct Definition {
     skills: Vec<String>,
 }
 
+impl Definition {
+    fn draft(&self) -> Draft<'_> {
+        Draft {
+            instructions: &self.instructions,
+            tools: &self.tools,
+            catalogs: &self.catalogs,
+            knowledge: &self.knowledge,
+            skills: &self.skills,
+        }
+    }
+}
+
 #[derive(Deserialize, ToSchema)]
 struct NewAgent {
     /// Unique in the workspace.
@@ -188,82 +191,6 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
 }
 
-async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> {
-    if definition.instructions.trim().is_empty()
-        || definition.instructions.chars().count() > MAX_INSTRUCTIONS
-    {
-        return Err(Error::Invalid(format!(
-            "instructions are 1 to {MAX_INSTRUCTIONS} characters"
-        )));
-    }
-    if definition.tools.len() > 32 {
-        return Err(Error::Invalid("select at most 32 tools".into()));
-    }
-    for tool in &definition.tools {
-        if crate::web::TOOLS.iter().any(|(name, _)| *name == tool) && !app.web.available(tool) {
-            return Err(Error::Invalid("a selected web tool is not enabled".into()));
-        }
-        let is = |(name, _): &(&str, &str)| *name == tool;
-        if platform::data::TOOLS.iter().any(is) && !app.platform.tool_list().iter().any(is) {
-            return Err(Error::Invalid(format!(
-                "the tool {tool} reads Loamz Data, which this server runs without"
-            )));
-        }
-        if app.code.is_none() && tool == crate::code::NAME {
-            return Err(Error::Invalid(
-                "this server has no code interpreter configured".into(),
-            ));
-        }
-        if !NAMES.contains(&tool.as_str()) && !app.mcp.tool_exists(&m.ws, tool).await? {
-            return Err(Error::Invalid("a selected tool does not exist".into()));
-        }
-    }
-    if !app.platform.has_catalogs() && !definition.catalogs.is_empty() {
-        return Err(Error::Invalid(
-            "catalogs are Loamz Data's, which this server runs without".into(),
-        ));
-    }
-    if definition.catalogs.len() > MAX_CATALOGS
-        || definition
-            .catalogs
-            .iter()
-            .any(|c| c.is_empty() || c.len() > 128 || c.contains(','))
-    {
-        return Err(Error::Invalid(format!(
-            "catalogs are at most {MAX_CATALOGS} ids"
-        )));
-    }
-    if definition.knowledge.len() > 16 {
-        return Err(Error::Invalid("select at most 16 collections".into()));
-    }
-    for id in &definition.knowledge {
-        if app.knowledge.store.get(&m.ws, id).await?.is_none() {
-            return Err(Error::NotFound);
-        }
-    }
-    Ok(())
-}
-
-/// The agent when the person may see it: theirs, or published in the workspace.
-async fn visible(app: &Shared, m: &Member, id: &str) -> Result<Agent> {
-    let agent = app.agents.get(&m.ws, id).await?.ok_or(Error::NotFound)?;
-    if agent.owner == m.caller.subject || agent.published_version > 0 {
-        Ok(agent)
-    } else {
-        Err(Error::NotFound)
-    }
-}
-
-fn may_change(agent: &Agent, m: &Member) -> Result<()> {
-    if agent.owner == m.caller.subject {
-        return Ok(());
-    }
-    // Seen but not theirs: the answer for someone who can see it is that they may not change it.
-    Err(Error::Invalid(
-        "only the person who made an agent changes it".into(),
-    ))
-}
-
 #[derive(Serialize, ToSchema)]
 struct CatalogView {
     id: String,
@@ -300,35 +227,11 @@ async fn catalogs(State(app): State<Shared>, m: Member) -> Result<Json<CatalogLi
     responses((status = 200, description = "The tools.", body = ToolList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
-    let mut items: Vec<_> = [(
-        "search_knowledge",
-        "Finds relevant passages in the agent’s collections.",
-    )]
-    .into_iter()
-    .chain(app.platform.tool_list().iter().copied())
-    .chain([(crate::code::NAME, crate::code::DESCRIPTION)])
-    .filter(|(name, _)| app.code.is_some() || *name != crate::code::NAME)
-    .map(|(name, description)| ToolView {
-        name: name.into(),
-        description: description.into(),
-    })
-    .collect();
-    items.extend(
-        crate::web::TOOLS
-            .into_iter()
-            .filter(|(name, _)| app.web.available(name))
-            .map(|(name, description)| ToolView {
-                name: name.into(),
-                description: description.into(),
-            }),
-    );
-    items.extend(
-        app.mcp
-            .tools(&m.ws)
-            .await?
-            .into_iter()
-            .map(|(name, description)| ToolView { name, description }),
-    );
+    let items = service::tools(&app, &m.ws)
+        .await?
+        .into_iter()
+        .map(|(name, description)| ToolView { name, description })
+        .collect();
     Ok(Json(ToolList { items }))
 }
 
@@ -339,11 +242,9 @@ async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
 )]
 async fn list(State(app): State<Shared>, m: Member) -> Result<Json<AgentList>> {
     let mut items = vec![];
-    for a in app.agents.list(&m.ws, &m.caller.subject).await? {
-        let mut item = view(&a, &m.caller.subject);
-        if let Some(v) = app.agents.version(&a.id, item.latest_version).await? {
-            item.summary = summary_of(&v.instructions);
-        }
+    for (agent, instructions) in service::list(&app, &m).await? {
+        let mut item = view(&agent, &m.caller.subject);
+        item.summary = instructions.as_deref().map(summary_of).unwrap_or_default();
         items.push(item);
     }
     Ok(Json(AgentList { items }))
@@ -365,35 +266,9 @@ async fn create(
     m: Member,
     body: axum::body::Bytes,
 ) -> Result<(StatusCode, Json<AgentView>)> {
-    if !m.standing.may_build() {
-        return Err(Error::Invalid("a viewer cannot make agents".into()));
-    }
     let req: NewAgent = parse(&body)?;
-    let name = req.name.trim();
-    if name.is_empty() || name.chars().count() > MAX_NAME || name.chars().any(char::is_control) {
-        return Err(Error::Invalid(format!(
-            "a name is 1 to {MAX_NAME} characters"
-        )));
-    }
-    check(&app, &m, &req.definition).await?;
-    let skills = crate::skills::resolve(&app.skills, &m.ws, &req.definition.skills).await?;
-    let first = NewVersion {
-        instructions: &req.definition.instructions,
-        tools: &req.definition.tools,
-        catalogs: &req.definition.catalogs,
-        knowledge: &req.definition.knowledge,
-        skills: &skills,
-    };
-    match app
-        .agents
-        .create(&m.ws, &m.caller.subject, name, &first)
-        .await?
-    {
-        Saved::Done(agent) => Ok((StatusCode::CREATED, Json(view(&agent, &m.caller.subject)))),
-        Saved::NameTaken => Err(Error::Conflict(format!(
-            "an agent named {name} exists in this workspace"
-        ))),
-    }
+    let agent = service::create(&app, &m, &req.name, &req.definition.draft()).await?;
+    Ok((StatusCode::CREATED, Json(view(&agent, &m.caller.subject))))
 }
 
 #[utoipa::path(
@@ -406,19 +281,10 @@ async fn get(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<AgentDetail>> {
-    let agent = visible(&app, &m, &id).await?;
-    let mine = agent.owner == m.caller.subject;
-    let versions = app
-        .agents
-        .versions(&agent.id)
-        .await?
-        .into_iter()
-        .filter(|v| mine || v.version == agent.published_version)
-        .map(version_view)
-        .collect();
+    let (agent, versions) = service::get(&app, &m, &id).await?;
     Ok(Json(AgentDetail {
         agent: view(&agent, &m.caller.subject),
-        versions,
+        versions: versions.into_iter().map(version_view).collect(),
     }))
 }
 
@@ -438,22 +304,8 @@ async fn save_version(
     Path((_, id)): Path<(String, String)>,
     body: axum::body::Bytes,
 ) -> Result<Json<SavedVersion>> {
-    let agent = visible(&app, &m, &id).await?;
-    may_change(&agent, &m)?;
     let definition: Definition = parse(&body)?;
-    check(&app, &m, &definition).await?;
-    let skills = crate::skills::resolve(&app.skills, &m.ws, &definition.skills).await?;
-    let v = NewVersion {
-        instructions: &definition.instructions,
-        tools: &definition.tools,
-        catalogs: &definition.catalogs,
-        knowledge: &definition.knowledge,
-        skills: &skills,
-    };
-    let version = app
-        .agents
-        .add_version(&agent, &v, &m.caller.subject)
-        .await?;
+    let version = service::save_version(&app, &m, &id, &definition.draft()).await?;
     Ok(Json(SavedVersion { version }))
 }
 
@@ -473,22 +325,8 @@ async fn publish(
     Path((_, id)): Path<(String, String)>,
     body: axum::body::Bytes,
 ) -> Result<StatusCode> {
-    let agent = visible(&app, &m, &id).await?;
-    if agent.owner != m.caller.subject && m.standing != crate::member::Standing::Admin {
-        return Err(Error::Invalid(
-            "only the person who made an agent, or a workspace admin, publishes it".into(),
-        ));
-    }
     let req: Publish = parse(&body)?;
-    if req.version != 0 && app.agents.version(&agent.id, req.version).await?.is_none() {
-        return Err(Error::Invalid(format!(
-            "the agent has no version {}",
-            req.version
-        )));
-    }
-    app.agents
-        .publish(&agent, req.version, &m.caller.subject)
-        .await?;
+    service::publish(&app, &m, &id, req.version).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -507,13 +345,7 @@ async fn delete(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    let agent = visible(&app, &m, &id).await?;
-    if agent.owner != m.caller.subject && m.standing != crate::member::Standing::Admin {
-        return Err(Error::Invalid(
-            "only the person who made an agent, or a workspace admin, deletes it".into(),
-        ));
-    }
-    app.agents.delete(&agent, &m.caller.subject).await?;
+    service::delete(&app, &m, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
