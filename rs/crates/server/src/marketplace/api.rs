@@ -1,140 +1,27 @@
+//! The HTTP side of the marketplace: reads requests, builds responses.
+
 //! The marketplace: what Loamz ships (skills, tools, connectors, agent templates, plugins) as a read-only catalog, and what each person
 //! has switched on from it, with the choice (allow, ask, block) for each group of an item's abilities. Reading may start as allowed;
 //! writing and deleting never do unless the person says so. The catalog is data in `catalog/marketplace.json`, so a listing is added
 //! by editing that file, not code.
 
-use std::{
-    collections::BTreeMap,
-    sync::{Arc, OnceLock},
-};
-
-use async_trait::async_trait;
 use axum::{
     Json,
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
 use loamz_agents_stores::Install as Stored;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
+use super::catalog::{Choice, Group, Kind, Listing, data, find, start};
 use crate::{
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
 };
-
-/// What one group of an item's abilities covers.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq, PartialOrd, Ord)]
-#[serde(rename_all = "snake_case")]
-pub enum Group {
-    Read,
-    Write,
-    Delete,
-}
-
-/// What the person allows for a group.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Choice {
-    Allow,
-    Ask,
-    Block,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Kind {
-    Skill,
-    Tool,
-    Connector,
-    Agent,
-    Plugin,
-}
-
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Trust {
-    Verified,
-    Publisher,
-    Community,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
-pub struct Permission {
-    pub group: Group,
-    /// What the group lets the item do, in plain words.
-    pub label: String,
-    /// What the group starts as.
-    pub default: Choice,
-}
-
-#[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
-pub struct Listing {
-    pub id: String,
-    pub kind: Kind,
-    pub name: String,
-    pub tagline: String,
-    pub description: String,
-    pub icon: String,
-    pub category: String,
-    pub publisher: String,
-    pub trust: Trust,
-    pub permissions: Vec<Permission>,
-    /// What must be connected first, like `oauth:google`.
-    pub needs: Option<String>,
-    /// Who sees the data the item handles.
-    pub data_seen_by: Vec<String>,
-    /// For a connector: the vendor-hosted MCP server it connects to.
-    pub mcp_url: Option<String>,
-    pub publisher_url: Option<String>,
-    pub icon_url: Option<String>,
-    /// When the vendor's own documentation was last read for this entry.
-    pub checked_on: Option<String>,
-    /// Which group each of the server's tools belongs to; a tool not listed counts as `write`.
-    pub tools: BTreeMap<String, Group>,
-    /// For a plugin: the ids it bundles. Adding it adds them together.
-    pub includes: Vec<String>,
-    /// What it lets an agent do in plain words (`email`, `calendar`, ...), so a template can ask for a capability.
-    pub provides: Vec<String>,
-    /// For an agent template: the capabilities it works best with.
-    pub wants: Vec<String>,
-    /// For an agent template: the name its form is filled with.
-    pub agent_name: String,
-    /// For an agent template: its one-line job.
-    pub role: String,
-    /// For an agent template its standing instructions; for a skill its full instructions (left out of the list, in the single listing).
-    pub instructions: String,
-    pub version: String,
-    pub added_at: String,
-}
-
-#[derive(Default, Deserialize)]
-struct Data {
-    categories: Vec<String>,
-    items: Vec<Listing>,
-}
-
-fn data() -> &'static Data {
-    static DATA: OnceLock<Data> = OnceLock::new();
-    DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("../catalog/marketplace.json")).unwrap_or_default()
-    })
-}
-
-fn find(id: &str) -> Option<&'static Listing> {
-    data().items.iter().find(|i| i.id == id)
-}
-
-fn start(item: &Listing) -> BTreeMap<Group, Choice> {
-    item.permissions
-        .iter()
-        .map(|p| (p.group, p.default))
-        .collect()
-}
 
 #[derive(Serialize, ToSchema)]
 struct Catalog {
@@ -143,12 +30,12 @@ struct Catalog {
 }
 
 #[derive(Serialize, ToSchema)]
-struct Installed {
+pub(super) struct Installed {
     /// The id of the listing.
-    id: String,
-    permissions: BTreeMap<Group, Choice>,
-    enabled: bool,
-    added_ms: i64,
+    pub(super) id: String,
+    pub(super) permissions: BTreeMap<Group, Choice>,
+    pub(super) enabled: bool,
+    pub(super) added_ms: i64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -197,7 +84,7 @@ struct Filter {
     sort: Option<String>,
 }
 
-fn installed(s: Stored) -> Result<Installed> {
+pub(super) fn installed(s: Stored) -> Result<Installed> {
     Ok(Installed {
         id: s.item,
         permissions: serde_json::from_str(&s.permissions).map_err(|_| Error::Internal)?,
@@ -435,81 +322,6 @@ async fn remove(
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Error::NotFound)
-    }
-}
-
-/// The engine tool a marketplace tool is, where the engine has one. A marketplace tool the engine does not have is not given.
-const ENGINE_TOOLS: [(&str, &str); 2] = [("web-search", "web_search"), ("read-page", "web_fetch")];
-
-const SKILLS_INTRO: &str = "\n\nThe person has these skills. When a task matches one, call use_skill with its name to load the full instructions, then follow them:\n";
-
-/// What the plain assistant gets from what the person switched on: the engine tools they allow (a group they left as ask or block
-/// is not given, because a chat has no place to ask yet), a line per skill for the system message, and the tool that loads a skill.
-pub(crate) struct Switched {
-    pub tool_names: Vec<String>,
-    pub instructions: Option<String>,
-    pub skill_tool: Option<Arc<dyn Tool>>,
-}
-
-pub(crate) async fn switched_on(app: &Shared, m: &Member) -> Result<Switched> {
-    let mut tool_names = vec![];
-    let mut skills: Vec<&'static Listing> = vec![];
-    for install in app.installs.list(&m.ws, &m.caller.subject).await? {
-        let (Some(listing), true) = (find(&install.item), install.enabled) else {
-            continue;
-        };
-        let choices = installed(install)?.permissions;
-        match listing.kind {
-            Kind::Skill => skills.push(listing),
-            Kind::Tool => {
-                let engine = ENGINE_TOOLS.iter().find(|(id, _)| *id == listing.id);
-                if let Some((_, name)) = engine
-                    && choices.get(&Group::Read) == Some(&Choice::Allow)
-                {
-                    tool_names.push((*name).to_owned());
-                }
-            }
-            _ => {}
-        }
-    }
-    let lines: Vec<String> = skills
-        .iter()
-        .map(|s| format!("- {}: {}", s.name, s.description))
-        .collect();
-    Ok(Switched {
-        tool_names,
-        instructions: (!lines.is_empty())
-            .then(|| format!("{}{}", SKILLS_INTRO.trim_start(), lines.join("\n"))),
-        skill_tool: (!skills.is_empty()).then(|| Arc::new(UseSkill(skills)) as Arc<dyn Tool>),
-    })
-}
-
-/// Loads the full instructions of a skill the person switched on.
-struct UseSkill(Vec<&'static Listing>);
-
-#[async_trait]
-impl Tool for UseSkill {
-    fn spec(&self) -> ToolSpec {
-        ToolSpec {
-            name: "use_skill".into(),
-            description: "Loads the full instructions of one of the person's skills, by its name."
-                .into(),
-            parameters: json!({"type": "object", "properties": {"name": {"type": "string"}},
-                "required": ["name"], "additionalProperties": false}),
-        }
-    }
-
-    async fn call(&self, arguments: Value) -> std::result::Result<String, ToolError> {
-        let wanted = arguments["name"]
-            .as_str()
-            .unwrap_or_default()
-            .trim()
-            .to_lowercase();
-        self.0
-            .iter()
-            .find(|s| s.id == wanted || s.name.to_lowercase() == wanted)
-            .map(|s| s.instructions.clone())
-            .ok_or_else(|| ToolError("the person has not switched that skill on".into()))
     }
 }
 
