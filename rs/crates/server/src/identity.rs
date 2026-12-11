@@ -81,15 +81,6 @@ pub(crate) fn reference(workspace: &str) -> String {
     format!("loamz-agents/workflow/{workspace}#token")
 }
 
-/// The workspace's workflow token, if it has one.
-pub(crate) async fn token(app: &Shared, workspace: &str) -> Result<Option<String>> {
-    let kept: Option<String> = app.identities.get(workspace).await?;
-    match kept {
-        Some(reference) => Ok(Some(app.mcp.vault()?.get(&reference).await?)),
-        None => Ok(None),
-    }
-}
-
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/workflow-identity", operation_id = "workflow_identity_get", tag = "governance", params(WorkspacePath),
     summary = "Whether the workspace's workflows can read data.",
@@ -127,13 +118,10 @@ async fn set(State(app): State<Shared>, m: Member, body: Bytes) -> Result<Json<I
             "the token is a Data service principal's (lsp_…)".into(),
         ));
     }
-    let data = app.data.as_ref().ok_or_else(|| {
-        Error::Invalid("a workflow identity is Loamz Data's; this server runs without it".into())
-    })?;
-    // Data says whether the token is good and is this workspace's: only then is it kept.
-    data.get(&req.token, &format!("/api/v1/workspaces/{}", m.ws), &[])
-        .await
-        .map_err(|_| Error::Invalid("Data does not accept that token for this workspace".into()))?;
+    // Only a token the platform accepts for this workspace is kept.
+    app.platform
+        .check_workflow_identity(&m.ws, &req.token)
+        .await?;
     let reference = reference(&m.ws);
     app.mcp.vault()?.write(&reference, &req.token).await?;
     app.identities

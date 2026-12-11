@@ -7,12 +7,14 @@ use loamz_agents_server::{
     auth::Verifier,
     code::Code,
     console,
-    data::{Data, Exchange},
-    files::{Files, LocalFiles},
     knowledge::KnowledgeApi,
-    member::Membership,
+    mcp::Mcp,
+    platform::{
+        LoamzData, LocalFiles, Platform, Standalone, Workspaces,
+        data::{Data, Exchange},
+    },
     router,
-    state::{App, Local},
+    state::App,
     web::{Exa, Web},
 };
 use loamz_agents_stores::{
@@ -121,7 +123,7 @@ fn voice_models() -> VoiceModels {
     models
 }
 
-fn data_settings(issuer: &str) -> Result<Option<Arc<Data>>, String> {
+fn data_settings(issuer: &str) -> Result<Option<Data>, String> {
     let Some(url) = setting("LOAMZ_AGENTS_DATA_URL") else {
         return Ok(None);
     };
@@ -133,7 +135,7 @@ fn data_settings(issuer: &str) -> Result<Option<Arc<Data>>, String> {
         .map_err(|e| format!("{secret_file}: {e}"))?
         .trim()
         .to_owned();
-    Ok(Some(Arc::new(Data::new(
+    Ok(Some(Data::new(
         &url,
         &audience,
         Exchange {
@@ -145,20 +147,13 @@ fn data_settings(issuer: &str) -> Result<Option<Arc<Data>>, String> {
             client_id,
             client_secret,
         },
-    ))))
+    )))
 }
 
-/// Where files are read from, and the folders on this disk when they are what is read.
-type FileSettings = (Option<Arc<dyn Files>>, Option<LocalFiles>);
-
-/// Files: Data's volumes, or folders on this disk when there is no Data and an operator names a place for them.
-fn file_settings(data: Option<&Arc<Data>>) -> Result<FileSettings, String> {
-    if let Some(data) = data {
-        let files: Arc<dyn Files> = data.clone();
-        return Ok((Some(files), None));
-    }
+/// The folders of a server on its own, when the operator names a place for them.
+fn local_files() -> Result<Option<LocalFiles>, String> {
     let Some(dir) = setting("LOAMZ_AGENTS_FILES_DIR") else {
-        return Ok((None, None));
+        return Ok(None);
     };
     let quota = setting("LOAMZ_AGENTS_FILES_QUOTA_BYTES")
         .map(|q| {
@@ -167,10 +162,32 @@ fn file_settings(data: Option<&Arc<Data>>) -> Result<FileSettings, String> {
         })
         .transpose()?
         .unwrap_or(1024 * 1024 * 1024);
-    let local =
-        LocalFiles::new(std::path::Path::new(&dir), quota).map_err(|e| format!("{dir}: {e}"))?;
-    let files: Arc<dyn Files> = Arc::new(local.clone());
-    Ok((Some(files), Some(local)))
+    LocalFiles::new(std::path::Path::new(&dir), quota)
+        .map(Some)
+        .map_err(|e| format!("{dir}: {e}"))
+}
+
+/// With Loamz Data when `LOAMZ_AGENTS_DATA_URL` is set; otherwise on its own, which needs someone who may create workspaces.
+fn platform_settings(issuer: &str, db: &Db, mcp: &Arc<Mcp>) -> Result<Arc<dyn Platform>, String> {
+    if let Some(data) = data_settings(issuer)? {
+        let identities = Identities::new(db.clone());
+        return Ok(Arc::new(LoamzData::new(data, identities, mcp.clone())));
+    }
+    let admins: Vec<String> = setting("LOAMZ_AGENTS_ADMINS")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if admins.is_empty() {
+        return Err("set LOAMZ_AGENTS_DATA_URL to run with Loamz Data, or LOAMZ_AGENTS_ADMINS (the subjects who may create workspaces) to run without it".into());
+    }
+    let workspaces = Workspaces {
+        directory: Directory::new(db.clone()),
+        admins,
+    };
+    Ok(Arc::new(Standalone::new(workspaces, local_files()?)))
 }
 
 /// The code interpreter: a sandbox service of its own. Without Data, its data folder must be `LOAMZ_AGENTS_FILES_DIR`, so that a
@@ -268,20 +285,8 @@ async fn serve() -> Result<(), String> {
     let base =
         setting("LOAMZ_AGENTS_OPENAI_BASE_URL").unwrap_or_else(|| "https://api.openai.com".into());
 
-    // With Loamz Data, workspaces and members are Data's and agents can read its tables; without it, the server keeps its own.
     // The address this server reaches the sign-in provider at, when it is not the one people use.
     let internal = setting("LOAMZ_AGENTS_OIDC_DISCOVERY_URL").unwrap_or_else(|| issuer.clone());
-    let data = data_settings(&internal)?;
-    let admins: Vec<String> = setting("LOAMZ_AGENTS_ADMINS")
-        .unwrap_or_default()
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .collect();
-    if data.is_none() && admins.is_empty() {
-        return Err("set LOAMZ_AGENTS_DATA_URL to run with Loamz Data, or LOAMZ_AGENTS_ADMINS (the subjects who may create workspaces) to run without it".into());
-    }
     let db = Db::connect(&database).await.map_err(|e| e.to_string())?;
     let verifier = Verifier::new(&issuer, &audience).discovering_at(&internal);
     realm_keys(&verifier).await?;
@@ -292,16 +297,9 @@ async fn serve() -> Result<(), String> {
     // A run holds back the most it could write: every step at the longest answer.
     let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
     let embedder = embedder(&base, &key)?;
-    let local = data.is_none().then(|| Local {
-        directory: Directory::new(db.clone()),
-        admins,
-    });
-    let (files, local_files) = file_settings(data.as_ref())?;
-    let code = code_settings(local_files.clone())?;
-    let membership: Arc<dyn Membership> = match &data {
-        Some(data) => data.clone(),
-        None => Arc::new(Directory::new(db.clone())),
-    };
+    let mcp = Arc::new(Mcp::configured(Connections::new(db.clone()))?);
+    let platform = platform_settings(&internal, &db, &mcp)?;
+    let code = code_settings(platform.uploads().cloned())?;
     let app = Arc::new(App {
         web: web_settings()?,
         skills: Skills::new(db.clone()),
@@ -312,9 +310,7 @@ async fn serve() -> Result<(), String> {
             importing: Arc::new(tokio::sync::Semaphore::new(2)),
             embedder: Arc::new(embedder),
         },
-        mcp: Arc::new(loamz_agents_server::mcp::Mcp::configured(
-            Connections::new(db.clone()),
-        )?),
+        mcp,
         threads: Threads::new(db.clone()).reserving(reserve),
         budgets: Budgets::new(db.clone()),
         bus: Bus::new(db.clone()),
@@ -326,11 +322,7 @@ async fn serve() -> Result<(), String> {
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
         slots: Arc::new(tokio::sync::Semaphore::new(8)),
-        membership,
-        local,
-        data,
-        files,
-        local_files,
+        platform,
         code,
         voice: Arc::new(voice(&base, &key, voice_models())?),
         model: Arc::new(OpenAi::new(&base, key, &model)),

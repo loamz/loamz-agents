@@ -1,6 +1,5 @@
-//! Loamz Data, which decides who may see what: who belongs to a workspace, and the data an agent may read for a person. The person's
-//! token is exchanged (RFC 8693) for one the agents server holds for them, so Data sees "this agent, acting for this person" and gives
-//! what both may do.
+//! Calls to Loamz Data. A person's token is exchanged (RFC 8693) for one the agents server holds for them, so Data sees "this
+//! agent, acting for this person" and gives what both may do.
 
 use std::{
     collections::HashMap,
@@ -14,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     error::{Error, Result},
-    member::{Membership, Standing},
+    member::Standing,
 };
 
 /// How long an exchanged token or a membership answer is believed.
@@ -144,7 +143,7 @@ impl Data {
     }
 
     /// The person's standing in a workspace, or `None` when they do not belong to it (Data's own answer: it decides).
-    async fn standing_in_data(
+    pub(super) async fn standing(
         &self,
         subject: &str,
         user_token: &str,
@@ -258,17 +257,5 @@ impl Data {
                 .to_owned());
         }
         Ok(value)
-    }
-}
-
-#[async_trait::async_trait]
-impl Membership for Data {
-    async fn standing(
-        &self,
-        subject: &str,
-        token: &str,
-        workspace: &str,
-    ) -> Result<Option<Standing>> {
-        self.standing_in_data(subject, token, workspace).await
     }
 }

@@ -14,8 +14,9 @@ use crate::{
     error::{Error, Result},
     http::{Problem, Routes},
     member::Member,
+    platform,
     state::Shared,
-    tools::{DATA_NAMES, NAMES},
+    tools::NAMES,
 };
 
 const MAX_NAME: usize = 80;
@@ -202,7 +203,8 @@ async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> 
         if crate::web::TOOLS.iter().any(|(name, _)| *name == tool) && !app.web.available(tool) {
             return Err(Error::Invalid("a selected web tool is not enabled".into()));
         }
-        if app.data.is_none() && DATA_NAMES.contains(&tool.as_str()) {
+        let is = |(name, _): &(&str, &str)| *name == tool;
+        if platform::data::TOOLS.iter().any(is) && !app.platform.tool_list().iter().any(is) {
             return Err(Error::Invalid(format!(
                 "the tool {tool} reads Loamz Data, which this server runs without"
             )));
@@ -216,7 +218,7 @@ async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> 
             return Err(Error::Invalid("a selected tool does not exist".into()));
         }
     }
-    if app.data.is_none() && !definition.catalogs.is_empty() {
+    if !app.platform.has_catalogs() && !definition.catalogs.is_empty() {
         return Err(Error::Invalid(
             "catalogs are Loamz Data's, which this server runs without".into(),
         ));
@@ -279,24 +281,14 @@ struct CatalogList {
     responses((status = 200, description = "The catalogs.", body = CatalogList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"), (status = 503, description = "Loamz Data is not reachable.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn catalogs(State(app): State<Shared>, m: Member) -> Result<Json<CatalogList>> {
-    let Some(data) = &app.data else {
-        return Ok(Json(CatalogList { items: vec![] }));
-    };
-    let token = data.token_for(&m.caller.token).await?;
-    let found = data
-        .unnarrowed(&token, &format!("/api/v1/workspaces/{}/securables", m.ws))
-        .await
-        .map_err(Error::Unavailable)?;
-    let items = found["items"]
-        .as_array()
+    let items = app
+        .platform
+        .catalogs(&m.caller, &m.ws)
+        .await?
         .into_iter()
-        .flatten()
-        .filter(|c| c["kind"] == "catalog")
-        .filter_map(|c| {
-            Some(CatalogView {
-                id: c["id"].as_str()?.to_owned(),
-                name: c["name"].as_str()?.to_owned(),
-            })
+        .map(|c| CatalogView {
+            id: c.id,
+            name: c.name,
         })
         .collect();
     Ok(Json(CatalogList { items }))
@@ -308,24 +300,13 @@ async fn catalogs(State(app): State<Shared>, m: Member) -> Result<Json<CatalogLi
     responses((status = 200, description = "The tools.", body = ToolList), (status = 401, description = "No valid token.", body = Problem, content_type = "application/problem+json"), (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn tools(State(app): State<Shared>, m: Member) -> Result<Json<ToolList>> {
-    let mut items: Vec<_> = [
-        (
-            "search_knowledge",
-            "Finds relevant passages in the agent’s collections.",
-        ),
-        ("list_tables", "Lists the tables the agent may read."),
-        (
-            "describe_table",
-            "The columns of a table the agent may read.",
-        ),
-        (
-            "query",
-            "Runs one SQL SELECT over tables the agent may read.",
-        ),
-    ]
+    let mut items: Vec<_> = [(
+        "search_knowledge",
+        "Finds relevant passages in the agent’s collections.",
+    )]
     .into_iter()
+    .chain(app.platform.tool_list().iter().copied())
     .chain([(crate::code::NAME, crate::code::DESCRIPTION)])
-    .filter(|(name, _)| app.data.is_some() || !DATA_NAMES.contains(name))
     .filter(|(name, _)| app.code.is_some() || *name != crate::code::NAME)
     .map(|(name, description)| ToolView {
         name: name.into(),

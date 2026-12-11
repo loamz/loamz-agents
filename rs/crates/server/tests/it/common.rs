@@ -38,8 +38,11 @@ use loamz_agents_kernel::{
 use loamz_agents_knowledge::{EmbedError, Embedder};
 use loamz_agents_server::{
     auth::Verifier,
-    data::{Data, Exchange},
     knowledge::KnowledgeApi,
+    platform::{
+        LoamzData, LocalFiles, Platform, Standalone, Workspaces,
+        data::{Data, Exchange},
+    },
     router,
     state::App,
     web::Web,
@@ -539,8 +542,24 @@ async fn build_with(
     let exchanges = Arc::new(Mutex::new(vec![]));
     let requests = Arc::new(Mutex::new(vec![]));
     let (keycloak, data) = fake_world(seen.clone(), exchanges.clone()).await;
-    let data_client = (!alone).then(|| {
-        Arc::new(Data::new(
+    let mcp = Arc::new(match mcp {
+        Some((endpoints, secrets)) => loamz_agents_server::mcp::Mcp::with_endpoints(
+            Connections::new(db.clone()),
+            endpoints,
+            Some(secrets),
+        ),
+        None => loamz_agents_server::mcp::Mcp::new(Connections::new(db.clone()), vec![], None),
+    });
+    let folders = dir.join(format!("files-{}", uuid_like()));
+    let platform: Arc<dyn Platform> = if alone {
+        let workspaces = Workspaces {
+            directory: loamz_agents_stores::Directory::new(db.clone()),
+            admins: vec!["ana".into()],
+        };
+        let files = LocalFiles::new(&folders, 4096).expect("files");
+        Arc::new(Standalone::new(workspaces, Some(files)))
+    } else {
+        let client = Data::new(
             &data,
             "loamz-data",
             Exchange {
@@ -548,25 +567,10 @@ async fn build_with(
                 client_id: "loamz-agents".into(),
                 client_secret: "s3cret".into(),
             },
-        ))
-    });
-    let local = alone.then(|| loamz_agents_server::state::Local {
-        directory: loamz_agents_stores::Directory::new(db.clone()),
-        admins: vec!["ana".into()],
-    });
-    let membership: Arc<dyn loamz_agents_server::member::Membership> = match &data_client {
-        Some(client) => client.clone(),
-        None => Arc::new(loamz_agents_stores::Directory::new(db.clone())),
+        );
+        let identities = Identities::new(db.clone());
+        Arc::new(LoamzData::new(client, identities, mcp.clone()))
     };
-    let folders = dir.join(format!("files-{}", uuid_like()));
-    let local_files =
-        alone.then(|| loamz_agents_server::files::LocalFiles::new(&folders, 4096).expect("files"));
-    let files: Option<Arc<dyn loamz_agents_server::files::Files>> =
-        match (&data_client, &local_files) {
-            (Some(client), _) => Some(client.clone()),
-            (None, Some(local)) => Some(Arc::new(local.clone())),
-            (None, None) => None,
-        };
     let app = Arc::new(App {
         web,
         skills: loamz_agents_stores::Skills::new(db.clone()),
@@ -590,14 +594,7 @@ async fn build_with(
         feed: Feed::new(db.clone()),
         identities: Identities::new(db.clone()),
         installs: loamz_agents_stores::Installs::new(db.clone()),
-        mcp: Arc::new(match mcp {
-            Some((endpoints, secrets)) => loamz_agents_server::mcp::Mcp::with_endpoints(
-                Connections::new(db.clone()),
-                endpoints,
-                Some(secrets),
-            ),
-            None => loamz_agents_server::mcp::Mcp::new(Connections::new(db.clone()), vec![], None),
-        }),
+        mcp,
         agents: Agents::new(db.clone()),
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
@@ -609,17 +606,13 @@ async fn build_with(
             requests: requests.clone(),
         }),
         verifier,
-        membership,
-        local,
-        data: data_client,
-        files,
-        local_files: local_files.clone(),
         code: runner.map(|runner| {
             Arc::new(loamz_agents_server::code::Code::new(
                 runner,
-                local_files.clone(),
+                platform.uploads().cloned(),
             ))
         }),
+        platform,
         limits: Limits {
             timeout: Duration::from_secs(20),
             ..Limits::default()

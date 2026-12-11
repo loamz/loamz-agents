@@ -6,10 +6,9 @@ use std::time::Duration;
 
 use loamz_agents_kernel::Topic;
 use loamz_agents_stores::Item;
-use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{data::Data, state::Shared};
+use crate::{platform::EventSource, state::Shared};
 
 /// Topics that start so are Data's: nobody else publishes to them.
 pub const PREFIX: &str = "data.";
@@ -25,12 +24,6 @@ const SOURCE: &str = "data/events";
 /// Pages read from one workspace in one look; what is left waits for the next.
 const MAX_PAGES: usize = 5;
 
-#[derive(Deserialize)]
-struct Page {
-    items: Vec<Value>,
-    next: String,
-}
-
 pub fn spawn(app: Shared, every: Duration) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(every);
@@ -45,7 +38,7 @@ pub fn spawn(app: Shared, every: Duration) -> tokio::task::JoinHandle<()> {
 }
 
 async fn look(app: &Shared) -> Result<(), String> {
-    let Some(data) = &app.data else {
+    let Some(source) = app.platform.events() else {
         return Ok(());
     };
     let topics: Vec<String> = KINDS.iter().map(|k| format!("{PREFIX}{k}")).collect();
@@ -57,21 +50,22 @@ async fn look(app: &Shared) -> Result<(), String> {
         .map_err(|e| e.to_string())?
     {
         // One workspace that cannot be read does not stop the others.
-        if let Err(why) = read(app, data, &workspace).await {
+        if let Err(why) = read(app, source, &workspace).await {
             tracing::warn!(%workspace, reason = %why, "could not read the workspace's events");
         }
     }
     Ok(())
 }
 
-async fn read(app: &Shared, data: &Data, workspace: &str) -> Result<(), String> {
-    let Some(token) = crate::identity::token(app, workspace)
+async fn read(app: &Shared, source: &dyn EventSource, workspace: &str) -> Result<(), String> {
+    let Some(credential) = app
+        .platform
+        .act_for_workflow(workspace)
         .await
         .map_err(|e| e.to_string())?
     else {
         return Ok(());
     };
-    let feed = format!("/api/v1/workspaces/{workspace}/events");
     let Some(mut from) = app
         .feed
         .cursor(workspace)
@@ -79,7 +73,10 @@ async fn read(app: &Shared, data: &Data, workspace: &str) -> Result<(), String> 
         .map_err(|e| e.to_string())?
     else {
         // Start from now: what happened before anyone listened starts nothing.
-        let now = page(data, &token, &format!("{feed}?latest=true")).await?;
+        let now = source
+            .events(&credential, workspace, None)
+            .await
+            .map_err(|e| e.to_string())?;
         return app
             .feed
             .begin(workspace, &now.next)
@@ -87,14 +84,10 @@ async fn read(app: &Shared, data: &Data, workspace: &str) -> Result<(), String> 
             .map_err(|e| e.to_string());
     };
     for _ in 0..MAX_PAGES {
-        // Data's cursor is a time and an id; anything else is not put into an address.
-        if !from
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-'))
-        {
-            return Err("Data's cursor was not readable".into());
-        }
-        let got = page(data, &token, &format!("{feed}?limit=100&after={from}")).await?;
+        let got = source
+            .events(&credential, workspace, Some(&from))
+            .await
+            .map_err(|e| e.to_string())?;
         if got.next == from {
             break;
         }
@@ -110,11 +103,6 @@ async fn read(app: &Shared, data: &Data, workspace: &str) -> Result<(), String> 
         from = got.next;
     }
     Ok(())
-}
-
-async fn page(data: &Data, token: &str, path: &str) -> Result<Page, String> {
-    let value = data.unnarrowed(token, path).await?;
-    serde_json::from_value(value).map_err(|e| format!("Data's events were not readable: {e}"))
 }
 
 fn item(event: &Value) -> Option<Item> {
