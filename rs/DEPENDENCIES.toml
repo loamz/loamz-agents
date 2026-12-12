@@ -105,11 +105,3 @@ why = "parse untrusted HTML and extract readable text without loading scripts or
 [tower-http]
 backed_by = "tokio-rs / tower-rs"
 why = "serving the console's static files safely"
-
-[arrow-ipc]
-backed_by = "Apache Arrow"
-why = "Read and validate the schema of governed Arrow query results"
-
-[arrow-schema]
-backed_by = "Apache Arrow"
-why = "Create schemas for test Arrow streams"

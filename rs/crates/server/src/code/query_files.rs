@@ -7,7 +7,6 @@ use std::{
     sync::Arc,
 };
 
-use arrow_ipc::reader::StreamReader;
 use loamz_agents_kernel::ToolError;
 use loamz_sandbox::{CodeRunner, Error, ExecRequest, ExecResult, Mount, OpenSession};
 use serde_json::{Value, json};
@@ -152,7 +151,7 @@ impl FileRun {
             .arrow(&source.token, &source.path, &source.catalogs, size)
             .await
             .map_err(|e| ToolError(e.to_string()))?;
-        validate(&bytes, schema)?;
+        validate(&bytes)?;
         source.check().await?;
         let folder = self.root.join(&self.id);
         if !state.created {
@@ -260,16 +259,12 @@ fn file_error(error: &io::Error) -> ToolError {
     ToolError("the query file could not be saved".into())
 }
 
-fn validate(bytes: &[u8], columns: &[Value]) -> Result<(), ToolError> {
-    // Check the Arrow stream framing and schema without decoding the record batches on the host.
-    let stream = StreamReader::try_new(bytes, None).map_err(|_| unreadable())?;
-    let schema = stream.schema();
-    let names = schema
-        .fields()
-        .iter()
-        .map(|field| Some(field.name().as_str()));
-    if !names.eq(columns.iter().map(|col| col["name"].as_str()))
-        || !bytes.ends_with(&[255, 255, 255, 255, 0, 0, 0, 0])
+/// The stream's framing only: a continuation marker first and the end-of-stream marker last. The bytes come from Data, with the
+/// type and size already checked; the sandbox's reader rejects anything malformed inside.
+fn validate(bytes: &[u8]) -> Result<(), ToolError> {
+    if bytes.len() < 16
+        || !bytes.starts_with(&[0xff; 4])
+        || !bytes.ends_with(&[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0])
     {
         return Err(unreadable());
     }

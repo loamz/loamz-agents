@@ -32,7 +32,6 @@ loamz-sandbox = { path = "../sandbox", default-features = false }
 loamz-agents-providers = { path = "../providers" }
 loamz-agents-stores = { path = "../stores", default-features = false }
 loamz-agents-workflows = { path = "../workflows" }
-arrow-ipc = "60.2.0"
 axum = "0.8"
 async-stream = "0.3"
 async-trait = "0.1"
@@ -62,4 +61,3 @@ rand = "0.8"
 rsa = { version = "0.9", features = ["pem"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-arrow-schema = "60.2.0"

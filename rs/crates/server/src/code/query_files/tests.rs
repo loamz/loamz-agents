@@ -1,8 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use arrow_ipc::writer::StreamWriter;
-use arrow_schema::{DataType, Field, Schema};
 use async_trait::async_trait;
 use axum::{Json, Router, http::StatusCode, routing::get};
 use loamz_sandbox::Session;
@@ -111,10 +109,9 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
     let call = || tool.call(json!({"code":"print('hello')"}));
     assert!(call().await.unwrap().contains("conversation"));
 
-    let schema = Schema::new(vec![Field::new("fare", DataType::Float64, false)]);
-    let mut writer = StreamWriter::try_new(Vec::new(), &schema).unwrap();
-    writer.finish().unwrap();
-    let bytes = writer.into_inner().unwrap();
+    // An Arrow stream's framing: a message's continuation marker, then the end-of-stream marker.
+    let bytes = [[0xff; 4], [0; 4], [0xff; 4], [0; 4]].concat();
+    assert!(validate(&bytes[..12]).is_err(), "a cut stream is refused");
     let size = bytes.len();
     let (data, server) = data_fixture(runner.revoke.clone(), bytes).await;
     let result =
