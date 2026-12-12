@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useAuth } from "@/src/lib/auth";
+import { takeReturnPath } from "@/src/lib/oidc";
 import { useRouter } from "@/src/lib/router";
 
 export default function AuthCallbackPage() {
@@ -8,7 +9,7 @@ export default function AuthCallbackPage() {
 
   useEffect(() => {
     if (ready && token) {
-      router.replace("/chat/");
+      router.replace(takeReturnPath());
     }
   }, [ready, token, router]);
 

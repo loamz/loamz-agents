@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { createAgentsClient, type MeInfo, type SpaceView } from "./api";
 import { runtimeConfig } from "./config";
 import { adoptHostColours, allowedHost } from "./hosts";
-import { beginSignIn, endSignIn, finishSignIn, renew, type Token } from "./oidc";
+import { beginSignIn, endSignIn, finishSignIn, renew, signedInBefore, type Token } from "./oidc";
 import { startTheme } from "./theme";
 import {
   clearStoredWorkspace,
@@ -184,6 +184,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setIdToken(tok.idToken);
           scheduleRefresh(tok);
           setReady(true);
+          return;
+        }
+        // A reload forgets the token, which is only held in memory. Keycloak's own session gives a new one without asking;
+        // if that has ended too, it comes back saying so and the sign-in card is shown.
+        if (signedInBefore()) {
+          await beginSignIn("", "", "", true);
           return;
         }
         setReady(true);

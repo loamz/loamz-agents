@@ -135,7 +135,6 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             </div>
             <div>
               <h1 className="text-base font-semibold text-foreground">Loamz Agents</h1>
-              <p className="text-xs text-muted">Workspace: {workspace}</p>
             </div>
           </div>
           {error && (
