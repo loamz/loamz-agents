@@ -4,41 +4,40 @@ Agents get new abilities from **tool servers**: programs that speak the Model Co
 as "show my positions" or "summarise my mail". You connect a server to a deployment; you then decide, agent by agent,
 which of its tools that agent may use. Anything risky waits for a person's approval.
 
+## Allow the host
+The operator lists the hosts a connection may point at: `LOAMZ_AGENTS_MCP_HOSTS`, comma separated (for example `desk.example.com`). A
+connection must use `https` on port 443, a host from that list, and no user name, password, query or fragment. With no list,
+no connection can be made. The server resolves the host itself and refuses private addresses.
+
 ## Connect a server
-Set `LOAMZ_AGENTS_TOOLS__SERVERS` to a JSON list (in Compose, `TOOL_SERVERS` in `.env`; in Helm, `agents.extraEnv`, ideally
-from a Secret because it holds the token):
+In a workspace, a builder creates a connection (`POST /api/v1/workspaces/{ws}/connections`):
 
 ```json
-[{"name": "desk", "url": "http://solutions:8765/sse", "token": "…", "safe_tools": ["status", "explain"]}]
+{"name": "desk", "url": "https://desk.example.com/mcp", "credential": "…"}
 ```
 
 | Field | Meaning |
 | --- | --- |
-| `name` | lower-case letters, digits, underscores; prefixes the server's tools as `desk__status`, so servers cannot collide |
-| `url` | the server's SSE endpoint |
-| `token` | sent as `Authorization: Bearer <token>` |
-| `safe_tools` | the server's own tool names that only read. **Only these run without approval.** Everything else asks a person first |
-| `timeout`, `call_timeout` | seconds to connect, and for one tool call (a dead connection is detected by this, then replaced) |
+| `name` | letters, numbers, dash or underscore; prefixes the server's tools as `mcp.desk.status`, so servers cannot collide |
+| `url` | the server's MCP endpoint (streamable HTTP) |
+| `credential` | optional; sent as `Authorization: Bearer <credential>`. Write-only: it is kept in `OpenBao` and never returned |
 
-The platform connects at start (best effort: a server that is down is skipped and retried every `refresh_seconds`, 60 by
-default) and picks up tools a server adds later.
+Credentials need a vault: set `LOAMZ_AGENTS_OPENBAO_ADDR` (and `_MOUNT`, and a login by `_TOKEN_FILE` or `_ROLE_ID` with
+`_SECRET_ID_FILE`). Without one, creating a connection with a credential answers 503. `POST .../connections/{id}/test` checks that
+the server answers; `GET .../connections/{id}/tools` lists what it offers.
 
 ## Give an agent its tools
-Create or edit an agent and list the tool names in `allowed_tools`, for example `["desk__status", "desk__place_order"]`.
-`GET /api/v1/agents/tools` lists everything on offer, tool-server tools included. Names that do not exist are refused.
+Create or edit an agent and list the tool names in `tools`, for example `["mcp.desk.status"]`. `GET /api/v1/workspaces/{ws}/tools`
+lists everything on offer, connection tools included. Names that do not exist are refused, and an agent takes at most 32 tools.
 
-- An agent gets **only** the tool-server tools it names. An agent with `allowed_tools: null` ("every built-in tool") still gets
-  none of them.
-- A tool not in `safe_tools` pauses the run and asks for approval (the approval appears in the console and at
-  `GET /api/v1/approvals`). The run sleeps, holding no resources, until a person approves, denies or edits the arguments with
-  `POST /api/v1/chat/respond/{request_id}`. A denied call never reaches the server.
-- What a server says about its own tools (including any "read only" hint) is never trusted. Only the operator's `safe_tools` is.
+- An agent gets **only** the tools it names.
+- Tools are found when a run starts: a server that is down is left out of the list and has its own `test` route.
 
 ## Trust model
-A tool server is code the platform does not control, configured by the **operator**, not by users. It receives the arguments
-of approved calls and nothing else; it is not given the caller's identity, so a server acts for the whole deployment. Run a
-tool server per person or per tenant, or make the server itself single-purpose, when callers must be kept apart. Put it on a
-private network and require its token.
+A tool server is code the platform does not control. It receives the arguments of the calls an agent makes and the connection's
+credential, and nothing else; it is not given the caller's identity. Connections belong to a workspace, so everyone who may use
+the workspace's agents can reach them. Run a tool server per tenant, or make the server itself single-purpose, when callers must
+be kept apart. Require its token.
 
 ## Write one
 Any MCP server works. With the Python SDK:
@@ -55,7 +54,7 @@ def status() -> str:
     return "all good"
 
 
-mcp.run(transport="sse")
+mcp.run(transport="streamable-http")
 ```
 
 `loamz-solutions` ships a ready-made server (`loamz-solutions serve`) for mail triage, paper trading and a data concierge, and a
