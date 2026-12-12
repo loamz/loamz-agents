@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { MoreHorizontal, PanelLeft, Pencil, Search, SquarePen, Trash2, X } from "lucide-react";
 import { Button, Menu, MenuContent, MenuItem, MenuTrigger, cn } from "@/src/design";

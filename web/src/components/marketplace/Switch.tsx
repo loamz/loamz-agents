@@ -1,5 +1,3 @@
-"use client";
-
 import { cn } from "@/src/design";
 
 /** An on/off switch for an installed item row. */

@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import { ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import {

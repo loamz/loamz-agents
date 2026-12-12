@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, toast } from "@/src/design";
 import { formatProblem, type DataAccessView } from "@/src/lib/api";

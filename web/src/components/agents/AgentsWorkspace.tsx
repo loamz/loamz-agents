@@ -1,5 +1,3 @@
-"use client";
-
 import { Link, useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Bot, Globe, Layers, MessageSquare, Pencil, Plus, Search, Trash2 } from "lucide-react";

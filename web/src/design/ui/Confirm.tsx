@@ -1,5 +1,3 @@
-"use client";
-
 import { useSyncExternalStore } from "react";
 import { Button } from "./Button";
 import { Dialog, DialogContent, DialogFooter } from "./Dialog";

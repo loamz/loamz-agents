@@ -1,5 +1,3 @@
-"use client";
-
 import type { ReactNode } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import { Button, Pane } from "@/src/design";

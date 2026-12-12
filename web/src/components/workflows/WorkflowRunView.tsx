@@ -1,5 +1,3 @@
-"use client";
-
 import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Waypoints, XOctagon } from "lucide-react";

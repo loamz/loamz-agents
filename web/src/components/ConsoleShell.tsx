@@ -1,5 +1,3 @@
-"use client";
-
 import { Link, usePathname } from "@/src/lib/router";
 import { useEffect, useState, type ReactNode } from "react";
 import {

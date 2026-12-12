@@ -1,5 +1,3 @@
-"use client";
-
 import { Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button, Checkbox, Input, Select, Textarea } from "@/src/design";

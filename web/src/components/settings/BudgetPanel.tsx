@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import { Gauge } from "lucide-react";
 import { Button, Input, Meter, SettingGroup, SettingRow, toast } from "@/src/design";

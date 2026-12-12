@@ -1,5 +1,3 @@
-"use client";
-
 import { Bot, Plus, ShieldCheck, type LucideIcon } from "lucide-react";
 import { useMemo } from "react";
 import { cn } from "@/src/design";

@@ -1,5 +1,3 @@
-"use client";
-
 import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Globe, MoreHorizontal, Play, Plus, ShieldCheck, Trash2, Waypoints } from "lucide-react";

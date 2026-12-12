@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import { BookOpen, Database, GraduationCap, TriangleAlert, Wrench } from "lucide-react";
 import { Button, Checkbox, Input, Section, Textarea } from "@/src/design";

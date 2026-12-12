@@ -1,5 +1,3 @@
-"use client";
-
 import { useRouter } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Activity, GitBranch, MessageSquare, RefreshCw } from "lucide-react";

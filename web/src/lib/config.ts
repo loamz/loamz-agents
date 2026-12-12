@@ -1,5 +1,5 @@
 // What the console is told at run time by the server that serves it (`/config.json`), so one build works under any address.
-// Under `next dev` there is no such file and the development defaults stand.
+// Under the development server there is no such file and the development defaults stand.
 
 interface RuntimeConfig {
   authority: string;

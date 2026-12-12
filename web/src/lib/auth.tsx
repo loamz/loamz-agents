@@ -1,5 +1,3 @@
-"use client";
-
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createAgentsClient, type MeInfo, type SpaceView } from "./api";
 import { runtimeConfig } from "./config";

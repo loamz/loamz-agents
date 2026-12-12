@@ -1,5 +1,3 @@
-"use client";
-
 import { useSyncExternalStore } from "react";
 import { BookOpen, Bot, type LucideIcon } from "lucide-react";
 import { Button } from "@/src/design";
