@@ -24,6 +24,8 @@ jobs:
       pull-requests: read
     outputs:
       deploy: ${{ steps.plan.outputs.deploy }}
+      rust: ${{ steps.plan.outputs.rust }}
+      web: ${{ steps.plan.outputs.web }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3
@@ -37,15 +39,32 @@ jobs:
               - '.dockerignore'
               - '.github/workflows/ci.yml'
               - '.github/workflows/release-images.yml'
+            rust:
+              - 'rs/**'
+              - 'specs/agents/v1/**'
+              - 'scripts/check-deps.py'
+              - '.github/workflows/rust.yml'
+              - '.github/workflows/ci.yml'
+            web:
+              - 'web/**'
+              - 'specs/agents/v1/**'
+              - '.github/workflows/web.yml'
+              - '.github/workflows/ci.yml'
       # Pushes to main and merge-queue runs always test everything.
       - name: Build job plan
         id: plan
         env:
           EVENT: ${{ github.event_name }}
           DEPLOY: ${{ steps.filter.outputs.deploy }}
+          RUST: ${{ steps.filter.outputs.rust }}
+          WEB: ${{ steps.filter.outputs.web }}
         run: |
           flag() { if [ "$EVENT" != "pull_request" ]; then echo true; else echo "${1:-false}"; fi; }
-          echo "deploy=$(flag "$DEPLOY")" >> "$GITHUB_OUTPUT"
+          {
+            echo "deploy=$(flag "$DEPLOY")"
+            echo "rust=$(flag "$RUST")"
+            echo "web=$(flag "$WEB")"
+          } >> "$GITHUB_OUTPUT"
 
   # Validate the standalone Agents deployment artifacts.
   deploy:
@@ -72,11 +91,23 @@ jobs:
           docker compose config -q
           docker compose -f compose.yml -f compose.https.yml config -q
 
+  rust:
+    name: Rust
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/rust.yml
+
+  web:
+    name: Web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    uses: ./.github/workflows/web.yml
+
   # ── The only required status check ─────────────────────────────────────────
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, deploy]
+    needs: [changes, deploy, rust, web]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if any needed job failed or was cancelled (skipped is fine)

@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "size": "FIRST_LOAD_KB=170 node scripts/check-size.mjs",
     "gen:api": "openapi-typescript ../specs/agents/v1/openapi.yaml -o src/lib/api-types.ts"
   },
   "dependencies": {

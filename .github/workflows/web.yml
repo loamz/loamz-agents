@@ -1,16 +1,8 @@
 name: Web
 
-# The Agents console (`web/`, Vite). Official actions only. The API types are generated from the spec and must match it.
+# The Agents console (`web/`, Vite). Called by CI (ci.yml). Official actions only. The API types are generated from the spec and must match it.
 on:
-  pull_request:
-    paths: ["web/**", "specs/agents/v1/**", ".github/workflows/web.yml"]
-  push:
-    branches: [main]
-    paths: ["web/**", "specs/agents/v1/**", ".github/workflows/web.yml"]
-
-concurrency:
-  group: web-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 permissions:
   contents: read
@@ -41,3 +33,4 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      - run: pnpm size

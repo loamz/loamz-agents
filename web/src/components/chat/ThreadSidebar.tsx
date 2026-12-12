@@ -111,7 +111,7 @@ export function ThreadSidebar({
   return (
     <aside className="console-side flex w-60 shrink-0 flex-col overflow-hidden border-r border-border bg-card max-sm:w-48">
       <div className="flex h-12 shrink-0 items-center justify-between px-2">
-        <p className="ml-3 text-base font-semibold tracking-tight text-foreground">Agents</p>
+        <p className="ml-3 text-base font-semibold tracking-tight text-foreground">Chats</p>
         {toggle}
       </div>
       <div className="px-2 pt-2">
