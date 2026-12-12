@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Pause, Play, Volume2 } from "lucide-react";
 import { cn, toast } from "@/src/design";

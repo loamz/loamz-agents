@@ -1,5 +1,3 @@
-"use client";
-
 import { Plus, Trash2, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button, Input, Section, toast } from "@/src/design";

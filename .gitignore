@@ -4,8 +4,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
-.import_linter_cache/
-.hypothesis/
 .env
 .env.*
 !.env.example
@@ -17,21 +15,8 @@ __pycache__/
 # Agent worktrees (local only)
 .claude/worktrees/
 node_modules
-.next
-next-env.d.ts
 *.tsbuildinfo
-data/workspace/public/monaco/
 
 # runtime artifacts
 *.log
-.substrate/
-.loamz/
 *.db
-
-# local Rust experiments
-/target/
-loamz-rs/target/
-
-# Terraform
-.terraform/
-model.env

@@ -1,5 +1,3 @@
-"use client";
-
 import { Button, Dialog, DialogContent, DialogFooter, Segmented } from "@/src/design";
 import type { Listing, PermissionChoice } from "@/src/lib/api";
 import { isBlockedAll, mergePermissionChange, type PermissionMap } from "./installLogic";

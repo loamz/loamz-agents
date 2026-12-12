@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import { Download, Paperclip, Plus, X } from "lucide-react";
 import { Button, FilePicker, toast } from "@/src/design";

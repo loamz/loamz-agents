@@ -1,5 +1,3 @@
-"use client";
-
 import { Link } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, Check, ExternalLink, RefreshCw, X } from "lucide-react";

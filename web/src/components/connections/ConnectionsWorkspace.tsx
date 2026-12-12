@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useState } from "react";
 import { Plug, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
 import {

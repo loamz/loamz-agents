@@ -1,6 +1,6 @@
 # Instructions for coding agents (Codex, Antigravity and others)
 
-Read `CLAUDE.md` first: its rules are for everyone, not only Claude. Work on one brief from `tasks/`, in your own worktree and branch.
+Read `CLAUDE.md` first: its rules are for everyone, not only Claude. Work in your own worktree and branch.
 
 ## Stack (owner rule, 2026-12-12)
 

@@ -5,25 +5,17 @@
 .vscode
 .idea
 **/node_modules
-**/.next
 **/.venv
 **/__pycache__
 **/*.pyc
 **/.pytest_cache
 **/.ruff_cache
-**/.mypy_cache
-**/.workspace
 **/.env
 **/.env.*
 !**/.env.example
 **/*.pem
 **/*.log
-**/test-results.xml
-**/dist
 docs
-deploy/terraform
-deploy/helm
-**/benchmarks
 
 # The Rust build directory and local development state.
 rs/target

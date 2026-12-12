@@ -1,5 +1,3 @@
-"use client";
-
 import { useState } from "react";
 import { CheckCircle2, ChevronDown, ChevronRight, Loader2, Wrench, XCircle } from "lucide-react";
 import { cn } from "@/src/design";

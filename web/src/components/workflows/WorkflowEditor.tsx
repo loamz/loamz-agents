@@ -1,5 +1,3 @@
-"use client";
-
 import { Code2, Plus, Save, UploadCloud } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {

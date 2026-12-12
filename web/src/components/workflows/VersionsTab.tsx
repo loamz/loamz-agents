@@ -1,5 +1,3 @@
-"use client";
-
 import { Globe } from "lucide-react";
 import { Badge, Button } from "@/src/design";
 import type { WorkflowDetail } from "@/src/lib/api";

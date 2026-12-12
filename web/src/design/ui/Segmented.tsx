@@ -1,5 +1,3 @@
-"use client";
-
 import { cn } from "../cn";
 
 export interface SegmentedOption<T extends string> {
