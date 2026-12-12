@@ -48,14 +48,8 @@ async fn get(router: &Router, path: &str) -> (StatusCode, String, String) {
 async fn pages_settings_and_fences() {
     let root = std::env::temp_dir().join(format!("loamz-console-{}", uuid::Uuid::new_v4()));
     let folder = root.join("out");
-    std::fs::create_dir_all(folder.join("agents")).expect("dirs");
-    for (file, text) in [
-        ("index.html", "home"),
-        ("chat.html", "chat page"),
-        ("agents/new.html", "new agent"),
-        ("404.html", "no page"),
-        ("app.js", "script"),
-    ] {
+    std::fs::create_dir_all(&folder).expect("dirs");
+    for (file, text) in [("index.html", "home"), ("app.js", "script")] {
         std::fs::write(folder.join(file), text).expect("write");
     }
     std::fs::write(root.join("secret"), "outside").expect("write");
@@ -69,9 +63,10 @@ async fn pages_settings_and_fences() {
 
     for (path, text) in [
         ("/", "home"),
-        ("/chat", "chat page"),
-        ("/chat/?thread=1", "chat page"),
-        ("/agents/new", "new agent"),
+        ("/chat", "home"),
+        ("/chat/?thread=1", "home"),
+        ("/agents/new", "home"),
+        ("/unknown-route", "home"),
         ("/app.js", "script"),
         ("/healthz", "ok"),
     ] {
@@ -79,7 +74,10 @@ async fn pages_settings_and_fences() {
         assert_eq!((status, body.as_str()), (StatusCode::OK, text), "{path}");
     }
     for path in [
-        "/nothing",
+        "/missing.js",
+        "/assets/missing.css",
+        "/api",
+        "/api/v1/nothing",
         "/../secret",
         "/%2e%2e/secret",
         "/agents/%2e%2e%2f%2e%2e%2fsecret",
@@ -99,6 +97,7 @@ async fn pages_settings_and_fences() {
         policy.ends_with("frame-ancestors 'self' https://*.data.example.com"),
         "{policy}"
     );
+    assert!(policy.contains("script-src 'self';"), "{policy}");
     assert!(policy.contains("img-src 'self' data: blob:;"), "{policy}");
     // Spoken answers are played from a blob.
     assert!(policy.contains("media-src 'self' blob:;"), "{policy}");

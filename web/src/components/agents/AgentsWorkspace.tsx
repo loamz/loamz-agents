@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { Link, useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Bot, Globe, Layers, MessageSquare, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import {
