@@ -1,6 +1,6 @@
 # One platform interface
 
-Status: steps 1 and 2 are done; 3 to 5 are not. Rules it follows: [standards](../standards.md).
+Status: all five steps are done. Rules it follows: [standards](../standards.md).
 
 ## Problem (before step 1)
 
@@ -65,8 +65,8 @@ Each is one pull request with every test passing. The API does not change.
 
 1. Done: `Platform` with `Standalone` and `LoamzData`; every mode check deleted.
 2. Done: `prepare` for runs; chat and workflows call it.
-3. Feature folders (`api.rs`, `service.rs`). Declare the shared problem responses once: 176 repeated lines today across 85 endpoints.
-4. Typed errors and states (24 `Result<_, String>`, states compared as strings).
-5. Settings as one `clap` struct, replacing the hand-read environment in `main.rs`.
+3. Done: feature folders (`api.rs`, `service.rs`) for the large features; the shared 401 response declared once (`http::Unauthorized`).
+4. Done: typed errors (`Failure`, `DataError`, `KeysError`, `ConsoleError`, `VaultError`, `StartError`); step states are the `State` enum in the engine. Run states are stored as text and written in the store's SQL; that is the storage boundary, not a comparison by hand.
+5. Done: settings as one `clap` struct (`settings.rs`); `main.rs` parses and dispatches, `startup.rs` builds the server.
 
 Step 1's test: nothing outside `platform/` asks which mode it is in, and both modes' tests pass with no assertion changed.
