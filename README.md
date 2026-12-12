@@ -134,4 +134,4 @@ More in [`docs/standards.md`](docs/standards.md), [`CONTRIBUTING.md`](CONTRIBUTI
 
 ## Status
 
-Under active development, not yet production-ready. Licensed under Apache-2.0.
+Under active development, not yet production-ready. Licensed under [Apache-2.0](LICENSE).

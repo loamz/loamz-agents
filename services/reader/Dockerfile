@@ -41,6 +41,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl liblept5 t
     && useradd --system --uid 10001 --create-home reader
 
 COPY --from=tesseract /usr/local/bin/tesseract /usr/local/bin/tesseract
+# Licences: ours and Tesseract's here; each Python package keeps its own inside /app/.venv.
+COPY LICENSE NOTICE /usr/share/doc/loamz-reader/
+COPY --from=tesseract /src/LICENSE /usr/share/doc/tesseract/LICENSE
 COPY --from=build --chown=reader:reader /app/.venv /app/.venv
 # The output formats (`tsv`, which the reader asks for) are small files of the release, not part of the language package.
 COPY --from=tesseract /src/tessdata/configs /usr/share/tesseract-ocr/5/tessdata/configs

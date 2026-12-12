@@ -2,9 +2,9 @@
 name: debugging
 description: Systematic debugging skill for diagnosing and fixing errors in code, using structured hypothesis-driven analysis.
 version: "1.0"
-license: MIT
+license: Apache-2.0
 metadata:
-  author: agent-framework
+  author: Loamz
 ---
 
 # Debugging Skill

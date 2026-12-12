@@ -2,9 +2,9 @@
 name: code-review
 description: Structured code review skill for evaluating code quality, identifying issues, and suggesting improvements.
 version: "1.0"
-license: MIT
+license: Apache-2.0
 metadata:
-  author: agent-framework
+  author: Loamz
 ---
 
 # Code Review Skill

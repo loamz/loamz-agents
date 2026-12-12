@@ -2,9 +2,9 @@
 name: data-analysis
 description: Data analysis workflow skill for exploring, cleaning, and deriving insights from tabular and structured data.
 version: "1.0"
-license: MIT
+license: Apache-2.0
 metadata:
-  author: agent-framework
+  author: Loamz
 ---
 
 # Data Analysis Skill

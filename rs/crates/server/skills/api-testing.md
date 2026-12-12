@@ -2,9 +2,9 @@
 name: api-testing
 description: Systematic API testing skill for validating endpoints, checking status codes, and verifying response schemas.
 version: "1.0"
-license: MIT
+license: Apache-2.0
 metadata:
-  author: agent-framework
+  author: Loamz
 ---
 
 # API Testing Skill

@@ -2,9 +2,9 @@
 name: web-research
 description: Multi-step web research procedure for answering questions that require gathering and synthesising information from multiple online sources.
 version: "1.0"
-license: MIT
+license: Apache-2.0
 metadata:
-  author: agent-framework
+  author: Loamz
 ---
 
 # Web Research Skill
