@@ -1,4 +1,4 @@
-//! The web console, served by this server: the static export of `web/`, and the few settings it needs at run time, so one image
+//! The web console, served by this server: the built files of `web/`, and the few settings it needs at run time, so one image
 //! works under any address. One origin for pages and API, so no cross-origin rules are needed.
 
 use std::path::{Path, PathBuf};
@@ -48,16 +48,11 @@ pub enum ConsoleError {
     NotAnOrigin(String),
     #[error("the content policy is not a valid header")]
     Policy,
-    #[error("{}: {source}", folder.display())]
-    Pages {
-        folder: PathBuf,
-        source: std::io::Error,
-    },
     #[error("{} has no index.html: build the console first", .0.display())]
     NoIndex(PathBuf),
 }
 
-/// Pages load only from here, and talk only to here and to the sign-in provider. The static export carries its own inline scripts.
+/// Pages load only from here, and talk only to here and to the sign-in provider. No inline scripts.
 fn policy(settings: &Settings) -> Result<HeaderValue, ConsoleError> {
     let provider = reqwest::Url::parse(&settings.authority)
         .map_err(|e| ConsoleError::Authority(e.to_string()))?
@@ -68,7 +63,7 @@ fn policy(settings: &Settings) -> Result<HeaderValue, ConsoleError> {
     }
     let framed_by = settings.frame_origins.join(" ");
     HeaderValue::from_str(&format!(
-        "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; \
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; \
          font-src 'self' data:; connect-src 'self' {provider}; object-src 'none'; base-uri 'none'; frame-ancestors 'self' {framed_by}"
     ))
     .map_err(|_| ConsoleError::Policy)
@@ -118,7 +113,10 @@ pub fn mount(
             let path = request.uri().path().to_owned();
             let res = next.run(request).await;
             let traversal = path.contains("..") || path.to_ascii_lowercase().contains("%2e");
+            // A missing API route stays a 404: a client must never read the console's page as an answer.
+            let api = path == "/api" || path.starts_with("/api/");
             if res.status() == StatusCode::NOT_FOUND
+                && !api
                 && !traversal
                 && !has_extension(&path)
                 && let Ok(bytes) = tokio::fs::read(&index).await

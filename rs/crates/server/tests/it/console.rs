@@ -76,6 +76,8 @@ async fn pages_settings_and_fences() {
     for path in [
         "/missing.js",
         "/assets/missing.css",
+        "/api",
+        "/api/v1/nothing",
         "/../secret",
         "/%2e%2e/secret",
         "/agents/%2e%2e%2f%2e%2e%2fsecret",
@@ -95,6 +97,7 @@ async fn pages_settings_and_fences() {
         policy.ends_with("frame-ancestors 'self' https://*.data.example.com"),
         "{policy}"
     );
+    assert!(policy.contains("script-src 'self';"), "{policy}");
     assert!(policy.contains("img-src 'self' data: blob:;"), "{policy}");
     // Spoken answers are played from a blob.
     assert!(policy.contains("media-src 'self' blob:;"), "{policy}");
