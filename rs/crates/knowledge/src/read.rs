@@ -29,6 +29,18 @@ pub trait DocumentReader: Send + Sync {
     fn reads(&self, name: &str) -> bool;
 
     async fn read(&self, name: &str, bytes: Vec<u8>) -> Result<Text, ReadError>;
+
+    /// Page `page` (from 1) of the file as a PNG, to show a model the page itself.
+    async fn render_page(
+        &self,
+        _name: &str,
+        _bytes: Vec<u8>,
+        _page: u32,
+    ) -> Result<Vec<u8>, ReadError> {
+        Err(ReadError::Unreadable(
+            "pages of this file cannot be shown".into(),
+        ))
+    }
 }
 
 /// The file's extension in small letters, without the dot.
@@ -71,6 +83,20 @@ impl DocumentReader for Readers {
     async fn read(&self, name: &str, bytes: Vec<u8>) -> Result<Text, ReadError> {
         match self.0.iter().find(|r| r.reads(name)) {
             Some(reader) => reader.read(name, bytes).await,
+            None => Err(ReadError::Unreadable(
+                "not a kind of file that is read".into(),
+            )),
+        }
+    }
+
+    async fn render_page(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        page: u32,
+    ) -> Result<Vec<u8>, ReadError> {
+        match self.0.iter().find(|r| r.reads(name)) {
+            Some(reader) => reader.render_page(name, bytes, page).await,
             None => Err(ReadError::Unreadable(
                 "not a kind of file that is read".into(),
             )),

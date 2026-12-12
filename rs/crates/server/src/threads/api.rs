@@ -13,11 +13,12 @@ use axum::{
 };
 use futures_util::Stream;
 use loamz_agents_kernel::{Message, Role};
-use loamz_agents_stores::{Busy, Deletion, StoredMessage, TERMINAL, Thread};
+use loamz_agents_stores::{Busy, Deletion, Said, StoredMessage, TERMINAL, Thread};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
+use super::attach;
 use super::run::{Who, drive};
 use super::service::{Setup, setup};
 use crate::{
@@ -98,6 +99,8 @@ struct MessageView {
     call_id: Option<String>,
     /// For a `tool` message: the call did not succeed.
     failed: bool,
+    /// The files sent with it, by their path in the conversation's folder.
+    files: Vec<String>,
     created_ms: i64,
 }
 
@@ -117,6 +120,7 @@ fn message_view(m: StoredMessage) -> MessageView {
             .collect(),
         call_id: m.call_id,
         failed: m.failed,
+        files: m.files.into_iter().map(|f| f.path).collect(),
         created_ms: m.created_ms,
     }
 }
@@ -144,7 +148,12 @@ struct NewThread {
 /// What the person says.
 #[derive(Deserialize, ToSchema)]
 struct NewMessage {
+    /// What is said; may be empty when files are sent.
     text: String,
+    /// Files to send with it, by their path in the conversation's folder (volume `chat-{thread}`), uploaded before. At most 8,
+    /// 20 MiB together. The model sees pictures and small PDFs as they are, and reads the text of other documents.
+    #[serde(default)]
+    files: Vec<String>,
 }
 
 /// One event of a stream, in the order sent: `run.started`, any number of `message.delta`, `tool.started` and `tool.finished`, then one of `run.completed` and `run.failed`.
@@ -394,9 +403,11 @@ async fn send(
     body: Bytes,
 ) -> Result<Sse<impl Stream<Item = std::result::Result<Event, Infallible>>>> {
     let message: NewMessage = parse(&body)?;
-    if message.text.trim().is_empty() || message.text.chars().count() > MAX_TEXT {
+    if (message.text.trim().is_empty() && message.files.is_empty())
+        || message.text.chars().count() > MAX_TEXT
+    {
         return Err(Error::Invalid(format!(
-            "a message is 1 to {MAX_TEXT} characters"
+            "a message is 1 to {MAX_TEXT} characters, or files"
         )));
     }
     let thread = app
@@ -421,13 +432,17 @@ async fn send(
         instructions,
         tools,
     } = prepare(&app, spec, &scope).await?;
+    let files = attach::accept(&app, &m.ws, &id, &message.files).await?;
     let start = match app
         .threads
         .begin_run(
             &m.ws,
             &m.caller.subject,
             &id,
-            &message.text,
+            Said {
+                text: &message.text,
+                files: &files,
+            },
             app.model.name(),
             &agent,
         )
@@ -448,6 +463,7 @@ async fn send(
         }
     };
     let mut history = start.history;
+    attach::show(&app, &m.ws, &id, &mut history, &start.files).await?;
     if let Some(instructions) = instructions {
         history.insert(0, Message::new(Role::System, instructions));
     }

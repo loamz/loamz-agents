@@ -95,6 +95,8 @@ impl From<Document> for DocumentView {
 pub(super) struct PassageView {
     source: String,
     text: String,
+    /// The page of the original it starts on, from 1, when the original has pages.
+    page: Option<u32>,
     score: f64,
 }
 
@@ -103,6 +105,7 @@ impl From<Match> for PassageView {
         Self {
             source: value.source,
             text: value.text,
+            page: value.page,
             score: value.score,
         }
     }

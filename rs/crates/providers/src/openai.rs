@@ -1,15 +1,20 @@
-//! `OpenAI`'s chat completions, streamed. A thin typed client: the whole job is one request and a server-sent event stream.
+//! `OpenAI`'s Responses API, streamed. It is the one that lets a tool's answer carry pictures and files. A thin typed client: the whole job is one request and a server-sent event stream.
 
 use std::collections::HashMap;
 
 use async_stream::try_stream;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use futures_util::StreamExt;
 use loamz_agents_kernel::{
-    Message, Model, ModelError, ModelEvent, ModelRequest, Role, ToolCall, Usage, model::ModelStream,
+    Attachment, Message, Model, ModelError, ModelEvent, ModelRequest, Role, ToolCall, Usage,
+    model::ModelStream,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+
+/// The most tool calls taken from one answer.
+const MAX_CALLS: usize = 32;
 
 /// The key is never printed: this type has no `Debug`.
 pub struct OpenAi {
@@ -32,41 +37,52 @@ impl OpenAi {
     }
 }
 
+/// What the stream says, of the parts read here.
 #[derive(Deserialize)]
-struct Chunk {
-    #[serde(default)]
-    choices: Vec<Choice>,
-    usage: Option<WireUsage>,
-}
-
-#[derive(Deserialize)]
-struct Choice {
-    delta: Delta,
-    /// Why the answer ended, on its last piece.
-    finish_reason: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Delta {
-    content: Option<String>,
+#[serde(tag = "type")]
+enum Event {
+    #[serde(rename = "response.output_text.delta")]
+    Text { delta: String },
     /// What the model says instead when it will not answer.
-    refusal: Option<String>,
-    #[serde(default)]
-    tool_calls: Vec<CallDelta>,
+    #[serde(rename = "response.refusal.delta")]
+    Refusal { delta: String },
+    #[serde(rename = "response.output_item.done")]
+    Item { item: OutputItem },
+    #[serde(rename = "response.completed")]
+    Completed { response: Final },
+    #[serde(rename = "response.incomplete")]
+    Incomplete { response: Final },
+    #[serde(rename = "response.failed")]
+    Failed { response: Final },
+    #[serde(rename = "error")]
+    Error { message: String },
+    #[serde(other)]
+    Other,
 }
 
-/// A piece of a tool call: the first has its id and name, the rest add to its arguments.
 #[derive(Deserialize)]
-struct CallDelta {
-    index: usize,
-    id: Option<String>,
-    function: Option<FunctionDelta>,
+#[serde(tag = "type", rename_all = "snake_case")]
+enum OutputItem {
+    FunctionCall {
+        call_id: String,
+        name: String,
+        arguments: String,
+    },
+    #[serde(other)]
+    Other,
+}
+
+/// The response as it stands when it ends.
+#[derive(Deserialize)]
+struct Final {
+    usage: Option<WireUsage>,
+    incomplete_details: Option<Incomplete>,
+    error: Option<FailureBody>,
 }
 
 #[derive(Deserialize)]
-struct FunctionDelta {
-    name: Option<String>,
-    arguments: Option<String>,
+struct Incomplete {
+    reason: String,
 }
 
 #[derive(Default)]
@@ -86,27 +102,67 @@ fn wire_name(name: &str) -> String {
     }
 }
 
-/// How the vendor wants a message.
-fn wire(m: &Message) -> Value {
-    match m.role {
-        Role::Tool => json!({"role": "tool", "tool_call_id": m.call_id, "content": m.text}),
-        Role::Assistant if !m.calls.is_empty() => json!({
-            "role": "assistant",
-            "content": if m.text.is_empty() { Value::Null } else { Value::String(m.text.clone()) },
-            "tool_calls": m.calls.iter().map(|c| json!({
-                "id": c.id,
-                "type": "function",
-                "function": {"name": wire_name(&c.name), "arguments": c.arguments.to_string()},
-            })).collect::<Vec<_>>(),
-        }),
-        role => json!({"role": role.as_str(), "content": m.text}),
+/// A picture or a document as a content part.
+fn part(a: &Attachment) -> Value {
+    let data = format!("data:{};base64,{}", a.media_type, STANDARD.encode(&a.bytes));
+    if a.media_type.starts_with("image/") {
+        json!({"type": "input_image", "image_url": data})
+    } else {
+        json!({"type": "input_file", "filename": a.name, "file_data": data})
     }
 }
 
-#[derive(Deserialize)]
+/// Text alone, or the text followed by what is attached to it.
+fn content(m: &Message) -> Value {
+    if m.attachments.is_empty() {
+        return Value::String(m.text.clone());
+    }
+    let text = json!({"type": "input_text", "text": m.text});
+    std::iter::once(text)
+        .filter(|_| !m.text.is_empty())
+        .chain(m.attachments.iter().map(part))
+        .collect()
+}
+
+/// The vendor's input items for one message: a turn that called tools is its words and then one item per call.
+fn wire(m: &Message) -> Vec<Value> {
+    match m.role {
+        Role::Tool => {
+            vec![
+                json!({"type": "function_call_output", "call_id": m.call_id, "output": content(m)}),
+            ]
+        }
+        Role::Assistant => {
+            let said = (!m.text.is_empty() || m.calls.is_empty())
+                .then(|| json!({"role": "assistant", "content": m.text}));
+            said.into_iter()
+                .chain(m.calls.iter().map(|c| {
+                    json!({
+                        "type": "function_call",
+                        "call_id": c.id,
+                        "name": wire_name(&c.name),
+                        "arguments": c.arguments.to_string(),
+                    })
+                }))
+                .collect()
+        }
+        role => vec![json!({"role": role.as_str(), "content": content(m)})],
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
 struct WireUsage {
-    prompt_tokens: u64,
-    completion_tokens: u64,
+    input_tokens: u64,
+    output_tokens: u64,
+}
+
+impl From<WireUsage> for Usage {
+    fn from(u: WireUsage) -> Self {
+        Self {
+            input_tokens: u.input_tokens,
+            output_tokens: u.output_tokens,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -120,9 +176,9 @@ struct FailureBody {
 }
 
 /// An answer that was cut off or held back is not a success: nothing at all, or half a tool call, is no answer.
-fn unanswered(finish_reason: Option<&str>, nothing_whole: bool) -> Option<&'static str> {
-    match finish_reason {
-        Some("length") if nothing_whole => {
+fn unanswered(reason: Option<&str>, nothing_whole: bool) -> Option<&'static str> {
+    match reason {
+        Some("max_output_tokens") if nothing_whole => {
             Some("the model reached its length limit before answering")
         }
         Some("content_filter") => Some("the model provider held the answer back"),
@@ -148,14 +204,15 @@ impl Model for OpenAi {
 
     fn stream(&self, request: ModelRequest) -> ModelStream {
         let http = self.http.clone();
-        let url = format!("{}/v1/chat/completions", self.base);
+        let url = format!("{}/v1/responses", self.base);
         let key = self.key.clone();
+        // Nothing is kept by the vendor: each request carries the whole conversation.
         let mut body = json!({
             "model": self.model,
             "stream": true,
-            "stream_options": {"include_usage": true},
-            "max_completion_tokens": request.max_output_tokens,
-            "messages": request.messages.iter().map(wire).collect::<Vec<_>>(),
+            "store": false,
+            "max_output_tokens": request.max_output_tokens,
+            "input": request.messages.iter().flat_map(wire).collect::<Vec<_>>(),
         });
         let aliases: HashMap<_, _> = request
             .tools
@@ -167,7 +224,7 @@ impl Model for OpenAi {
             body["tools"] = request
                 .tools
                 .iter()
-                .map(|t| json!({"type": "function", "function": {"name": wire_name(&t.name), "description": t.description, "parameters": t.parameters}}))
+                .map(|t| json!({"type": "function", "name": wire_name(&t.name), "description": t.description, "parameters": t.parameters, "strict": false}))
                 .collect();
         }
         Box::pin(try_stream! {
@@ -186,7 +243,6 @@ impl Model for OpenAi {
             }
             let mut bytes = response.bytes_stream();
             let mut pending = String::new();
-            let mut usage = Usage::default();
             let mut calls: Vec<PendingCall> = Vec::new();
             let mut said = false;
             while let Some(piece) = bytes.next().await {
@@ -195,50 +251,39 @@ impl Model for OpenAi {
                 while let Some(end) = pending.find('\n') {
                     let line: String = pending.drain(..=end).collect();
                     let Some(data) = line.trim().strip_prefix("data:") else { continue };
-                    let data = data.trim();
-                    if data == "[DONE]" {
-                        for c in calls.drain(..) {
-                            // Arguments that are not JSON go to the tool as nothing; the tool says what it needs and the model tries again.
-                            let arguments = serde_json::from_str(&c.arguments).unwrap_or(Value::Null);
-                            let name = aliases.get(&c.name).cloned().unwrap_or(c.name);
-                            yield ModelEvent::Call(ToolCall { id: c.id, name, arguments });
-                        }
-                        yield ModelEvent::Done(usage);
-                        return;
-                    }
-                    let chunk: Chunk = serde_json::from_str(data)
+                    let event: Event = serde_json::from_str(data.trim())
                         .map_err(|_| ModelError::Transport("the model provider sent something unreadable".into()))?;
-                    if let Some(u) = chunk.usage {
-                        usage = Usage { input_tokens: u.prompt_tokens, output_tokens: u.completion_tokens };
-                    }
-                    for choice in chunk.choices {
-                        if let Some(text) = choice.delta.content.or(choice.delta.refusal).filter(|t| !t.is_empty()) {
+                    match event {
+                        Event::Text { delta } | Event::Refusal { delta } if !delta.is_empty() => {
                             said = true;
-                            yield ModelEvent::Delta(text);
+                            yield ModelEvent::Delta(delta);
                         }
-                        for piece in choice.delta.tool_calls {
-                            if piece.index > 32 {
+                        Event::Item { item: OutputItem::FunctionCall { call_id, name, arguments } } => {
+                            if calls.len() >= MAX_CALLS {
                                 Err(ModelError::Provider("the model asked for too many tools at once".into()))?;
                             }
-                            if calls.len() <= piece.index {
-                                calls.resize_with(piece.index + 1, PendingCall::default);
-                            }
-                            let pending = &mut calls[piece.index];
-                            if let Some(id) = piece.id {
-                                pending.id = id;
-                            }
-                            if let Some(f) = piece.function {
-                                if let Some(name) = f.name {
-                                    pending.name.push_str(&name);
-                                }
-                                if let Some(a) = f.arguments {
-                                    pending.arguments.push_str(&a);
-                                }
-                            }
+                            calls.push(PendingCall { id: call_id, name, arguments });
                         }
-                        if let Some(why) = unanswered(choice.finish_reason.as_deref(), !said || !calls.is_empty()) {
-                            Err(ModelError::Provider(why.into()))?;
+                        Event::Completed { response } | Event::Incomplete { response } => {
+                            let reason = response.incomplete_details.map(|d| d.reason);
+                            if let Some(why) = unanswered(reason.as_deref(), !said || !calls.is_empty()) {
+                                Err(ModelError::Provider(why.into()))?;
+                            }
+                            for c in calls.drain(..) {
+                                // Arguments that are not JSON go to the tool as nothing; the tool says what it needs and the model tries again.
+                                let arguments = serde_json::from_str(&c.arguments).unwrap_or(Value::Null);
+                                let name = aliases.get(&c.name).cloned().unwrap_or(c.name);
+                                yield ModelEvent::Call(ToolCall { id: c.id, name, arguments });
+                            }
+                            yield ModelEvent::Done(response.usage.map(Usage::from).unwrap_or_default());
+                            return;
                         }
+                        Event::Failed { response } => {
+                            let why = response.error.map_or_else(|| "the model provider could not answer".into(), |e| e.message);
+                            Err(ModelError::Provider(why))?;
+                        }
+                        Event::Error { message } => Err(ModelError::Provider(message))?,
+                        Event::Text { .. } | Event::Refusal { .. } | Event::Item { item: OutputItem::Other } | Event::Other => {}
                     }
                 }
             }

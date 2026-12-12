@@ -52,6 +52,19 @@ class Reader:
             raise ValueError(f"strategy must be one of {_STRATEGIES}, got {strategy!r}")
         return await self._read_here(data, filename, content_type, strategy)
 
+    async def render_page(self, data: bytes, page: int) -> bytes:
+        """Page ``page`` (from 1) of a PDF as a PNG, drawn in an isolated process. ``ValueError`` says why not."""
+        header = {"op": "render", "page": page, "limits": self.limits.model_dump()}
+        try:
+            payload = await asyncio.to_thread(
+                get_pool(self._workers).run, header, data, timeout_s=self.limits.timeout_s
+            )
+        except WorkerFailure as exc:
+            raise ValueError(str(exc)) from exc
+        if payload.startswith(b"{"):
+            raise ValueError(json.loads(payload)["error"])
+        return payload
+
     def _timeout_for(self, data: bytes) -> float:
         limits = self.limits
         pages = min(limits.max_pages, max(1, len(data) // 50_000))

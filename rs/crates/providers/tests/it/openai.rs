@@ -13,7 +13,7 @@
 use axum::{Router, http::StatusCode, response::IntoResponse, routing::post};
 use futures_util::StreamExt;
 use loamz_agents_kernel::{
-    Message, Model, ModelEvent, ModelRequest, Role, ToolCall, ToolSpec, Usage,
+    Attachment, Message, Model, ModelEvent, ModelRequest, Role, ToolCall, ToolSpec, Usage,
 };
 use loamz_agents_providers::OpenAi;
 
@@ -37,14 +37,14 @@ fn ask() -> ModelRequest {
 #[tokio::test]
 async fn an_answer_cut_off_before_it_says_anything_or_held_back_is_a_failure() {
     for (reason, said) in [
-        ("length", "length limit"),
+        ("max_output_tokens", "length limit"),
         ("content_filter", "held the answer back"),
     ] {
         let sse = format!(
-            "data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"{reason}\"}}]}}\n\ndata: [DONE]\n\n"
+            "data: {{\"type\":\"response.incomplete\",\"response\":{{\"incomplete_details\":{{\"reason\":\"{reason}\"}}}}}}\n\n"
         );
         let base = serve(Router::new().route(
-            "/v1/chat/completions",
+            "/v1/responses",
             post(move || async move { ([("content-type", "text/event-stream")], sse) }),
         ))
         .await;
@@ -60,14 +60,13 @@ async fn an_answer_cut_off_before_it_says_anything_or_held_back_is_a_failure() {
 #[tokio::test]
 async fn text_arrives_in_pieces_and_the_usage_closes_it() {
     let sse = concat!(
-        "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n",
-        "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n",
-        "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n",
-        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":2}}\n\n",
-        "data: [DONE]\n\n",
+        "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{}}\n\n",
+        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hel\"}\n\n",
+        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"lo\"}\n\n",
+        "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n\n",
     );
     let base = serve(Router::new().route(
-        "/v1/chat/completions",
+        "/v1/responses",
         post(move || async move { ([("content-type", "text/event-stream")], sse) }),
     ))
     .await;
@@ -87,18 +86,16 @@ async fn text_arrives_in_pieces_and_the_usage_closes_it() {
 }
 
 #[tokio::test]
-async fn a_tool_call_arrives_in_pieces_and_is_given_whole_and_the_request_carries_the_tools() {
+async fn a_tool_call_is_given_and_the_request_carries_the_tools_and_what_is_attached() {
     let sse = concat!(
-        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"add\",\"arguments\":\"\"}}]}}]}\n\n",
-        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"a\\\":2,\"}}]}}]}\n\n",
-        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\\\"b\\\":3}\"}}]}}]}\n\n",
-        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":4}}\n\n",
-        "data: [DONE]\n\n",
+        "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"reasoning\"}}\n\n",
+        "data: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"function_call\",\"call_id\":\"call_1\",\"name\":\"add\",\"arguments\":\"{\\\"a\\\":2,\\\"b\\\":3}\"}}\n\n",
+        "data: {\"type\":\"response.completed\",\"response\":{\"usage\":{\"input_tokens\":9,\"output_tokens\":4}}}\n\n",
     );
     let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
     let record = seen.clone();
     let base = serve(Router::new().route(
-        "/v1/chat/completions",
+        "/v1/responses",
         post(move |axum::Json(body): axum::Json<serde_json::Value>| {
             let record = record.clone();
             async move {
@@ -110,6 +107,7 @@ async fn a_tool_call_arrives_in_pieces_and_is_given_whole_and_the_request_carrie
     .await;
     let model = OpenAi::new(&base, "k".into(), "m");
     let mut request = ask();
+    request.messages[0].attachments = vec![attachment("cat.png", "image/png")];
     request.tools = vec![ToolSpec {
         name: "add".into(),
         description: "Adds.".into(),
@@ -123,7 +121,9 @@ async fn a_tool_call_arrives_in_pieces_and_is_given_whole_and_the_request_carrie
             arguments: serde_json::json!({"a": 1, "b": 1}),
         }],
     ));
-    request.messages.push(Message::tool("call_0", "2"));
+    let mut answer = Message::tool("call_0", "2");
+    answer.attachments = vec![attachment("a.pdf", "application/pdf")];
+    request.messages.push(answer);
     let events: Vec<_> = model
         .stream(request)
         .map(|e| e.expect("ok"))
@@ -144,21 +144,36 @@ async fn a_tool_call_arrives_in_pieces_and_is_given_whole_and_the_request_carrie
         ]
     );
     let body = seen.lock().expect("lock").clone().expect("a request");
-    assert_eq!(body["tools"][0]["function"]["name"], "add");
+    assert_eq!(body["store"], false);
+    assert_eq!(body["tools"][0]["name"], "add");
     assert_eq!(
-        body["messages"][1]["tool_calls"][0]["function"]["arguments"],
-        "{\"a\":1,\"b\":1}"
+        body["input"],
+        serde_json::json!([
+            {"role": "user", "content": [
+                {"type": "input_text", "text": "hi"},
+                {"type": "input_image", "image_url": "data:image/png;base64,AQID"},
+            ]},
+            {"type": "function_call", "call_id": "call_0", "name": "add", "arguments": "{\"a\":1,\"b\":1}"},
+            {"type": "function_call_output", "call_id": "call_0", "output": [
+                {"type": "input_text", "text": "2"},
+                {"type": "input_file", "filename": "a.pdf", "file_data": "data:application/pdf;base64,AQID"},
+            ]},
+        ])
     );
-    assert_eq!(
-        body["messages"][2],
-        serde_json::json!({"role": "tool", "tool_call_id": "call_0", "content": "2"})
-    );
+}
+
+fn attachment(name: &str, media_type: &str) -> Attachment {
+    Attachment {
+        name: name.into(),
+        media_type: media_type.into(),
+        bytes: [1, 2, 3].into(),
+    }
 }
 
 #[tokio::test]
 async fn a_refused_key_is_reported_without_quoting_the_key() {
     let base = serve(Router::new().route(
-        "/v1/chat/completions",
+        "/v1/responses",
         post(|| async {
             (
                 StatusCode::UNAUTHORIZED,
@@ -178,7 +193,7 @@ async fn a_refused_key_is_reported_without_quoting_the_key() {
 #[tokio::test]
 async fn a_vendor_error_is_passed_on_in_its_words() {
     let base = serve(Router::new().route(
-        "/v1/chat/completions",
+        "/v1/responses",
         post(|| async {
             (
                 StatusCode::TOO_MANY_REQUESTS,
@@ -308,4 +323,66 @@ async fn an_embedding_failure_does_not_quote_the_key() {
         "{}",
         err.0
     );
+}
+
+/// The real service reads a picture a tool gave back. Run with `LOAMZ_TEST_OPENAI_KEY=… cargo test -p loamz-agents-providers -- --ignored`.
+#[tokio::test]
+#[ignore = "calls the real service with a key"]
+async fn the_real_service_sees_what_a_tool_gave_back() {
+    let key = std::env::var("LOAMZ_TEST_OPENAI_KEY").expect("LOAMZ_TEST_OPENAI_KEY");
+    let model = OpenAi::new("https://api.openai.com", key, "gpt-5.4-mini");
+    let show = |name: &str, media_type: &str, bytes: &[u8]| Attachment {
+        name: name.into(),
+        media_type: media_type.into(),
+        bytes: bytes.into(),
+    };
+    let mut answer = Message::tool("call_0", "the page and the picture");
+    answer.attachments = vec![
+        show(
+            "colour.png",
+            "image/png",
+            include_bytes!("../fixtures/red.png"),
+        ),
+        show(
+            "word.pdf",
+            "application/pdf",
+            include_bytes!("../fixtures/word.pdf"),
+        ),
+    ];
+    let request = ModelRequest {
+        messages: vec![
+            Message::new(
+                Role::User,
+                "Call look. Then name the colour of the picture and the word written in the document.",
+            ),
+            Message::assistant(
+                "",
+                vec![ToolCall {
+                    id: "call_0".into(),
+                    name: "look".into(),
+                    arguments: serde_json::json!({}),
+                }],
+            ),
+            answer,
+        ],
+        tools: vec![ToolSpec {
+            name: "look".into(),
+            description: "Shows a picture and a document.".into(),
+            parameters: serde_json::json!({"type": "object", "properties": {}}),
+        }],
+        max_output_tokens: 600,
+    };
+    let text: String = model
+        .stream(request)
+        .map(|e| e.expect("ok"))
+        .collect::<Vec<_>>()
+        .await
+        .into_iter()
+        .filter_map(|e| match e {
+            ModelEvent::Delta(t) => Some(t),
+            _ => None,
+        })
+        .collect();
+    let text = text.to_lowercase();
+    assert!(text.contains("red") && text.contains("pelican"), "{text}");
 }

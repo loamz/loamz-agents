@@ -34,6 +34,7 @@ pub use installs::{Install, Installs};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use threads::{
-    Busy, Deletion, Event, Finished, RunAgent, RunStart, StoredMessage, TERMINAL, Thread, Threads,
+    Busy, Deletion, Event, Finished, MessageFile, RunAgent, RunStart, Said, StoredMessage,
+    TERMINAL, Thread, Threads,
 };
 pub use workflows::{MAX_ATTEMPTS, Run, StepRow, Waiting, Workflow, WorkflowVersion, Workflows};

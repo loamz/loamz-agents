@@ -208,3 +208,68 @@ async fn with_data_the_servers_own_files_are_not_there() {
         .status;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn files_sent_with_a_message_reach_the_model() {
+    let s = standalone(Mode::Count).await;
+    let ana = token("ana");
+    let base = format!("/api/v1/workspaces/{}", workspace(&s, "One").await);
+    let thread = s
+        .call("POST", &format!("{base}/threads"), Some(&ana), None)
+        .await
+        .json()["id"]
+        .as_str()
+        .expect("thread")
+        .to_owned();
+    let folder = format!("{base}/files/chat-{thread}");
+    // The test's caller only speaks JSON, so the picture is written beside the upload: a PNG's first bytes are not text.
+    for (name, content) in [("notes.txt", "Water on Mondays."), ("fake.png", "pixels")] {
+        assert_eq!(
+            put(&s, "ana", &format!("{folder}/{name}"), json!(content)).await,
+            StatusCode::NO_CONTENT
+        );
+    }
+    let ws = base.rsplit('/').next().expect("ws");
+    std::fs::write(
+        s.folders
+            .join(ws)
+            .join(format!("chat-{thread}"))
+            .join("cat.png"),
+        b"\x89PNG\r\n\x1a\npixels",
+    )
+    .expect("picture");
+    let messages = format!("{base}/threads/{thread}/messages");
+    let send = async |body: Value| s.call("POST", &messages, Some(&ana), Some(body)).await;
+
+    let missing = send(json!({"text": "look", "files": ["gone.png"]})).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND, "{}", missing.body);
+    let fake = send(json!({"text": "look", "files": ["fake.png"]})).await;
+    assert_eq!(fake.status, StatusCode::BAD_REQUEST, "{}", fake.body);
+    let sent = send(json!({"text": "", "files": ["cat.png", "notes.txt"]})).await;
+    assert!(sent.body.contains("run.completed"), "{}", sent.body);
+    // What came with an earlier message is still shown to the model on the next one.
+    let again = send(json!({"text": "And?"})).await;
+    assert!(again.body.contains("run.completed"), "{}", again.body);
+    {
+        let requests = s.requests.lock().expect("lock");
+        let first = &requests.last().expect("a call").messages[0];
+        assert!(
+            first.text.contains("[Attached file: cat.png]"),
+            "{}",
+            first.text
+        );
+        assert!(first.text.contains("Water on Mondays."), "{}", first.text);
+        assert_eq!(first.attachments.len(), 1);
+        assert_eq!(first.attachments[0].media_type, "image/png");
+    }
+    let read = s
+        .call("GET", &format!("{base}/threads/{thread}"), Some(&ana), None)
+        .await
+        .json();
+    // The thread shows what the person wrote and what they sent, not what the model was given of it.
+    assert_eq!(read["messages"][0]["text"], "");
+    assert_eq!(
+        read["messages"][0]["files"],
+        json!(["cat.png", "notes.txt"])
+    );
+}

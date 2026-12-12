@@ -92,7 +92,7 @@ pub struct Settings {
         help_heading = "Models"
     )]
     openai_api_key_file: Option<PathBuf>,
-    /// The model provider's address. Default <https://api.openai.com>.
+    /// The model provider's address; it must speak the `OpenAI` Responses API. Default <https://api.openai.com>.
     #[arg(long, env = "LOAMZ_AGENTS_OPENAI_BASE_URL", help_heading = "Models")]
     openai_base_url: Option<String>,
     /// The chat model. Default gpt-5.4-mini.

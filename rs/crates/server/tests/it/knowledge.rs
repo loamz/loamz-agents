@@ -135,3 +135,81 @@ async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
     assert!(sent.body.contains("flowers/tulips.md"), "{}", sent.body);
     assert!(sent.body.contains("run.completed"), "{}", sent.body);
 }
+
+#[tokio::test]
+async fn an_agent_opens_the_page_a_passage_came_from() {
+    let s = server_with(None, Mode::ViewsPageThenSays).await;
+    let ana = token("ana");
+    let base = "/api/v1/workspaces/w1";
+    let id = s
+        .call(
+            "POST",
+            &format!("{base}/collections"),
+            Some(&ana),
+            Some(json!({"name": "Flowers"})),
+        )
+        .await
+        .json()["id"]
+        .as_str()
+        .expect("id")
+        .to_owned();
+    let one = format!("{base}/collections/{id}");
+    imported(&s, &one, &ana, json!({"volume": "v1", "path": "flowers"})).await;
+    let found = s
+        .call(
+            "POST",
+            &format!("{one}/search"),
+            Some(&ana),
+            Some(json!({"question": "orchids shade"})),
+        )
+        .await
+        .json();
+    assert_eq!(
+        (&found[0]["source"], &found[0]["page"]),
+        (&json!("flowers/report.pdf"), &json!(1)),
+        "{found}"
+    );
+    let agent = s
+        .call(
+            "POST",
+            &format!("{base}/agents"),
+            Some(&ana),
+            Some(json!({
+                "name": "Botanist", "instructions": "Answer about plants", "tools": ["search_knowledge"],
+                "catalogs": ["c1"], "knowledge": [id]
+            })),
+        )
+        .await
+        .json();
+    let thread = s
+        .call(
+            "POST",
+            &format!("{base}/threads"),
+            Some(&ana),
+            Some(json!({"agent_id": agent["id"]})),
+        )
+        .await
+        .json();
+    let sent = s
+        .call(
+            "POST",
+            &format!(
+                "{base}/threads/{}/messages",
+                thread["id"].as_str().expect("thread")
+            ),
+            Some(&ana),
+            Some(json!({"text": "What does the table say?"})),
+        )
+        .await;
+    assert!(sent.body.contains("run.completed"), "{}", sent.body);
+    let requests = s.requests.lock().expect("lock");
+    let answer = requests
+        .last()
+        .expect("a call")
+        .messages
+        .last()
+        .expect("tool");
+    assert_eq!(answer.text, "flowers/report.pdf, page 1:");
+    assert_eq!(answer.attachments[0].media_type, "image/png");
+    assert_eq!(&*answer.attachments[0].bytes, b"drawn page");
+}

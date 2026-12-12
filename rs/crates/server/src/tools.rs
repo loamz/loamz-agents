@@ -41,14 +41,16 @@ pub(crate) async fn assemble(
     let workspace = scope.workspace;
     let mut tools = app.platform.tools(scope, names);
     if names.iter().any(|t| t == "search_knowledge") {
-        tools.push(Arc::new(crate::knowledge::SearchTool {
+        let search = crate::knowledge::SearchTool {
             api: app.knowledge.clone(),
             files: app.platform.files(),
             token: scope.credential.token().to_owned(),
             workspace: workspace.to_owned(),
             catalogs: scope.catalogs.to_vec(),
             collections: knowledge.to_vec(),
-        }));
+        };
+        tools.push(Arc::new(crate::knowledge::PageTool(search.clone())));
+        tools.push(Arc::new(search));
     }
     if let Some(code) = &app.code
         && names.iter().any(|t| t == crate::code::NAME)

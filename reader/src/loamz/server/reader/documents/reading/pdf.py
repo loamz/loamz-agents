@@ -242,6 +242,28 @@ def _ocr_png(page: Any, width: float, height: float) -> bytes:
         bitmap.close()
 
 
+SHOWN_MAX_SIDE = 2000  # pixels: enough for a model to read small print; larger is scaled down by the model anyway
+
+
+def render_page(data: bytes, number: int) -> bytes:
+    """Page ``number`` (from 1) of a PDF as a colour PNG, to show a model the page itself."""
+    import pypdfium2  # noqa: PLC0415 — loaded by the worker that calls this
+
+    document = pypdfium2.PdfDocument(data)
+    try:
+        if not 1 <= number <= len(document):
+            raise ValueError(f"the document has {len(document)} pages")
+        page = document[number - 1]
+        scale = min(OCR_DPI / 72, SHOWN_MAX_SIDE / max(1.0, *page.get_size()))
+        bitmap = page.render(scale=scale, rev_byteorder=True, force_bitmap_format=pypdfium2.raw.FPDFBitmap_BGR)
+        try:
+            return encode_png(bitmap.width, bitmap.height, bytes(bitmap.buffer), mode="RGB", stride=bitmap.stride)
+        finally:
+            bitmap.close()
+    finally:
+        document.close()
+
+
 def _paragraphs(lines: list[_Line]) -> list[str]:
     """Group consecutive lines into paragraphs (lists as their own blocks), un-hyphenating across line ends."""
     blocks: list[str] = []

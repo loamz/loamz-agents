@@ -53,3 +53,16 @@ pub fn clean_path(path: &str) -> bool {
                 && !part.chars().any(char::is_control)
         })
 }
+
+/// The MIME type of a file a model can be shown as it is: a picture or a PDF, told by its name.
+#[must_use]
+pub fn media_type(path: &str) -> Option<&'static str> {
+    Some(match loamz_agents_knowledge::extension(path).as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "pdf" => "application/pdf",
+        _ => return None,
+    })
+}

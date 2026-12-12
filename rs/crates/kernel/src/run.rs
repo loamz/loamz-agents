@@ -143,14 +143,15 @@ pub fn run(
                         Ok(Ok(output)) => Ok(output),
                     },
                 };
-                let (ok, output) = match outcome {
-                    Ok(o) => (true, o),
-                    Err(e) => (false, e),
+                let (ok, output, attachments) = match outcome {
+                    Ok(o) => (true, o.text, o.attachments),
+                    Err(e) => (false, e, Vec::new()),
                 };
                 // Said plainly to the model, so that it does not report a failed call as done.
                 let said = if ok { output.clone() } else { format!("Error: {output}") };
                 let mut answer = Message::tool(call.id.clone(), said);
                 answer.failed = !ok;
+                answer.attachments = attachments;
                 messages.push(answer.clone());
                 added.push(answer);
                 yield RunEvent::ToolFinished { id: call.id, name: call.name, ok, output };

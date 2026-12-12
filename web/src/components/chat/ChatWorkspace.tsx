@@ -14,7 +14,7 @@ import {
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { streamThreadMessage } from "@/src/lib/sse";
 import { Markdown } from "@/src/components/Markdown";
-import { AttachButton, FileChips, useConversationFiles } from "./ConversationFiles";
+import { AttachButton, FileChips, PickedChips, SentFiles, addPicked, useConversationFiles } from "./ConversationFiles";
 import { AudioPlayer } from "./AudioPlayer";
 import { HomeScreen } from "./HomeScreen";
 import { ThreadSidebar } from "./ThreadSidebar";
@@ -53,6 +53,19 @@ function buildDisplayMessages(messages: MessageView[]) {
     }));
 }
 
+/** What was just said, shown until the server's own record of it is read. */
+function optimisticThread(id: string, agentId: string, text: string, files: string[]): ThreadDetail {
+  const now = Date.now();
+  return {
+    id,
+    title: (text || files[0] || "").slice(0, 60),
+    agent_id: agentId,
+    created_ms: now,
+    updated_ms: now,
+    messages: [{ id: `local-${now}`, role: "user", text, calls: [], files, failed: false, created_ms: now }],
+  };
+}
+
 export function ChatWorkspace() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -69,6 +82,7 @@ export function ChatWorkspace() {
   const [loadingThread, setLoadingThread] = useState(false);
 
   const [draft, setDraft] = useState("");
+  const [picked, setPicked] = useState<File[]>([]);
   const [streaming, setStreaming] = useState(false);
   const [liveTurn, setLiveTurn] = useState<LiveTurn | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -197,7 +211,8 @@ export function ChatWorkspace() {
 
   const handleSend = async () => {
     const text = draft.trim();
-    if (!text || !token || !api || streaming) return;
+    const sending = picked;
+    if ((!text && sending.length === 0) || !token || !api || streaming) return;
 
     let threadId = selectedId;
     if (!threadId) {
@@ -208,40 +223,40 @@ export function ChatWorkspace() {
     answeringRef.current = threadId;
 
     setDraft("");
+    setPicked([]);
     setStreaming(true);
-    const optimisticUser: MessageView = {
-      id: `local-${Date.now()}`,
-      role: "user",
-      text,
-      calls: [],
-      failed: false,
-      created_ms: Date.now(),
+    /** Nothing was said after all: what was written and picked goes back into the box. */
+    const giveBack = () => {
+      setDraft((now) => now || text);
+      setPicked((now) => (now.length > 0 ? now : sending));
     };
+    const files = sending.length > 0 ? await folder.upload(threadId, sending) : [];
+    if (!files) {
+      giveBack();
+      answeringRef.current = null;
+      setStreaming(false);
+      return;
+    }
+    const optimistic = optimisticThread(threadId, newAgentId === "__plain__" ? "" : newAgentId, text, files);
     setDetail((prev) =>
-      prev?.id === threadId
-        ? { ...prev, messages: [...prev.messages, optimisticUser] }
-        : {
-            id: threadId,
-            title: text.slice(0, 60),
-            agent_id: newAgentId === "__plain__" ? "" : newAgentId,
-            created_ms: Date.now(),
-            updated_ms: Date.now(),
-            messages: [optimisticUser],
-          },
+      prev?.id === threadId ? { ...prev, messages: [...prev.messages, ...optimistic.messages] } : optimistic,
     );
     setLiveTurn({ threadId, runId: null, text: "", tools: [], error: null });
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
+    let started = false;
 
     try {
       await streamThreadMessage({
         ws: workspace,
         threadId,
         text,
+        files,
         token,
         signal: ctrl.signal,
         onEvent(ev) {
+          started = true;
           setLiveTurn((cur) => {
             const base: LiveTurn = cur ?? { threadId, runId: null, text: "", tools: [], error: null };
             switch (ev.type) {
@@ -284,6 +299,7 @@ export function ChatWorkspace() {
         const msg = formatProblem(err, "Stream interrupted");
         setLiveTurn((cur) => (cur ? { ...cur, error: msg } : null));
         toast.error(msg);
+        if (!started) giveBack();
       }
     } finally {
       answeringRef.current = null;
@@ -364,12 +380,7 @@ export function ChatWorkspace() {
 
   const effectiveRunsPython = Boolean(api && talkingTo && serverMe?.standalone && runsPython);
 
-  const folder = useConversationFiles({
-    // Only a conversation with Python has a folder to list.
-    threadId: effectiveRunsPython ? selectedId : null,
-    revision: answered,
-    ensureThread: async () => selectedId ?? (await createThread(talkingTo || null))?.id ?? null,
-  });
+  const folder = useConversationFiles({ threadId: serverMe?.standalone ? selectedId : null, revision: answered });
 
   const live = liveTurn && liveTurn.threadId === selectedId ? liveTurn : null;
   useEffect(() => {
@@ -429,6 +440,8 @@ export function ChatWorkspace() {
                   m.role === "user" ? "items-end" : "items-start",
                 )}
               >
+                <SentFiles paths={m.files} onOpen={(path) => void folder.download(path)} />
+                {(m.role !== "user" || m.text) && (
                 <div
                   className={cn(
                     "max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-relaxed",
@@ -451,6 +464,7 @@ export function ChatWorkspace() {
                       <Markdown text={m.text} />
                     ))}
                 </div>
+                )}
                 {m.role !== "user" && m.text.trim().length > 0 && (
                   <div className="mt-0.5 flex items-center gap-1">
                     <AudioPlayer text={m.text} />
@@ -496,11 +510,18 @@ export function ChatWorkspace() {
             }}
             className="mx-auto flex w-full max-w-chat flex-col rounded-xl bg-card px-3 py-2 shadow-md"
           >
-            {runsPython && <FileChips folder={folder} />}
+            {effectiveRunsPython && <FileChips folder={folder} />}
+            <PickedChips files={picked} onRemove={(i) => setPicked((all) => all.filter((_, n) => n !== i))} />
             <textarea
               ref={boxRef}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onPaste={(e) => {
+                const pasted = Array.from(e.clipboardData.files);
+                if (pasted.length === 0 || !serverMe?.standalone) return;
+                e.preventDefault();
+                setPicked((all) => addPicked(all, pasted));
+              }}
               onKeyDown={(e) => {
                 // Enter sends, Shift+Enter is a new line; not while an input method is composing.
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -514,7 +535,7 @@ export function ChatWorkspace() {
               className="max-h-48 w-full resize-none overflow-y-auto bg-transparent px-2 py-2.5 text-[15px] text-foreground outline-none placeholder:text-muted"
             />
             <div className="flex items-center gap-1.5 px-1 pb-0.5 pt-0.5">
-              {runsPython && <AttachButton folder={folder} />}
+              {serverMe?.standalone && <AttachButton onFiles={(more) => setPicked((all) => addPicked(all, more))} />}
               <div className="ml-auto flex min-w-0 items-center gap-1.5">
                 <TokenRing revision={answered} />
                 {!selectedId && (
@@ -553,7 +574,7 @@ export function ChatWorkspace() {
                 ) : (
                   <button
                     type="submit"
-                    disabled={!draft.trim() || streaming}
+                    disabled={(!draft.trim() && picked.length === 0) || streaming}
                     aria-label="Send"
                     className="loamz-press flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-accent-2 text-accent-2-foreground disabled:cursor-not-allowed disabled:opacity-40"
                   >

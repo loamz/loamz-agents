@@ -5,6 +5,8 @@ use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::model::Attachment;
+
 /// What the model is told about a tool.
 #[derive(Clone, Debug, Serialize)]
 pub struct ToolSpec {
@@ -19,10 +21,26 @@ pub struct ToolSpec {
 #[error("{0}")]
 pub struct ToolError(pub String);
 
+/// What a tool gave back: text for the model (JSON is fine), and any pictures or documents it should look at.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolOutput {
+    pub text: String,
+    pub attachments: Vec<Attachment>,
+}
+
+impl From<String> for ToolOutput {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            attachments: Vec::new(),
+        }
+    }
+}
+
 #[async_trait]
 pub trait Tool: Send + Sync {
     fn spec(&self) -> ToolSpec;
 
-    /// Runs the tool. The answer is text for the model (JSON is fine).
-    async fn call(&self, arguments: Value) -> Result<String, ToolError>;
+    /// Runs the tool.
+    async fn call(&self, arguments: Value) -> Result<ToolOutput, ToolError>;
 }

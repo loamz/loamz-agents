@@ -7,6 +7,8 @@ pub struct Chunk {
     /// Its place in the document, from 0.
     pub position: usize,
     pub text: String,
+    /// The page of the original it starts on, from 1, when the reader marked pages (`<!-- page N -->`).
+    pub page: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -61,8 +63,26 @@ fn bounded_segments(unit: &str, cap: usize) -> impl Iterator<Item = &str> {
     })
 }
 
-fn joined_length(units: &[&str]) -> usize {
-    units.iter().map(|s| s.chars().count()).sum::<usize>() + units.len().saturating_sub(1) * 2
+fn joined_length(units: &[(Option<u32>, &str)]) -> usize {
+    units.iter().map(|(_, s)| s.chars().count()).sum::<usize>() + units.len().saturating_sub(1) * 2
+}
+
+/// A paragraph that opens with the reader's page marker: the page, and what follows it.
+fn marked(paragraph: &str) -> Option<(u32, &str)> {
+    let (number, rest) = paragraph.strip_prefix("<!-- page ")?.split_once(" -->")?;
+    Some((number.parse().ok()?, rest.trim()))
+}
+
+fn chunk(position: usize, units: &[(Option<u32>, &str)]) -> Chunk {
+    Chunk {
+        position,
+        page: units.first().and_then(|(page, _)| *page),
+        text: units
+            .iter()
+            .map(|(_, s)| *s)
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    }
 }
 
 impl Chunker {
@@ -70,29 +90,37 @@ impl Chunker {
     #[must_use]
     pub fn chunks(&self, text: &str) -> Vec<Chunk> {
         let max = self.max_chars.max(1);
+        let mut page = None;
         let units = text
             .split("\n\n")
             .map(str::trim)
-            .filter(|p| !p.is_empty())
-            .flat_map(|p| {
-                if p.chars().count() <= max {
+            .filter_map(|p| {
+                let rest = match marked(p) {
+                    Some((number, rest)) => {
+                        page = Some(number);
+                        rest
+                    }
+                    None => p,
+                };
+                (!rest.is_empty()).then_some((page, rest))
+            })
+            .flat_map(|(page, p)| {
+                let parts = if p.chars().count() <= max {
                     vec![p]
                 } else {
                     sentences(p)
-                }
+                };
+                parts.into_iter().map(move |part| (page, part))
             })
-            .flat_map(|unit| bounded_segments(unit, max));
+            .flat_map(|(page, unit)| bounded_segments(unit, max).map(move |s| (page, s)));
 
         let mut out: Vec<Chunk> = Vec::new();
-        let mut current: Vec<&str> = Vec::new();
+        let mut current: Vec<(Option<u32>, &str)> = Vec::new();
         let mut length = 0;
         for unit in units {
-            let n = unit.chars().count();
+            let n = unit.1.chars().count();
             if !current.is_empty() && length + 2 + n > max {
-                out.push(Chunk {
-                    position: out.len(),
-                    text: current.join("\n\n"),
-                });
+                out.push(chunk(out.len(), &current));
 
                 let keep = current.len().saturating_sub(self.overlap_units);
                 current.drain(..keep);
@@ -109,11 +137,29 @@ impl Chunker {
             length += n;
         }
         if !current.is_empty() {
-            out.push(Chunk {
-                position: out.len(),
-                text: current.join("\n\n"),
-            });
+            out.push(chunk(out.len(), &current));
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod pages {
+    use super::Chunker;
+
+    #[test]
+    fn a_passage_says_the_page_it_starts_on_and_drops_the_marker() {
+        let chunker = Chunker {
+            max_chars: 20,
+            overlap_units: 0,
+        };
+        let found = chunker
+            .chunks("<!-- page 1 -->\n\nRoses are red.\n\n<!-- page 2 -->\nViolets are blue.");
+        let found: Vec<_> = found.iter().map(|c| (c.page, c.text.as_str())).collect();
+        assert_eq!(
+            found,
+            [(Some(1), "Roses are red."), (Some(2), "Violets are blue.")]
+        );
+        assert_eq!(chunker.chunks("No pages here.")[0].page, None);
     }
 }

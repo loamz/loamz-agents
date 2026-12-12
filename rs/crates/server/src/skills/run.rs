@@ -111,7 +111,10 @@ impl Tool for ReadSkill {
         }
     }
 
-    async fn call(&self, arguments: Value) -> std::result::Result<String, ToolError> {
+    async fn call(
+        &self,
+        arguments: Value,
+    ) -> std::result::Result<loamz_agents_kernel::ToolOutput, ToolError> {
         let absent = || ToolError("the skill is not attached or is unavailable".into());
         let name = arguments["name"].as_str().ok_or_else(absent)?;
         let reference = self
@@ -122,7 +125,7 @@ impl Tool for ReadSkill {
         pinned(&self.store, &self.workspace, reference, true)
             .await
             .map_err(|_| absent())?
-            .map(|skill| skill.markdown)
+            .map(|skill| skill.markdown.into())
             .ok_or_else(absent)
     }
 }

@@ -76,7 +76,7 @@ impl Tool for Search {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<String, ToolError> {
+    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
         let query = arguments["query"]
             .as_str()
             .map(str::trim)
@@ -95,7 +95,7 @@ impl Tool for Search {
             .search(query, limit)
             .await
             .map_err(|e| ToolError(e.to_string()))?;
-        Ok(json!({"results": results}).to_string())
+        Ok(json!({"results": results}).to_string().into())
     }
 }
 

@@ -5,6 +5,8 @@ interface StreamOptions {
   ws: string;
   threadId: string;
   text: string;
+  /** Files already in the conversation's folder to send with it. */
+  files?: string[];
   token: string;
   baseUrl?: string;
   signal?: AbortSignal;
@@ -103,7 +105,7 @@ export async function streamThreadMessage(opts: StreamOptions): Promise<void> {
                 "Content-Type": "application/json",
                 Accept: "text/event-stream",
               },
-              body: JSON.stringify({ text: opts.text }),
+              body: JSON.stringify({ text: opts.text, files: opts.files ?? [] }),
               signal: opts.signal,
             })
           : await fetchImpl(

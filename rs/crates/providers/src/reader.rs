@@ -1,4 +1,4 @@
-//! The Loamz document reader over HTTP (`reader/`: PaddleOCR-VL and the built-in PDF and Office reading): `POST /v1/extract`.
+//! The Loamz document reader over HTTP (`reader/`: built-in PDF and Office reading, OCR): `POST /v1/extract` and `/v1/render`.
 
 use std::time::Duration;
 
@@ -55,6 +55,33 @@ impl HttpReader {
     }
 }
 
+impl HttpReader {
+    async fn post(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<reqwest::Response, ReadError> {
+        let mut request = self
+            .http
+            .post(format!("{}{path}", self.url))
+            .timeout(DEADLINE)
+            .json(body);
+        if let Some(token) = &self.token {
+            request = request.bearer_auth(token);
+        }
+        request.send().await.map_err(|_| unreachable())
+    }
+}
+
+fn unreachable() -> ReadError {
+    ReadError::Unavailable("the document reader is not reachable".into())
+}
+
+#[derive(Deserialize)]
+struct Refused {
+    detail: String,
+}
+
 #[async_trait]
 impl DocumentReader for HttpReader {
     fn reads(&self, name: &str) -> bool {
@@ -63,7 +90,6 @@ impl DocumentReader for HttpReader {
     }
 
     async fn read(&self, name: &str, bytes: Vec<u8>) -> Result<Text, ReadError> {
-        let unreachable = || ReadError::Unavailable("the document reader is not reachable".into());
         let file = name.rsplit('/').next().unwrap_or(name);
         let body = json!({
             "content_base64": base64::engine::general_purpose::STANDARD.encode(&bytes),
@@ -71,15 +97,7 @@ impl DocumentReader for HttpReader {
             "content_type": "",
             "strategy": "auto",
         });
-        let mut request = self
-            .http
-            .post(format!("{}/v1/extract", self.url))
-            .timeout(DEADLINE)
-            .json(&body);
-        if let Some(token) = &self.token {
-            request = request.bearer_auth(token);
-        }
-        let response = request.send().await.map_err(|_| unreachable())?;
+        let response = self.post("/v1/extract", &body).await?;
         match response.status().as_u16() {
             200 => {}
             413 => {
@@ -116,5 +134,36 @@ impl DocumentReader for HttpReader {
             text: read.markdown,
             unread_pages,
         })
+    }
+
+    async fn render_page(
+        &self,
+        name: &str,
+        bytes: Vec<u8>,
+        page: u32,
+    ) -> Result<Vec<u8>, ReadError> {
+        if extension(name) != "pdf" {
+            return Err(ReadError::Unreadable(
+                "only pages of a PDF can be shown".into(),
+            ));
+        }
+        let body = json!({
+            "content_base64": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            "page": page,
+        });
+        let response = self.post("/v1/render", &body).await?;
+        match response.status().as_u16() {
+            200 => Ok(response.bytes().await.map_err(|_| unreachable())?.to_vec()),
+            413 => Err(ReadError::Unreadable(
+                "the file is too large to read".into(),
+            )),
+            422 => Err(ReadError::Unreadable(
+                response
+                    .json::<Refused>()
+                    .await
+                    .map_or_else(|_| "the page could not be drawn".into(), |r| r.detail),
+            )),
+            _ => Err(unreachable()),
+        }
     }
 }

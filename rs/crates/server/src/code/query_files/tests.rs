@@ -107,7 +107,7 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
     let conversation = super::super::Session::Conversation("conversation".into());
     let tool = code.tool_for_run("workspace", &conversation, Some(run.clone()));
     let call = || tool.call(json!({"code":"print('hello')"}));
-    assert!(call().await.unwrap().contains("conversation"));
+    assert!(call().await.unwrap().text.contains("conversation"));
 
     // An Arrow stream's framing: a message's continuation marker, then the end-of-stream marker.
     let bytes = [[0xff; 4], [0; 4], [0xff; 4], [0; 4]].concat();
@@ -140,7 +140,7 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
         fs::metadata(folder.join(filename)).unwrap().len(),
         size as u64
     );
-    assert!(call().await.unwrap().contains(&run.id));
+    assert!(call().await.unwrap().text.contains(&run.id));
     runner.revoke_on_exec.store(true, Ordering::SeqCst);
     assert!(call().await.is_err());
     assert!(!folder.exists());
@@ -154,6 +154,7 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
             .call(json!({"code":"print('hello')"}))
             .await
             .unwrap()
+            .text
             .contains("conversation")
     );
 

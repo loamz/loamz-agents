@@ -94,7 +94,11 @@ class TesseractOcr:
             return OcrResult(
                 error=f"tesseract failed: {run.stderr.decode('utf-8', 'replace').strip()[:200]}"
             )
-        return _from_tsv(run.stdout.decode("utf-8", "replace"))
+        out = run.stdout.decode("utf-8", "replace")
+        if out and not out.startswith("level\t"):
+            # Without its `tsv` config file Tesseract prints plain text and still says it succeeded.
+            return OcrResult(error="tesseract did not write TSV: its `tsv` config file is missing")
+        return _from_tsv(out)
 
 
 def _from_tsv(tsv: str) -> OcrResult:

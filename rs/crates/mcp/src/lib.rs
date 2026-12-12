@@ -23,6 +23,9 @@ const DEADLINE: Duration = Duration::from_secs(8);
 const MAX_RESPONSE: usize = 512 * 1024;
 const MAX_TOOLS: usize = 100;
 const MAX_ANSWER: usize = 20_000;
+/// Pictures taken from one answer (their size is bounded by the response's).
+const MAX_IMAGES: usize = 4;
+const IMAGE_TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -32,6 +35,17 @@ pub enum Error {
     Unavailable,
     #[error("the MCP server returned a tool error")]
     Tool,
+}
+
+/// What a tool answered.
+pub struct Reply {
+    pub text: String,
+    pub images: Vec<Image>,
+}
+
+pub struct Image {
+    pub media_type: String,
+    pub base64: String,
 }
 
 pub struct Tool {
@@ -183,7 +197,7 @@ impl Session {
         name: &str,
         args: Map<String, Value>,
         credential: Option<&str>,
-    ) -> Result<String, Error> {
+    ) -> Result<Reply, Error> {
         if !remote_tool_name(name) || echoed(name, credential) {
             return Err(Error::Tool);
         }
@@ -196,7 +210,17 @@ impl Session {
             return Err(Error::Tool);
         }
         let mut text = String::new();
+        let mut images = Vec::new();
         for part in &response.content {
+            if let Some(image) = part.as_image()
+                && images.len() < MAX_IMAGES
+                && IMAGE_TYPES.contains(&image.mime_type.as_str())
+            {
+                images.push(Image {
+                    media_type: image.mime_type.clone(),
+                    base64: image.data.clone(),
+                });
+            }
             if let Some(part) = part.as_text() {
                 if !text.is_empty() {
                     text.push('\n');
@@ -207,7 +231,10 @@ impl Session {
         if echoed(&text, credential) {
             return Err(Error::Tool);
         }
-        Ok(text.chars().take(MAX_ANSWER).collect())
+        Ok(Reply {
+            text: text.chars().take(MAX_ANSWER).collect(),
+            images,
+        })
     }
 }
 
@@ -266,7 +293,7 @@ impl Endpoints {
         credential: Option<&str>,
         name: &str,
         args: Map<String, Value>,
-    ) -> Result<String, Error> {
+    ) -> Result<Reply, Error> {
         tokio::time::timeout(DEADLINE, async {
             let url = self.parse(endpoint)?;
             let client = self.client(&url).await?;

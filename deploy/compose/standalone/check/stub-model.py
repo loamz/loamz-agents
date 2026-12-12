@@ -2,7 +2,7 @@
 
 It speaks exactly the two endpoints the agents server calls:
 
-  POST /v1/chat/completions   streamed server-sent events (``stream: true``)
+  POST /v1/responses          streamed server-sent events (``stream: true``)
   POST /v1/embeddings         a deterministic vector per input text
 
 The answer is canned: it echoes the last thing the person said. That is enough
@@ -26,8 +26,8 @@ PORT = int(os.environ.get("STUB_PORT", "8080"))
 DIMENSIONS = int(os.environ.get("STUB_EMBED_DIMENSIONS", "256"))
 
 
-def _last_user_text(messages: list[dict]) -> str:
-    for message in reversed(messages):
+def _last_user_text(items: list[dict]) -> str:
+    for message in reversed(items):
         if message.get("role") == "user":
             content = message.get("content")
             if isinstance(content, str):
@@ -76,58 +76,35 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": {"message": "not found"}})
 
     def do_POST(self) -> None:
-        if self.path == "/v1/chat/completions":
-            self._chat()
+        if self.path == "/v1/responses":
+            self._respond()
         elif self.path == "/v1/embeddings":
             self._embeddings()
         else:
             self._send_json(404, {"error": {"message": "not found"}})
 
-    def _chat(self) -> None:
+    def _respond(self) -> None:
         body = self._read_json()
-        model = body.get("model", "stub")
-        said = _last_user_text(body.get("messages", []))
+        items = body.get("input", [])
+        said = _last_user_text(items)
         answer = f"This is the standalone stub model. You said: {said.strip() or '(nothing)'}"
-        prompt_tokens = sum(len(str(m.get("content", ""))) for m in body.get("messages", [])) // 4
-        completion_tokens = len(answer) // 4
 
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.send_header("cache-control", "no-cache")
-        self.send_header("connection", "keep-alive")
+        self.send_header("connection", "close")
         self.end_headers()
 
         def emit(obj: dict) -> None:
-            self.wfile.write(f"data: {json.dumps(obj)}\n\n".encode())
+            self.wfile.write(f"event: {obj['type']}\ndata: {json.dumps(obj)}\n\n".encode())
             self.wfile.flush()
 
-        # A few content deltas, then usage, then the terminator.
+        # A few text deltas, then the whole response with its usage.
         words = answer.split(" ")
         for i, word in enumerate(words):
-            piece = word if i == 0 else " " + word
-            emit(
-                {
-                    "id": "chatcmpl-stub",
-                    "object": "chat.completion.chunk",
-                    "model": model,
-                    "choices": [{"index": 0, "delta": {"content": piece}, "finish_reason": None}],
-                }
-            )
-        emit(
-            {
-                "id": "chatcmpl-stub",
-                "object": "chat.completion.chunk",
-                "model": model,
-                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
-                "usage": {
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                    "total_tokens": prompt_tokens + completion_tokens,
-                },
-            }
-        )
-        self.wfile.write(b"data: [DONE]\n\n")
-        self.wfile.flush()
+            emit({"type": "response.output_text.delta", "delta": word if i == 0 else " " + word})
+        usage = {"input_tokens": len(json.dumps(items)) // 4, "output_tokens": len(answer) // 4}
+        emit({"type": "response.completed", "response": {"id": "resp_stub", "status": "completed", "usage": usage}})
 
     def _embeddings(self) -> None:
         body = self._read_json()

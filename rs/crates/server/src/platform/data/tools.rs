@@ -118,7 +118,7 @@ impl Tool for ListTables {
         }
     }
 
-    async fn call(&self, _: Value) -> Result<String, ToolError> {
+    async fn call(&self, _: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
         let mut names = Vec::new();
         for catalog in self.0.children("").await? {
             let (Some(cid), Some(cname)) = (catalog["id"].as_str(), catalog["name"].as_str())
@@ -141,7 +141,7 @@ impl Tool for ListTables {
             }
         }
         names.sort();
-        Ok(clip(json!({"tables": names}).to_string()))
+        Ok(clip(json!({"tables": names}).to_string()).into())
     }
 }
 
@@ -157,7 +157,7 @@ impl Tool for DescribeTable {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<String, ToolError> {
+    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
         let table = arguments["table"]
             .as_str()
             .ok_or_else(|| ToolError("table is needed: catalog.schema.table".into()))?;
@@ -172,9 +172,7 @@ impl Tool for DescribeTable {
             )
             .await
             .map_err(|e| ToolError(e.to_string()))?;
-        Ok(clip(
-            json!({"table": table, "columns": v["columns"]}).to_string(),
-        ))
+        Ok(clip(json!({"table": table, "columns": v["columns"]}).to_string()).into())
     }
 }
 
@@ -194,7 +192,7 @@ impl Tool for Query {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<String, ToolError> {
+    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
         let sql = arguments["sql"]
             .as_str()
             .ok_or_else(|| ToolError("sql is needed".into()))?;
@@ -276,10 +274,13 @@ impl Tool for Query {
                 catalogs: self.0.catalogs.clone(),
                 path: self.0.path(&format!("/runs/{id}")),
             };
-            return files.deliver(&mut delivery, source, result).await;
+            return files
+                .deliver(&mut delivery, source, result)
+                .await
+                .map(Into::into);
         }
         let output = clip(json!({"columns": result["columns"], "rows": result["rows"], "truncated": result["truncated"]}).to_string());
         delivery.charge(output.len())?;
-        Ok(output)
+        Ok(output.into())
     }
 }
