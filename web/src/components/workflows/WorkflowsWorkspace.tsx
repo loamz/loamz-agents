@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Globe, MoreHorizontal, Play, Plus, ShieldCheck, Trash2, Waypoints } from "lucide-react";
 import {
@@ -163,7 +163,7 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
   const handleStartRun = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!api || !detail) return;
-    let parsedInput: unknown = {};
+    let parsedInput: unknown;
     try {
       parsedInput = runInputJson.trim() ? JSON.parse(runInputJson) : {};
     } catch {

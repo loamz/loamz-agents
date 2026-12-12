@@ -39,7 +39,7 @@ export type Verified = components["schemas"]["Verified"];
 export type IdentityView = components["schemas"]["IdentityView"];
 export type EraseReport = components["schemas"]["EraseReport"];
 
-export const AGENTS_API_BASE = (process.env.NEXT_PUBLIC_AGENTS_API ?? "").replace(/\/$/, "");
+export const AGENTS_API_BASE = (import.meta.env.VITE_AGENTS_API ?? "").replace(/\/$/, "");
 
 export function createAgentsClient(token: string) {
   return createClient<paths>({

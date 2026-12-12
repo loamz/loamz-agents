@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Plus, Search } from "lucide-react";
 import { Button, Input, Page, Segmented, Select, toast } from "@/src/design";

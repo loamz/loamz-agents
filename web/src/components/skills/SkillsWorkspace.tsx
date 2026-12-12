@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useEffect, useState } from "react";
 import { GraduationCap, Plus, Trash2 } from "lucide-react";
 import {

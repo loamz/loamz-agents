@@ -19,9 +19,9 @@ const LOCAL_HOSTS = [
 
 /** A production build with no `/config.json` is framed by nobody; the local origins are for development. */
 export const DEFAULTS: RuntimeConfig = {
-  authority: process.env.NEXT_PUBLIC_OIDC_AUTHORITY ?? "http://127.0.0.1:8082/realms/loamz",
-  clientId: process.env.NEXT_PUBLIC_OIDC_CLIENT ?? "loamz-chat",
-  frameOrigins: process.env.NODE_ENV === "production" ? [] : LOCAL_HOSTS,
+  authority: import.meta.env.VITE_OIDC_AUTHORITY ?? "http://127.0.0.1:8082/realms/loamz",
+  clientId: import.meta.env.VITE_OIDC_CLIENT ?? "loamz-chat",
+  frameOrigins: import.meta.env.PROD ? [] : LOCAL_HOSTS,
 };
 
 export function readConfig(body: unknown): RuntimeConfig {

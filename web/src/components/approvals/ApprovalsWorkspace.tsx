@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/src/lib/router";
 import { useCallback, useEffect, useState } from "react";
 import { Check, CheckSquare, RefreshCw, X } from "lucide-react";
 import { Badge, Button, Input, Page, PageEmpty, toast } from "@/src/design";

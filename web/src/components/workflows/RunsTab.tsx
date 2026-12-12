@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { Link } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, Check, ExternalLink, RefreshCw, X } from "lucide-react";
 import { Badge, Button, DataTable, Input, confirmAction, toast, type Column } from "@/src/design";

@@ -1,6 +1,6 @@
 name: Web
 
-# The Agents console (`web/`, Next.js). Official actions only. The API types are generated from the spec and must match it.
+# The Agents console (`web/`, Vite). Official actions only. The API types are generated from the spec and must match it.
 on:
   pull_request:
     paths: ["web/**", "specs/agents/v1/**", ".github/workflows/web.yml"]
