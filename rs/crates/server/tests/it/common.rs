@@ -191,6 +191,8 @@ pub enum Mode {
     /// Asks for the `query` tool on its first turn, then says what the tool answered.
     QueriesThenSays,
     SearchesThenSays,
+    /// Opens a page of an imported document, then says what the tool answered.
+    ViewsPageThenSays,
     McpThenSays,
     /// Asks for `run_python`, then says what it answered.
     RunsPythonThenSays,
@@ -234,6 +236,11 @@ impl Model for Scripted {
                 ("run_python", json!({"code": "print(6 * 7)"}))
             } else if self.mode == Mode::SearchesThenSays {
                 ("search_knowledge", json!({"question": "tulips"}))
+            } else if self.mode == Mode::ViewsPageThenSays {
+                (
+                    "view_page",
+                    json!({"source": "flowers/report.pdf", "page": 1}),
+                )
             } else if self.mode == Mode::McpThenSays {
                 ("mcp.library.hello", json!({"name": "Ada"}))
             } else if self.mode == Mode::ReadsSkillThenSays {
@@ -435,6 +442,12 @@ async fn fake_world(
                     _ => json!({"success": false, "error": "this file is damaged"}),
                 };
                 (StatusCode::OK, Json(answer))
+            }),
+        )
+        .route("/v1/render",
+            post(|Json(body): Json<Value>| async move {
+                assert_eq!(body["page"], 1);
+                "drawn page"
             }),
         )
         .route("/api/v1/workspaces/{ws}/volumes/{volume}/files",

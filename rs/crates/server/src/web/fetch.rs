@@ -183,7 +183,7 @@ impl Tool for Fetch {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<String, ToolError> {
+    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
         let url = arguments["url"]
             .as_str()
             .ok_or_else(|| ToolError("a URL is required".into()))?;
@@ -191,7 +191,9 @@ impl Tool for Fetch {
             .await
             .map_err(|_| ToolError(Error::Timeout.to_string()))?
             .map_err(|e| ToolError(e.to_string()))?;
-        serde_json::to_string(&result).map_err(|_| ToolError(Error::Unavailable.to_string()))
+        serde_json::to_string(&result)
+            .map(Into::into)
+            .map_err(|_| ToolError(Error::Unavailable.to_string()))
     }
 }
 

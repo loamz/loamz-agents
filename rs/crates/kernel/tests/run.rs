@@ -90,10 +90,10 @@ impl Tool for Add {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<String, ToolError> {
+    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
         let (a, b) = (arguments["a"].as_i64(), arguments["b"].as_i64());
         match (a, b) {
-            (Some(a), Some(b)) => Ok((a + b).to_string()),
+            (Some(a), Some(b)) => Ok((a + b).to_string().into()),
             _ => Err(ToolError("a and b must be integers".into())),
         }
     }
@@ -111,9 +111,9 @@ impl Tool for Slow {
         }
     }
 
-    async fn call(&self, _: Value) -> Result<String, ToolError> {
+    async fn call(&self, _: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
         tokio::time::sleep(Duration::from_secs(30)).await;
-        Ok("late".into())
+        Ok(String::from("late").into())
     }
 }
 

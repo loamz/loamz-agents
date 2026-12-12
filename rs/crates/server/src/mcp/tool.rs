@@ -3,7 +3,8 @@
 //! MCP connections and the write-only credentials held for them in `OpenBao`.
 
 use async_trait::async_trait;
-use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use loamz_agents_kernel::{Attachment, Tool, ToolError, ToolOutput, ToolSpec};
 use loamz_agents_mcp::Tool as RemoteTool;
 use serde_json::Value;
 use std::sync::Arc;
@@ -28,7 +29,7 @@ impl Tool for RunTool {
         }
     }
 
-    async fn call(&self, args: Value) -> std::result::Result<String, ToolError> {
+    async fn call(&self, args: Value) -> std::result::Result<ToolOutput, ToolError> {
         let Value::Object(args) = args else {
             return Err(ToolError("tool arguments must be an object".into()));
         };
@@ -45,7 +46,8 @@ impl Tool for RunTool {
             .credential(&connection)
             .await
             .map_err(|_| unavailable())?;
-        self.mcp
+        let reply = self
+            .mcp
             .endpoints
             .call(
                 &connection.url,
@@ -54,6 +56,23 @@ impl Tool for RunTool {
                 args,
             )
             .await
-            .map_err(|error| ToolError(error.to_string()))
+            .map_err(|error| ToolError(error.to_string()))?;
+        let attachments = reply
+            .images
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, image)| {
+                let bytes = STANDARD.decode(image.base64).ok()?;
+                Some(Attachment {
+                    name: format!("image-{}", i + 1),
+                    media_type: image.media_type,
+                    bytes: bytes.into(),
+                })
+            })
+            .collect();
+        Ok(ToolOutput {
+            text: reply.text,
+            attachments,
+        })
     }
 }

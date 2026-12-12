@@ -285,3 +285,17 @@ def test_the_bearer_token_is_checked(headers, status):
         headers=headers,
     )
     assert resp.status_code == status
+
+
+def test_a_page_of_a_pdf_is_drawn_as_a_png():
+    client, _ = _client()
+    pdf = sorted(DOCUMENTS.glob("*.pdf"))[0]
+    body = {"content_base64": base64.b64encode(pdf.read_bytes()).decode(), "page": 1}
+
+    drawn = client.post("/v1/render", json=body)
+
+    assert drawn.status_code == 200
+    assert drawn.headers["content-type"] == "image/png"
+    assert drawn.content.startswith(b"\x89PNG")
+    assert client.post("/v1/render", json={**body, "page": 999}).status_code == 422
+    assert client.post("/v1/render", json={**body, "content_base64": base64.b64encode(b"not a pdf").decode()}).status_code == 422

@@ -5,4 +5,4 @@ mod api;
 mod contract;
 
 pub use api::{Doc, routes};
-pub use contract::{Access, FileEntry, Files, MAX_FILE_BYTES, clean_path};
+pub use contract::{Access, FileEntry, Files, MAX_FILE_BYTES, clean_path, media_type};

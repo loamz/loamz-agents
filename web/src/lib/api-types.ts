@@ -1362,6 +1362,8 @@ export interface components {
             created_ms: number;
             /** @description For a `tool` message: the call did not succeed. */
             failed: boolean;
+            /** @description The files sent with it, by their path in the conversation's folder. */
+            files: string[];
             id: string;
             /** @description `user`, `assistant`, or `tool` (a tool's answer). */
             role: string;
@@ -1402,6 +1404,12 @@ export interface components {
         };
         /** @description What the person says. */
         NewMessage: {
+            /**
+             * @description Files to send with it, by their path in the conversation's folder (volume `chat-{thread}`), uploaded before. At most 8,
+             *     20 MiB together. The model sees pictures and small PDFs as they are, and reads the text of other documents.
+             */
+            files?: string[];
+            /** @description What is said; may be empty when files are sent. */
             text: string;
         };
         NewSession: {
@@ -1427,6 +1435,11 @@ export interface components {
             name: string;
         };
         PassageView: {
+            /**
+             * Format: int32
+             * @description The page of the original it starts on, from 1, when the original has pages.
+             */
+            page?: number | null;
             /** Format: double */
             score: number;
             source: string;

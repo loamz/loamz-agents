@@ -7,4 +7,4 @@ mod tool;
 
 pub use api::{Doc, routes};
 pub use service::{KnowledgeApi, SearchAccess};
-pub(crate) use tool::SearchTool;
+pub(crate) use tool::{PageTool, SearchTool};

@@ -8,7 +8,7 @@ pub(crate) use query_files::{ARROW_STREAM, Delivery, FileRun, QueryFiles, Source
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
+use loamz_agents_kernel::{Tool, ToolError, ToolOutput, ToolSpec};
 use loamz_sandbox::{CodeRunner, Error, ExecRequest, ExecResult, Mount, OpenSession};
 use serde_json::{Value, json};
 
@@ -182,7 +182,7 @@ fn shorten(text: &str, limit: usize, keep_end: bool) -> (String, bool) {
     (text.chars().skip(skip).take(limit).collect(), true)
 }
 
-fn answer(result: ExecResult) -> String {
+fn answer(result: ExecResult) -> ToolOutput {
     let (stdout, cut_out) = shorten(&result.stdout, MAX_STDOUT, false);
     let (stderr, cut_err) = shorten(&result.stderr, MAX_STDERR, true);
     let more = result.files.len() > MAX_FILES_SHOWN;
@@ -195,6 +195,7 @@ fn answer(result: ExecResult) -> String {
     json!({"ok": result.ok, "stdout": stdout, "stderr": stderr, "files": files,
         "truncated": result.truncated || cut_out || cut_err || more})
     .to_string()
+    .into()
 }
 
 #[async_trait]
@@ -214,7 +215,7 @@ impl Tool for RunPython {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<String, ToolError> {
+    async fn call(&self, arguments: Value) -> Result<ToolOutput, ToolError> {
         let code = arguments["code"]
             .as_str()
             .ok_or_else(|| ToolError("code is needed".into()))?

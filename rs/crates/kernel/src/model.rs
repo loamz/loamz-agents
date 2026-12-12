@@ -1,6 +1,6 @@
 //! What the loop knows of a model: a request in, a stream of events out. A provider implements `Model`; the loop never names one.
 
-use std::pin::Pin;
+use std::{pin::Pin, sync::Arc};
 
 use futures_util::Stream;
 use serde::{Deserialize, Serialize};
@@ -49,6 +49,28 @@ pub struct ToolCall {
     pub arguments: Value,
 }
 
+/// A picture or a document a model can look at.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Attachment {
+    pub name: String,
+    /// The MIME type: an image (`image/png`, `image/jpeg`, …) or `application/pdf`.
+    pub media_type: String,
+    pub bytes: Arc<[u8]>,
+}
+
+/// The bytes are a person's file: only their number is ever printed.
+impl std::fmt::Debug for Attachment {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Attachment({:?}, {}, {} bytes)",
+            self.name,
+            self.media_type,
+            self.bytes.len()
+        )
+    }
+}
+
 /// One thing in a conversation. An assistant message may carry the tool calls it made; a tool message says which call it answers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
@@ -62,6 +84,10 @@ pub struct Message {
     /// For a tool message: the call did not succeed.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub failed: bool,
+    /// What the model is shown with the text: what a person attached, or what a tool gave back. Not part of the record: the bytes
+    /// stay in the file they came from.
+    #[serde(skip)]
+    pub attachments: Vec<Attachment>,
 }
 
 impl Message {
@@ -73,6 +99,7 @@ impl Message {
             calls: Vec::new(),
             call_id: None,
             failed: false,
+            attachments: Vec::new(),
         }
     }
 
@@ -84,6 +111,7 @@ impl Message {
             calls,
             call_id: None,
             failed: false,
+            attachments: Vec::new(),
         }
     }
 
@@ -95,6 +123,7 @@ impl Message {
             calls: Vec::new(),
             call_id: Some(call_id.into()),
             failed: false,
+            attachments: Vec::new(),
         }
     }
 }

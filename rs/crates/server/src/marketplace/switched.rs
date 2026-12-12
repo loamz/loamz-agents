@@ -78,7 +78,10 @@ impl Tool for UseSkill {
         }
     }
 
-    async fn call(&self, arguments: Value) -> std::result::Result<String, ToolError> {
+    async fn call(
+        &self,
+        arguments: Value,
+    ) -> std::result::Result<loamz_agents_kernel::ToolOutput, ToolError> {
         let wanted = arguments["name"]
             .as_str()
             .unwrap_or_default()
@@ -87,7 +90,7 @@ impl Tool for UseSkill {
         self.0
             .iter()
             .find(|s| s.id == wanted || s.name.to_lowercase() == wanted)
-            .map(|s| s.instructions.clone())
+            .map(|s| s.instructions.clone().into())
             .ok_or_else(|| ToolError("the person has not switched that skill on".into()))
     }
 }

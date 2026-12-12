@@ -1,6 +1,7 @@
 //! Conversations: threads, their messages, and the runs that wrote the answers.
 
 use loamz_agents_kernel::{Message, Role, ToolCall, Usage};
+use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 use crate::{
@@ -19,6 +20,20 @@ pub struct Thread {
     pub updated_ms: i64,
 }
 
+/// A file sent with a message.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MessageFile {
+    /// Its path in the conversation's folder.
+    pub path: String,
+    /// What the model reads of a file it cannot take as it is, read once when it was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+fn parse_files(json: &str) -> Vec<MessageFile> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredMessage {
     pub id: String,
@@ -27,7 +42,21 @@ pub struct StoredMessage {
     pub calls: Vec<ToolCall>,
     pub call_id: Option<String>,
     pub failed: bool,
+    pub files: Vec<MessageFile>,
     pub created_ms: i64,
+}
+
+/// What the person said: their words, and the files sent with them.
+#[derive(Clone, Copy, Debug)]
+pub struct Said<'a> {
+    pub text: &'a str,
+    pub files: &'a [MessageFile],
+}
+
+impl<'a> From<&'a str> for Said<'a> {
+    fn from(text: &'a str) -> Self {
+        Self { text, files: &[] }
+    }
 }
 
 /// Which agent, at which version, a run is for (both empty or zero for the plain assistant).
@@ -42,6 +71,8 @@ pub struct RunAgent {
 pub struct RunStart {
     pub run_id: String,
     pub history: Vec<Message>,
+    /// Which messages of the history came with files: the index of each, and its files.
+    pub files: Vec<(usize, Vec<MessageFile>)>,
 }
 
 /// How a run ended.
@@ -267,7 +298,7 @@ impl Threads {
         if self.get(workspace, owner, id).await?.is_none() {
             return Ok(None);
         }
-        let rows = sqlx::query("SELECT id, role, body, calls, call_id, failed, created_ms FROM messages WHERE thread_id = $1 ORDER BY seq")
+        let rows = sqlx::query("SELECT id, role, body, calls, call_id, failed, files, created_ms FROM messages WHERE thread_id = $1 ORDER BY seq")
             .bind(id)
             .fetch_all(self.db.pool())
             .await?;
@@ -282,6 +313,7 @@ impl Threads {
                 calls: parse_calls(&r.try_get::<String, _>("calls")?),
                 call_id: (!call_id.is_empty()).then_some(call_id),
                 failed: r.try_get::<i64, _>("failed")? != 0,
+                files: parse_files(&r.try_get::<String, _>("files")?),
                 created_ms: r.try_get("created_ms")?,
             });
         }
@@ -295,10 +327,11 @@ impl Threads {
         workspace: &str,
         owner: &str,
         thread: &str,
-        text: &str,
+        said: impl Into<Said<'_>> + Send,
         model: &str,
         agent: &RunAgent,
     ) -> Result<Result<RunStart, Busy>, DbError> {
+        let Said { text, files } = said.into();
         let Some(found) = self.get(workspace, owner, thread).await? else {
             return Ok(Err(Busy::NoSuchThread));
         };
@@ -345,13 +378,19 @@ impl Threads {
             thread,
             &run_id,
             &Message::new(Role::User, text),
+            files,
             now,
         )
         .await?;
         // A thread's title is the start of what was first said in it.
         if found.title.is_empty() {
+            let first = if text.trim().is_empty() {
+                files.first().map_or("", |f| f.path.as_str())
+            } else {
+                text
+            };
             sqlx::query("UPDATE threads SET title = $1 WHERE id = $2")
-                .bind(text.chars().take(60).collect::<String>())
+                .bind(first.chars().take(60).collect::<String>())
                 .bind(thread)
                 .execute(&mut *tx)
                 .await?;
@@ -362,14 +401,19 @@ impl Threads {
             .execute(&mut *tx)
             .await?;
         let rows = sqlx::query(
-            "SELECT role, body, calls, call_id, failed FROM messages WHERE thread_id = $1 ORDER BY seq",
+            "SELECT role, body, calls, call_id, failed, files FROM messages WHERE thread_id = $1 ORDER BY seq",
         )
         .bind(thread)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
         let mut history = Vec::with_capacity(rows.len());
+        let mut sent = Vec::new();
         for r in &rows {
+            let files = parse_files(&r.try_get::<String, _>("files")?);
+            if !files.is_empty() {
+                sent.push((history.len(), files));
+            }
             let role: String = r.try_get("role")?;
             let call_id: String = r.try_get("call_id")?;
             history.push(Message {
@@ -378,9 +422,14 @@ impl Threads {
                 calls: parse_calls(&r.try_get::<String, _>("calls")?),
                 call_id: (!call_id.is_empty()).then_some(call_id),
                 failed: r.try_get::<i64, _>("failed")? != 0,
+                attachments: Vec::new(),
             });
         }
-        Ok(Ok(RunStart { run_id, history }))
+        Ok(Ok(RunStart {
+            run_id,
+            history,
+            files: sent,
+        }))
     }
 
     /// Closes a run in one transaction: what it added to the conversation (when it completed), how it ended, the event that says so
@@ -399,7 +448,7 @@ impl Threads {
         let (kind, action) = match how {
             Finished::Completed { transcript, usage } => {
                 for m in transcript {
-                    insert_message(&mut tx, thread, run_id, m, now).await?;
+                    insert_message(&mut tx, thread, run_id, m, &[], now).await?;
                 }
                 sqlx::query("UPDATE runs SET state = 'completed', input_tokens = $1, output_tokens = $2, finished_ms = $3 WHERE id = $4")
                     .bind(i64::try_from(usage.input_tokens).unwrap_or(i64::MAX))
@@ -561,6 +610,7 @@ async fn insert_message(
     thread: &str,
     run_id: &str,
     m: &Message,
+    files: &[MessageFile],
     now: i64,
 ) -> Result<(), DbError> {
     let next: i64 =
@@ -569,7 +619,7 @@ async fn insert_message(
             .fetch_one(&mut *tx)
             .await?
             .try_get("n")?;
-    sqlx::query("INSERT INTO messages (id, thread_id, seq, role, body, run_id, created_ms, calls, call_id, failed) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
+    sqlx::query("INSERT INTO messages (id, thread_id, seq, role, body, run_id, created_ms, calls, call_id, failed, files) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
         .bind(new_id())
         .bind(thread)
         .bind(next)
@@ -580,6 +630,7 @@ async fn insert_message(
         .bind(serde_json::to_string(&m.calls).unwrap_or_else(|_| "[]".into()))
         .bind(m.call_id.clone().unwrap_or_default())
         .bind(i64::from(m.failed))
+        .bind(serde_json::to_string(files).unwrap_or_else(|_| "[]".into()))
         .execute(&mut *tx)
         .await?;
     Ok(())

@@ -9,7 +9,9 @@ pub mod voice;
 pub mod web;
 
 pub use address::{Actor, AddressError, Topic};
-pub use model::{Message, Model, ModelError, ModelEvent, ModelRequest, Role, ToolCall, Usage};
+pub use model::{
+    Attachment, Message, Model, ModelError, ModelEvent, ModelRequest, Role, ToolCall, Usage,
+};
 pub use run::{Limits, RunEvent, run};
-pub use tool::{Tool, ToolError, ToolSpec};
+pub use tool::{Tool, ToolError, ToolOutput, ToolSpec};
 pub use voice::{Chunks, FORMATS, Hints, Realtime, Say, Speech, Voice, VoiceError};

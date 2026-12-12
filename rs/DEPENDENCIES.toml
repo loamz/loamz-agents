@@ -15,7 +15,7 @@ backed_by = "tokio-rs (the Tokio project)"
 why = "the HTTP server"
 [base64]
 backed_by = "marshallpierce, a top-20 crate maintained for a decade"
-why = "files sent to the document reader; test keys"
+why = "files sent to the model and the document reader; pictures from MCP tools; test keys"
 [cap-std]
 backed_by = "Bytecode Alliance"
 why = "local files: a handle on a folder that no path or link can lead out of"

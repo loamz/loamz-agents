@@ -46,7 +46,8 @@ pub struct IndexedDocument {
 impl IndexedDocument {
     #[must_use]
     pub fn hash(text: &str) -> String {
-        format!("{:x}", Sha256::digest(text.as_bytes()))
+        // The tag makes a file indexed before passages had pages be indexed again on the next import.
+        format!("{:x}", Sha256::digest(format!("pages\n{text}").as_bytes()))
     }
 }
 
@@ -54,6 +55,8 @@ impl IndexedDocument {
 pub struct Match {
     pub source: String,
     pub text: String,
+    /// The page of the original the passage starts on, when it has pages.
+    pub page: Option<u32>,
     pub score: f64,
 }
 
@@ -224,10 +227,10 @@ impl Knowledge {
                 .bind(&doc_id).bind(id).bind(&doc.source).bind(&doc.content_hash).bind(&doc.volume).bind(&doc.file_path).bind(now)
                 .execute(&mut *tx).await?;
             for (chunk, embedding) in &doc.chunks {
-                sqlx::query("INSERT INTO chunks (document_id, position, text, embedding, model) VALUES ($1, $2, $3, $4, $5)")
+                sqlx::query("INSERT INTO chunks (document_id, position, text, embedding, model, page) VALUES ($1, $2, $3, $4, $5, $6)")
                     .bind(&doc_id)
                     .bind(i64::try_from(chunk.position).map_err(|error| sqlx::Error::Encode(Box::new(error)))?)
-                    .bind(&chunk.text).bind(to_bytes(embedding)).bind(&doc.model)
+                    .bind(&chunk.text).bind(to_bytes(embedding)).bind(&doc.model).bind(i64::from(chunk.page.unwrap_or(0)))
                     .execute(&mut *tx).await?;
             }
             audit::record(&mut tx, now, actor, "document.replace", &doc_id, id).await?;
@@ -286,7 +289,7 @@ impl Knowledge {
             let position: i64 = position
                 .parse()
                 .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-            let row = sqlx::query("SELECT d.source, p.text FROM chunks p JOIN documents d ON d.id = p.document_id WHERE p.document_id = $1 AND p.position = $2")
+            let row = sqlx::query("SELECT d.source, p.text, p.page FROM chunks p JOIN documents d ON d.id = p.document_id WHERE p.document_id = $1 AND p.position = $2")
                 .bind(document)
                 .bind(position)
                 .fetch_optional(self.db.pool())
@@ -296,6 +299,9 @@ impl Knowledge {
                 found.push(Match {
                     source: row.try_get("source")?,
                     text: row.try_get("text")?,
+                    page: u32::try_from(row.try_get::<i64, _>("page")?)
+                        .ok()
+                        .filter(|page| *page > 0),
                     score: hit.score,
                 });
             }

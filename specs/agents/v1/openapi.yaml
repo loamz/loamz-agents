@@ -4019,6 +4019,7 @@ components:
       - text
       - calls
       - failed
+      - files
       - created_ms
       properties:
         call_id:
@@ -4037,6 +4038,11 @@ components:
         failed:
           type: boolean
           description: 'For a `tool` message: the call did not succeed.'
+        files:
+          type: array
+          items:
+            type: string
+          description: The files sent with it, by their path in the conversation's folder.
         id:
           type: string
         role:
@@ -4127,8 +4133,16 @@ components:
       required:
       - text
       properties:
+        files:
+          type: array
+          items:
+            type: string
+          description: |-
+            Files to send with it, by their path in the conversation's folder (volume `chat-{thread}`), uploaded before. At most 8,
+            20 MiB together. The model sees pictures and small PDFs as they are, and reads the text of other documents.
         text:
           type: string
+          description: What is said; may be empty when files are sent.
     NewSession:
       type: object
       properties:
@@ -4186,6 +4200,13 @@ components:
       - text
       - score
       properties:
+        page:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: The page of the original it starts on, from 1, when the original has pages.
+          minimum: 0
         score:
           type: number
           format: double

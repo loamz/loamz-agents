@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from loamz.server.reader.documents import Strategy
 
-__all__ = ["ExtractRequest", "HealthResponse"]
+__all__ = ["ExtractRequest", "HealthResponse", "RenderRequest"]
 
 
 class ExtractRequest(BaseModel):
@@ -18,6 +18,13 @@ class ExtractRequest(BaseModel):
     filename: str
     content_type: str = ""
     strategy: Strategy = "auto"
+
+
+class RenderRequest(BaseModel):
+    """One page of a PDF, asked for as a picture."""
+
+    content_base64: str
+    page: int
 
 
 class HealthResponse(BaseModel):

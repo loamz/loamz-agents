@@ -57,6 +57,18 @@ def _limit(memory_bytes: int) -> None:
             pass
 
 
+def _rendered(data: bytes, page: int) -> bytes:
+    """A page as a PNG, or why it could not be drawn as ``{"error": ...}`` (a PNG never starts with ``{``)."""
+    from loamz.server.reader.documents.reading.pdf import render_page  # noqa: PLC0415
+
+    try:
+        return render_page(data, page)
+    except ValueError as exc:
+        return json.dumps({"error": str(exc)}).encode("utf-8")
+    except Exception as exc:  # noqa: BLE001 — a damaged file is an answer, not a dead worker
+        return json.dumps({"error": f"the page could not be drawn ({type(exc).__name__})"}).encode("utf-8")
+
+
 def main() -> None:
     inp = sys.stdin.buffer
     out = os.fdopen(os.dup(1), "wb")
@@ -82,6 +94,12 @@ def main() -> None:
         if data is None:
             return
         limits = ReadLimits.model_validate(header["limits"])
+        if header.get("op") == "render":
+            if not limited:
+                _limit(limits.memory_bytes)
+                limited = True
+            write_frame(out, _rendered(data, int(header["page"])))
+            continue
         spec = header.get("ocr", "none")
         if spec not in ocr_cache:
             try:
