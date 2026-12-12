@@ -29,7 +29,11 @@ impl Tool for RunTool {
         }
     }
 
-    async fn call(&self, args: Value) -> std::result::Result<ToolOutput, ToolError> {
+    async fn call(
+        &self,
+        _: &str,
+        args: Value,
+    ) -> std::result::Result<loamz_agents_kernel::Answer, ToolError> {
         let Value::Object(args) = args else {
             return Err(ToolError("tool arguments must be an object".into()));
         };
@@ -73,6 +77,7 @@ impl Tool for RunTool {
         Ok(ToolOutput {
             text: reply.text,
             attachments,
-        })
+        }
+        .into())
     }
 }

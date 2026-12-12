@@ -78,10 +78,15 @@ impl Tool for UseSkill {
         }
     }
 
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
     async fn call(
         &self,
+        _: &str,
         arguments: Value,
-    ) -> std::result::Result<loamz_agents_kernel::ToolOutput, ToolError> {
+    ) -> std::result::Result<loamz_agents_kernel::Answer, ToolError> {
         let wanted = arguments["name"]
             .as_str()
             .unwrap_or_default()

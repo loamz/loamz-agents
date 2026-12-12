@@ -386,3 +386,66 @@ async fn the_real_service_sees_what_a_tool_gave_back() {
     let text = text.to_lowercase();
     assert!(text.contains("red") && text.contains("pelican"), "{text}");
 }
+
+#[tokio::test]
+async fn a_letter_that_arrives_in_two_pieces_is_still_that_letter() {
+    let sse = concat!(
+        "data: {\"type\":\"response.output_text.delta\",\"delta\":\"नमस्ते 👋\"}\n\n",
+        "data: {\"type\":\"response.completed\",\"response\":{}}\n\n",
+    );
+    let base = serve(Router::new().route(
+        "/v1/responses",
+        post(move || async move {
+            let pieces = sse
+                .bytes()
+                .map(|b| Ok::<_, std::convert::Infallible>(vec![b]));
+            axum::body::Body::from_stream(futures_util::stream::iter(pieces))
+        }),
+    ))
+    .await;
+    let model = OpenAi::new(&base, "k".into(), "m");
+    let events: Vec<_> = model.stream(ask()).map(|e| e.expect("ok")).collect().await;
+    assert_eq!(
+        events,
+        [
+            ModelEvent::Delta("नमस्ते 👋".into()),
+            ModelEvent::Done(Usage::default())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_busy_vendor_is_asked_once_more_and_a_clear_no_is_not() {
+    for (status, body, asked, works) in [
+        (429, "{}", 2, true),
+        (503, "{}", 2, true),
+        (
+            429,
+            r#"{"error":{"message":"pay first","code":"insufficient_quota"}}"#,
+            1,
+            false,
+        ),
+        (400, r#"{"error":{"message":"bad request"}}"#, 1, false),
+    ] {
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let counted = count.clone();
+        let base = serve(Router::new().route(
+            "/v1/responses",
+            post(move || async move {
+                if counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst) > 0 {
+                    return "data: {\"type\":\"response.completed\",\"response\":{}}\n"
+                        .into_response();
+                }
+                let status = StatusCode::from_u16(status).expect("status");
+                (status, [("retry-after", "0")], body).into_response()
+            }),
+        ))
+        .await;
+        let events: Vec<_> = OpenAi::new(&base, "k".into(), "m")
+            .stream(ask())
+            .collect()
+            .await;
+        assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), asked);
+        assert_eq!(matches!(events[..], [Ok(_)]), works, "{events:?}");
+    }
+}

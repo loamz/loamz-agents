@@ -15,6 +15,8 @@ pub enum DbError {
     Sqlx(#[from] sqlx::Error),
     #[error("migration: {0}")]
     Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error("a stored value cannot be read or written: {0}")]
+    Json(#[from] serde_json::Error),
     #[error("unsupported database url (use sqlite: or postgres:)")]
     Unsupported,
 }
@@ -142,12 +144,16 @@ impl Db {
 
     /// Begins an audited change to a workspace, holding the workspace's lock until it ends.
     pub(crate) async fn change(&self, workspace: &str) -> Result<Change, DbError> {
-        let mut tx = self.pool.begin().await?;
-        // Writing the row is the lock: PostgreSQL makes the next writer of it wait for this transaction (SQLite has one writer anyway).
-        sqlx::query("INSERT INTO workspace_locks (workspace, changes) VALUES ($1, 1) ON CONFLICT (workspace) DO UPDATE SET changes = workspace_locks.changes + 1")
-            .bind(workspace)
-            .execute(&mut *tx)
-            .await?;
+        Ok(Self::lock(self.pool.begin().await?, workspace).await?)
+    }
+
+    /// Turns a transaction into an audited change. Take the lock after the task that is held and before anything else that another
+    /// change of the workspace may want.
+    pub(crate) async fn lock(
+        mut tx: Transaction<'static, Any>,
+        workspace: &str,
+    ) -> Result<Change, sqlx::Error> {
+        sqlx::query(LOCK).bind(workspace).execute(&mut *tx).await?;
         Ok(Change {
             tx,
             workspace: workspace.to_owned(),
@@ -159,6 +165,9 @@ impl Db {
         &self.pool
     }
 }
+
+/// Writing the row is the lock: `PostgreSQL` makes the next writer of it wait for this transaction (`SQLite` has one writer anyway).
+const LOCK: &str = "INSERT INTO workspace_locks (workspace, changes) VALUES ($1, 1) ON CONFLICT (workspace) DO UPDATE SET changes = workspace_locks.changes + 1";
 
 async fn notify(tx: &mut AnyConnection, what: &str) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT CAST(pg_notify($1, $2) AS TEXT)")

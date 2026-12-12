@@ -34,10 +34,15 @@ impl loamz_agents_kernel::Tool for SearchTool {
         }
     }
 
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
     async fn call(
         &self,
+        _: &str,
         args: serde_json::Value,
-    ) -> std::result::Result<loamz_agents_kernel::ToolOutput, loamz_agents_kernel::ToolError> {
+    ) -> std::result::Result<loamz_agents_kernel::Answer, loamz_agents_kernel::ToolError> {
         use loamz_agents_kernel::ToolError;
         let question = args["question"]
             .as_str()
@@ -88,10 +93,15 @@ impl loamz_agents_kernel::Tool for PageTool {
         }
     }
 
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
     async fn call(
         &self,
+        _: &str,
         args: serde_json::Value,
-    ) -> std::result::Result<loamz_agents_kernel::ToolOutput, loamz_agents_kernel::ToolError> {
+    ) -> std::result::Result<loamz_agents_kernel::Answer, loamz_agents_kernel::ToolError> {
         use loamz_agents_kernel::{Attachment, ToolError, ToolOutput};
         let source = args["source"]
             .as_str()
@@ -159,7 +169,8 @@ impl loamz_agents_kernel::Tool for PageTool {
                         media_type: media_type.into(),
                         bytes: bytes.into(),
                     }],
-                });
+                }
+                .into());
             }
         }
         Err(none())

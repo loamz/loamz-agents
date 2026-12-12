@@ -215,7 +215,18 @@ impl Tool for RunPython {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<ToolOutput, ToolError> {
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules {
+            recovery: loamz_agents_kernel::Recovery::Interpreter,
+            approval: loamz_agents_kernel::Approval::Never,
+        }
+    }
+
+    async fn call(
+        &self,
+        _: &str,
+        arguments: Value,
+    ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let code = arguments["code"]
             .as_str()
             .ok_or_else(|| ToolError("code is needed".into()))?
@@ -234,14 +245,14 @@ impl Tool for RunPython {
             return run
                 .python(files, self.code.runner.as_ref(), request)
                 .await
-                .map(answer);
+                .map(|done| answer(done).into());
         }
         self.open().await?;
         self.code
             .runner
             .exec(self.session.id(), request)
             .await
-            .map(answer)
+            .map(|done| answer(done).into())
             .map_err(failure)
     }
 }

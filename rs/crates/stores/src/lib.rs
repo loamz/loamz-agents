@@ -15,6 +15,7 @@ mod identities;
 mod imports;
 mod installs;
 mod knowledge;
+mod sessions;
 mod skills;
 mod tasks;
 mod threads;
@@ -33,6 +34,10 @@ pub use identities::Identities;
 pub use imports::{ImportJob, Imports, Progress};
 pub use installs::{Install, Installs};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
+pub use sessions::{
+    Decision, MAX_WAITING, NewSession, Sent, SessionKind, SessionRow, Sessions, Trigger, Waits,
+    When,
+};
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use tasks::{NewTask, Tasks};
 pub use threads::{

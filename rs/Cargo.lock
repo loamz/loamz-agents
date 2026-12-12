@@ -1421,10 +1421,14 @@ dependencies = [
  "async-stream",
  "async-trait",
  "futures-util",
+ "jiff",
+ "loamz-agents-runtime",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -1508,6 +1512,7 @@ dependencies = [
  "loamz-agents-mcp",
  "loamz-agents-outbound",
  "loamz-agents-providers",
+ "loamz-agents-runtime",
  "loamz-agents-stores",
  "loamz-agents-workflows",
  "loamz-sandbox",

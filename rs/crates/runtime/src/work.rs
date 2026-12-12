@@ -49,9 +49,20 @@ impl Work {
 
     /// Waits until it has to end.
     pub async fn halted(&self) -> Halt {
+        self.until(|_| true).await
+    }
+
+    /// Waits until what is under way has to be dropped. A server that closes is no reason: there is time to finish the step.
+    pub async fn cut(&self) -> Halt {
+        self.until(|why| why != Halt::Closing).await
+    }
+
+    async fn until(&self, wanted: impl Fn(Halt) -> bool + Send) -> Halt {
         let mut halt = self.halt.clone();
         loop {
-            if let Some(why) = *halt.borrow_and_update() {
+            if let Some(why) = *halt.borrow_and_update()
+                && wanted(why)
+            {
                 return why;
             }
             if halt.changed().await.is_err() {
