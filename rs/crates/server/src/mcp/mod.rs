@@ -8,4 +8,4 @@ mod vault;
 pub use api::{Doc, routes};
 pub use service::Mcp;
 pub(crate) use service::qualified_name;
-pub use vault::SecretStore;
+pub use vault::{OpenBaoSettings, SecretStore, VaultError};

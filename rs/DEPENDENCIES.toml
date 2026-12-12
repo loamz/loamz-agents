@@ -19,6 +19,9 @@ why = "files sent to the document reader; test keys"
 [cap-std]
 backed_by = "Bytecode Alliance"
 why = "local files: a handle on a folder that no path or link can lead out of"
+[clap]
+backed_by = "clap-rs, the de facto standard for command lines in Rust (700M downloads)"
+why = "the server's settings, read from flags and the environment in one declared place"
 [futures-util]
 backed_by = "rust-lang (futures-rs)"
 why = "stream adapters"

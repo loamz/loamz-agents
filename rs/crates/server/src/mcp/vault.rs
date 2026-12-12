@@ -37,25 +37,56 @@ pub(crate) fn vault_unavailable() -> Error {
     Error::Unavailable("the connection vault is not available".into())
 }
 
-pub(crate) fn setting(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|s| !s.is_empty())
+/// How to reach `OpenBao`, as the operator gave it. With no address there is no vault.
+#[derive(Default)]
+pub struct OpenBaoSettings {
+    pub address: Option<String>,
+    /// The secrets engine's mount; `secret` when none is named.
+    pub mount: Option<String>,
+    /// A file holding a token to log in with...
+    pub token_file: Option<std::path::PathBuf>,
+    /// ...or an `AppRole`: its role id and a file holding its secret id.
+    pub role_id: Option<String>,
+    pub secret_id_file: Option<std::path::PathBuf>,
 }
 
-pub(crate) fn login_file(name: &str) -> std::result::Result<String, String> {
-    let value =
-        std::fs::read_to_string(name).map_err(|_| "could not read the OpenBao login file")?;
+/// Why the vault could not be set up.
+#[derive(Debug, thiserror::Error)]
+pub enum VaultError {
+    #[error("invalid OpenBao address")]
+    Address,
+    #[error("OpenBao must use HTTPS except on loopback")]
+    NotHttps,
+    #[error("OpenBao needs a token file or an AppRole")]
+    NoLogin,
+    #[error("OpenBao AppRole needs a secret ID file")]
+    NoSecretId,
+    #[error("invalid OpenBao mount name")]
+    Mount,
+    #[error("could not read the OpenBao login file")]
+    LoginFile,
+    #[error("the OpenBao login file is empty")]
+    LoginFileEmpty,
+    #[error("could not initialize the OpenBao client")]
+    Client,
+}
+
+fn login_file(path: &std::path::Path) -> std::result::Result<String, VaultError> {
+    let value = std::fs::read_to_string(path).map_err(|_| VaultError::LoginFile)?;
     if value.trim().is_empty() {
-        return Err("the OpenBao login file is empty".into());
+        return Err(VaultError::LoginFileEmpty);
     }
     Ok(value.trim().into())
 }
 
 impl OpenBao {
-    pub(super) fn configured() -> std::result::Result<Option<Arc<dyn SecretStore>>, String> {
-        let Some(address) = setting("LOAMZ_AGENTS_OPENBAO_ADDR") else {
+    pub(super) fn configured(
+        settings: &OpenBaoSettings,
+    ) -> std::result::Result<Option<Arc<dyn SecretStore>>, VaultError> {
+        let Some(address) = settings.address.as_deref() else {
             return Ok(None);
         };
-        let address = reqwest::Url::parse(&address).map_err(|_| "invalid OpenBao address")?;
+        let address = reqwest::Url::parse(address).map_err(|_| VaultError::Address)?;
         let local = address
             .host_str()
             .is_some_and(|h| matches!(h, "localhost" | "127.0.0.1" | "[::1]"));
@@ -65,30 +96,31 @@ impl OpenBao {
             || address.query().is_some()
             || address.fragment().is_some()
         {
-            return Err("OpenBao must use HTTPS except on loopback".into());
+            return Err(VaultError::NotHttps);
         }
-        let login = if let Some(file) = setting("LOAMZ_AGENTS_OPENBAO_TOKEN_FILE") {
-            Login::Token(login_file(&file)?)
+        let login = if let Some(file) = &settings.token_file {
+            Login::Token(login_file(file)?)
         } else {
             Login::Role {
-                id: setting("LOAMZ_AGENTS_OPENBAO_ROLE_ID")
-                    .ok_or("OpenBao needs a token file or an AppRole")?,
+                id: settings.role_id.clone().ok_or(VaultError::NoLogin)?,
                 secret: login_file(
-                    &setting("LOAMZ_AGENTS_OPENBAO_SECRET_ID_FILE")
-                        .ok_or("OpenBao AppRole needs a secret ID file")?,
+                    settings
+                        .secret_id_file
+                        .as_deref()
+                        .ok_or(VaultError::NoSecretId)?,
                 )?,
             }
         };
-        let mount = setting("LOAMZ_AGENTS_OPENBAO_MOUNT").unwrap_or_else(|| "secret".into());
+        let mount = settings.mount.clone().unwrap_or_else(|| "secret".into());
         if !tool_name(&mount) {
-            return Err("invalid OpenBao mount name".into());
+            return Err(VaultError::Mount);
         }
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()
-            .map_err(|_| "could not initialize the OpenBao client")?;
+            .map_err(|_| VaultError::Client)?;
         Ok(Some(Arc::new(Self {
             http,
             address: address.as_str().trim_end_matches('/').into(),
