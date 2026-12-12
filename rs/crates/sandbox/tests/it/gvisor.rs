@@ -516,3 +516,50 @@ assert 24 < reached < 64, reached
     }
     client.close("pids").await.unwrap();
 }
+
+/// Feed the Q13 export from the NYC taxi benchmark to the real offline interpreter.
+#[tokio::test]
+#[ignore = "requires real gVisor, a PyArrow rootfs and LOAMZ_TEST_TAXI_ARROW"]
+async fn fits_taxi_fares_from_a_read_only_workspace() {
+    assert!(configured());
+    let arrow = env::var_os("LOAMZ_TEST_TAXI_ARROW").unwrap();
+    let scratch = Scratch::new();
+    let config = fixture(&scratch);
+    let file = scratch.0.join("data/input/taxi.arrow");
+    fs::copy(arrow, &file).unwrap();
+    assert!(fs::metadata(file).unwrap().len() <= 24_576 - 512);
+    let (service, client, server) = serve(&scratch, config).await;
+    client
+        .open(session(
+            "taxi-fit",
+            vec![Mount {
+                source: "input".into(),
+                target: "/workspace".into(),
+                read_only: true,
+            }],
+        ))
+        .await
+        .unwrap();
+    let output = run(
+        &client,
+        "taxi-fit",
+        r"
+import os
+import numpy as np
+import pyarrow.ipc as ipc
+t = ipc.open_stream('/workspace/taxi.arrow').read_all()
+assert t.column_names == ['distance', 'fare'] and t.num_rows == 1000
+distance, fare = t['distance'].to_numpy(), t['fare'].to_numpy()
+slope, intercept = np.polyfit(distance, fare, 1)
+assert abs(slope - 3.79315) < 0.00001
+assert abs(intercept - 6.22618) < 0.00001
+assert not any('TOKEN' in name or 'SECRET' in name for name in os.environ)
+print('taxi fit passed')
+",
+    )
+    .await;
+    assert_eq!(output.stdout.trim(), "taxi fit passed");
+    client.close("taxi-fit").await.unwrap();
+    service.shutdown().await;
+    server.abort();
+}

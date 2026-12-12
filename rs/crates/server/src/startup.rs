@@ -128,12 +128,21 @@ fn platform(
 
 /// The code interpreter: a sandbox service of its own. Without Data, its data folder is the files folder, so that a conversation's
 /// files are the same for both.
-fn code(settings: &Settings, files: Option<LocalFiles>) -> Result<Option<Arc<Code>>, StartError> {
+async fn code(
+    settings: &Settings,
+    files: Option<LocalFiles>,
+) -> Result<Option<Arc<Code>>, StartError> {
     let Some((url, token)) = settings.sandbox()? else {
         return Ok(None);
     };
     let runner = HttpCodeRunner::new(url, token)?;
-    Ok(Some(Arc::new(Code::new(Arc::new(runner), files))))
+    let query_files = match &settings.query_files_dir {
+        Some(path) => Some(crate::code::QueryFiles::open(path, &runner).await?),
+        None => None,
+    };
+    Ok(Some(Arc::new(
+        Code::new(Arc::new(runner), files).with_query_files(query_files),
+    )))
 }
 
 fn web(settings: &Settings) -> Result<Web, StartError> {
@@ -237,7 +246,7 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
         slots: Arc::new(tokio::sync::Semaphore::new(8)),
-        code: code(settings, platform.uploads().cloned())?,
+        code: code(settings, platform.uploads().cloned()).await?,
         platform,
         voice: Arc::new(voice(settings, base, &key)?),
         model: Arc::new(OpenAi::new(base, key, settings.model())),

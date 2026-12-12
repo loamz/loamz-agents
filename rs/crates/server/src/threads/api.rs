@@ -406,10 +406,16 @@ async fn send(
         .ok_or(Error::NotFound)?;
     let Setup { agent, spec } = setup(&app, &m, &thread).await?;
     let session = crate::code::Session::Conversation(id.clone());
+    let file_run = if spec.tools.iter().any(|name| name == crate::code::NAME) {
+        app.code.as_ref().and_then(|code| code.file_run())
+    } else {
+        None
+    };
     let scope = Scope {
         workspace: &m.ws,
         acting: Acting::Person(&m.caller),
         session: &session,
+        file_run: file_run.clone(),
     };
     let Prepared {
         instructions,
@@ -457,7 +463,7 @@ async fn send(
         thread: who.thread.clone(),
         run_id: who.run_id.clone(),
     };
-    tokio::spawn(drive(app.clone(), who, history, tools));
+    tokio::spawn(drive(app.clone(), who, history, tools, file_run));
     Ok(tail(app, watch, 0))
 }
 

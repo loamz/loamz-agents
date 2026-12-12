@@ -229,9 +229,7 @@ impl Service {
 
     pub async fn close(&self, id: &str) -> Result<(), Error> {
         let slot = self.get(id).await?;
-        let mut live = Arc::clone(&slot.live)
-            .try_lock_owned()
-            .map_err(|_| Error::Conflict)?;
+        let mut live = Arc::clone(&slot.live).lock_owned().await;
         let service = self.clone();
         let id = id.to_owned();
         tokio::spawn(async move {

@@ -177,6 +177,9 @@ pub struct Settings {
     /// The code interpreter's sandbox service.
     #[arg(long, env = "LOAMZ_AGENTS_SANDBOX_URL", help_heading = "Tools")]
     sandbox_url: Option<String>,
+    /// Shared sandbox data root. Enables governed query files in conversations.
+    #[arg(long, env = "LOAMZ_AGENTS_QUERY_FILES_DIR", help_heading = "Tools")]
+    pub(crate) query_files_dir: Option<PathBuf>,
     /// The file holding the token the sandbox service reads too.
     #[arg(long, env = "LOAMZ_AGENTS_SANDBOX_TOKEN_FILE", help_heading = "Tools")]
     sandbox_token_file: Option<PathBuf>,
