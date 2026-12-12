@@ -5,7 +5,8 @@
 Please do not open a public issue or pull request for a vulnerability.
 
 Use GitHub private vulnerability reporting: open the repository's **Security** tab, choose **Report a vulnerability**
-(a private security advisory). Include the affected package and version, a description, reproduction steps and the
+(a private security advisory), or go straight to
+<https://github.com/loamz/loamz-agents/security/advisories/new>. Include the affected package and version, a description, reproduction steps and the
 impact you see. Do not include real credentials or customer data.
 
 ## Response targets

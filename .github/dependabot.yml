@@ -59,6 +59,7 @@ updates:
     ignore:
       # The compiler is pinned in rs/rust-toolchain.toml; bump all three together.
       - dependency-name: rust
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch] # the digest still refreshes
       - dependency-name: "*"
         update-types: [version-update:semver-major]
     groups:
@@ -73,8 +74,26 @@ updates:
     ignore:
       # requires-python in services/reader/pyproject.toml caps at 3.13 (PaddlePaddle wheels).
       - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch] # the digest still refreshes
       - dependency-name: "*"
         update-types: [version-update:semver-major]
     groups:
       docker-reader-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories: [/rs/crates/sandbox, /rs/crates/sandbox/rootfs]
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    ignore:
+      # rust and python are bumped by hand; their digests still refresh.
+      - dependency-name: rust
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor, version-update:semver-patch]
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+    groups:
+      docker-sandbox-minor-patch:
         update-types: [minor, patch]

@@ -1,14 +1,14 @@
 # The Loamz Agents server (Rust) and its web console: one binary on Debian, PostgreSQL only (no SQLite code in it).
 # Build from the repository root:  docker build -f rs/Dockerfile -t loamz-agents:rs .
 # Official images only (rust, node, debian).
-FROM node:22-bookworm-slim AS console
+FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS console
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
 COPY web ./
 RUN pnpm build
 
-FROM rust:1.95-slim-bookworm AS build
+FROM rust:1.95-slim-bookworm@sha256:d7482085ff5b415f84dba5647ae71606650bdef00db7aeb69f4b3d170c3e4082 AS build
 WORKDIR /src
 RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 # The server holds its API description to the committed one at compile time.
@@ -18,7 +18,7 @@ WORKDIR /src/rs
 RUN cargo build --locked --release -p loamz-agents-server --no-default-features --features postgres \
     && python3 notices.py > /src/THIRD-PARTY-NOTICES.txt
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --no-create-home loamz \
     && mkdir -p /data/files && chown 10001 /data/files

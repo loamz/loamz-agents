@@ -2,7 +2,7 @@
 # The code interpreter service with everything it runs: gVisor's runsc (the official release, pinned by checksum) and the Python
 # root filesystem the guests see. Build from the repository root:  docker build -f rs/crates/sandbox/Dockerfile -t loamz-sandbox .
 # It has to run privileged (it makes namespaces, mounts and cgroups); see deploy/compose/standalone/README.md.
-FROM rust:1.95-slim-bookworm AS build
+FROM rust:1.95-slim-bookworm@sha256:d7482085ff5b415f84dba5647ae71606650bdef00db7aeb69f4b3d170c3e4082 AS build
 WORKDIR /src
 COPY specs/sandbox specs/sandbox
 COPY rs rs
@@ -10,13 +10,13 @@ WORKDIR /src/rs
 RUN cargo build --locked --release -p loamz-sandbox
 
 # The same steps as rootfs/Dockerfile: the guests' Python, with packages checked against their hashes.
-FROM python:3.12-slim AS rootfs
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS rootfs
 RUN --mount=from=ghcr.io/astral-sh/uv:0.10.11,source=/uv,target=/usr/local/bin/uv \
     --mount=type=bind,source=rs/crates/sandbox/rootfs/requirements.txt,target=/tmp/requirements.txt \
     uv pip install --system --no-cache --only-binary=:all: --require-hashes -r /tmp/requirements.txt \
     && mkdir -p /workspace /inputs
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && mkdir -p -m 0700 /var/lib/loamz-sandbox
 ARG GVISOR=20260126.0

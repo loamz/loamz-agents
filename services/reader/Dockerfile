@@ -6,7 +6,7 @@
 #
 # Default image is the raw-text engine (no Paddle, no models): small and CPU-only. It reads text-layer PDFs and Office files
 # itself, and scans and pictures with Tesseract (English). The PaddleOCR-VL engine is a separate, large build that is not made here.
-FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim AS build
+FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim@sha256:531f855bda2c73cd6ef67d56b733b357cea384185b3022bd09f05e002cd144ca AS build
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 
@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Tesseract reads the pages that are only pictures (scans). Built from its own release, pinned to the commit of the tag.
 # The `sed` is for ARM: Debian's GCC 12 only takes the dot-product intrinsics in a function that names the architecture level too.
 # The function still runs only on a CPU that has the instruction.
-FROM python:3.13-slim-bookworm AS tesseract
+FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS tesseract
 ARG TESSERACT_VERSION=5.5.5
 ARG TESSERACT_COMMIT=4292f6890aa86ef64eba32090358f40f69dd6d28
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake g++ make pkg-config libleptonica-dev \
@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && cmake --build /build -j "$(nproc)" \
     && cp /build/bin/tesseract /usr/local/bin/tesseract
 
-FROM python:3.13-slim-bookworm AS runtime
+FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends curl liblept5 tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home reader
