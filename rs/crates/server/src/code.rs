@@ -77,16 +77,6 @@ impl Code {
         run.finish(self.runner.as_ref()).await;
     }
 
-    #[must_use]
-    pub fn tool(self: &Arc<Self>, workspace: &str, session: &Session) -> Arc<dyn Tool> {
-        Arc::new(RunPython {
-            code: self.clone(),
-            workspace: workspace.to_owned(),
-            session: session.clone(),
-            file_run: None,
-        })
-    }
-
     pub(crate) fn tool_for_run(
         self: &Arc<Self>,
         workspace: &str,

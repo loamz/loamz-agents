@@ -59,7 +59,7 @@ pub struct Data {
     base: String,
     audience: String,
     exchange: Exchange,
-    download: reqwest::Client,
+    download: Option<reqwest::Client>,
     tokens: Mutex<HashMap<String, (Instant, String)>>,
     standing: Mutex<Standings>,
 }
@@ -102,7 +102,7 @@ impl Data {
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(40))
                 .build()
-                .unwrap_or_default(),
+                .ok(),
             base: base.trim_end_matches('/').to_owned(),
             audience: audience.to_owned(),
             exchange,
@@ -289,6 +289,8 @@ impl Data {
         let format = crate::code::ARROW_STREAM;
         let mut response = self
             .download
+            .as_ref()
+            .ok_or(DataError::Unreachable)?
             .get(format!("{}{path}/result", self.base))
             .bearer_auth(token)
             .header("X-Loamz-Catalogs", catalogs.join(","))
