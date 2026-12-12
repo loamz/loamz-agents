@@ -273,3 +273,53 @@ async fn files_sent_with_a_message_reach_the_model() {
         json!(["cat.png", "notes.txt"])
     );
 }
+
+#[tokio::test]
+async fn the_model_looks_at_a_picture_of_its_conversation() {
+    let s = standalone(Mode::ViewsFileThenSays).await;
+    let ana = token("ana");
+    let base = format!("/api/v1/workspaces/{}", workspace(&s, "One").await);
+    let thread = s
+        .call("POST", &format!("{base}/threads"), Some(&ana), None)
+        .await
+        .json()["id"]
+        .as_str()
+        .expect("thread")
+        .to_owned();
+    assert_eq!(
+        put(
+            &s,
+            "ana",
+            &format!("{base}/files/chat-{thread}/notes.txt"),
+            json!("A chart follows.")
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    // As the interpreter would: a file written into the conversation's folder.
+    let ws = base.rsplit('/').next().expect("ws");
+    std::fs::write(
+        s.folders.join(ws).join(format!("chat-{thread}/chart.png")),
+        b"\x89PNG\r\n\x1a\nbars",
+    )
+    .expect("chart");
+    let sent = s
+        .call(
+            "POST",
+            &format!("{base}/threads/{thread}/messages"),
+            Some(&ana),
+            Some(json!({"text": "Check the chart", "files": ["notes.txt"]})),
+        )
+        .await;
+    assert!(sent.body.contains("run.completed"), "{}", sent.body);
+    let requests = s.requests.lock().expect("lock");
+    let answer = requests
+        .last()
+        .expect("a call")
+        .messages
+        .last()
+        .expect("tool");
+    assert_eq!(answer.text, "chart.png:");
+    assert_eq!(answer.attachments[0].media_type, "image/png");
+    assert!(answer.attachments[0].bytes.ends_with(b"bars"));
+}

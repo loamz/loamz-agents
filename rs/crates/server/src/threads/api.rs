@@ -15,12 +15,13 @@ use futures_util::Stream;
 use loamz_agents_kernel::{Message, Role};
 use loamz_agents_stores::{Busy, Deletion, Said, StoredMessage, TERMINAL, Thread};
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use super::attach;
 use super::run::{Who, drive};
 use super::service::{Setup, setup};
+use super::view::ViewFile;
 use crate::{
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
@@ -417,7 +418,8 @@ async fn send(
         .ok_or(Error::NotFound)?;
     let Setup { agent, spec } = setup(&app, &m, &thread).await?;
     let session = crate::code::Session::Conversation(id.clone());
-    let file_run = if spec.tools.iter().any(|name| name == crate::code::NAME) {
+    let runs_python = spec.tools.iter().any(|name| name == crate::code::NAME);
+    let file_run = if runs_python {
         app.code.as_ref().and_then(|code| code.file_run())
     } else {
         None
@@ -430,7 +432,7 @@ async fn send(
     };
     let Prepared {
         instructions,
-        tools,
+        mut tools,
     } = prepare(&app, spec, &scope).await?;
     let files = attach::accept(&app, &m.ws, &id, &message.files).await?;
     let start = match app
@@ -462,6 +464,14 @@ async fn send(
             ));
         }
     };
+    // There is something to look at: files were sent here, or the agent's Python can save some.
+    if app.platform.uploads().is_some() && (runs_python || !start.files.is_empty()) {
+        tools.push(Arc::new(ViewFile {
+            app: app.clone(),
+            workspace: m.ws.clone(),
+            thread: id.clone(),
+        }));
+    }
     let mut history = start.history;
     attach::show(&app, &m.ws, &id, &mut history, &start.files).await?;
     if let Some(instructions) = instructions {

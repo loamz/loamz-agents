@@ -4,5 +4,6 @@ mod api;
 mod attach;
 mod run;
 mod service;
+mod view;
 
 pub use api::{Doc, routes};

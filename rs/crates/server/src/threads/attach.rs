@@ -27,7 +27,7 @@ const MAX_HISTORY_BYTES: usize = 30 * 1024 * 1024;
 /// Characters of one file's text the model is given.
 const MAX_FILE_TEXT: usize = 100_000;
 
-async fn bytes(app: &Shared, ws: &str, thread: &str, path: &str) -> Result<Vec<u8>> {
+pub(super) async fn bytes(app: &Shared, ws: &str, thread: &str, path: &str) -> Result<Vec<u8>> {
     let files = app
         .platform
         .uploads()
@@ -47,7 +47,7 @@ fn clip(text: &str) -> String {
 }
 
 /// Whether the bytes are what the name says. A file a model refuses would be sent again with every later message.
-fn is_what_it_says(media_type: &str, data: &[u8]) -> bool {
+pub(super) fn is_what_it_says(media_type: &str, data: &[u8]) -> bool {
     match media_type {
         "image/png" => data.starts_with(b"\x89PNG\r\n\x1a\n"),
         "image/jpeg" => data.starts_with(b"\xff\xd8\xff"),
