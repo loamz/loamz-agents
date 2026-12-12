@@ -4,10 +4,7 @@
 use loamz_agents_kernel::{Actor, Topic};
 use sqlx::Row;
 
-use crate::{
-    Db, DbError, audit,
-    clock::{new_id, now_ms},
-};
+use crate::{Db, DbError, audit, clock::now_ms};
 
 /// A message is given up on after this many tries.
 pub const MAX_TRIES: i64 = 3;
