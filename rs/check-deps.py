@@ -7,7 +7,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-rs = Path(__file__).resolve().parent.parent / "rs"
+rs = Path(__file__).resolve().parent
 meta = json.loads(
     subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--no-deps"],

@@ -36,8 +36,7 @@ jobs:
           key: rust-${{ runner.os }}-${{ hashFiles('rs/Cargo.lock', 'rs/rust-toolchain.toml') }}
           restore-keys: rust-${{ runner.os }}-
       - name: Dependency rules
-        working-directory: .
-        run: python3 scripts/check-deps.py
+        run: python3 check-deps.py
       - name: Format
         run: cargo fmt --all --check
       - name: Lint

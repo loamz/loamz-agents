@@ -1,6 +1,6 @@
 # Every direct dependency of this workspace, and who stands behind it. The rule (owner, 2026-11-29): a library is official or backed by a
 # popular community team; anything else is written here, not imported, because a dependency runs inside the process that holds the keys
-# and a library nobody else reads is a supply-chain risk we cannot review later. `scripts/check-deps.py` fails when a direct dependency
+# and a library nobody else reads is a supply-chain risk we cannot review later. `rs/check-deps.py` fails when a direct dependency
 # is missing from this file or has no `backed_by`; `cargo deny check` covers advisories, licences and sources.
 # To add one: add its entry here in the same change, saying who backs it and why we need it. Prefer ten lines of our own code to a crate.
 

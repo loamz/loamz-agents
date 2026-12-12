@@ -42,7 +42,6 @@ jobs:
             rust:
               - 'rs/**'
               - 'specs/agents/v1/**'
-              - 'scripts/check-deps.py'
               - '.github/workflows/rust.yml'
               - '.github/workflows/ci.yml'
             web:
