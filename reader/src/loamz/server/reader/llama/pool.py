@@ -92,7 +92,7 @@ class LocalLlamaServerPool:
         threads: int | None = None,
         startup_timeout_s: float = 300.0,
         max_restarts: int = 5,
-        model_name: str = "compatible/PaddleOCR-VL-1.6",
+        model_name: str = "compatible/PaddleOCR-VL-1.8",
         extra_args: list[str] | None = None,
     ) -> None:
         """``main_gguf``/``mmproj_gguf`` are optional — a consumer that

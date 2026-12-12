@@ -83,7 +83,7 @@ class ServiceConfig(BaseSettings):
         # default before this validator existed.
         return None if v == "" else v
 
-    # ── modes "vl_cpu" / "vl_gpu" (PaddleOCR-VL-1.6 over llama-server) ──
+    # ── modes "vl_cpu" / "vl_gpu" (PaddleOCR-VL-1.8 over llama-server) ──
     # A remote, pre-existing OpenAI-compatible deployment (sglang/vLLM/
     # another llama-server) — when set, no local llama-server subprocess
     # is ever spawned. This IS the proof Phase 0's InferenceEndpoint seam
@@ -92,7 +92,7 @@ class ServiceConfig(BaseSettings):
     vl_remote_base_url: str | None = None
     vl_remote_timeout_s: float = 90.0
     vl_model_dir: str = "/models/paddleocr-vl"
-    vl_hf_repo: str = "PaddlePaddle/PaddleOCR-VL-1.6-GGUF"
+    vl_hf_repo: str = "PaddlePaddle/PaddleOCR-VL-1.8-GGUF"
     llama_server_bin: str = "llama-server"
     llama_quantize_bin: str = "llama-quantize"
     vl_base_port: int = 8090

@@ -106,7 +106,7 @@ async def _build_vl_engine(cfg: Any, resolved: ResolvedRuntime) -> PaddleVLEngin
         pool = RemoteInferencePool(
             [
                 InferenceEndpoint(
-                    model="compatible/PaddleOCR-VL-1.6",
+                    model="compatible/PaddleOCR-VL-1.8",
                     base_url=remote_base_url,
                     timeout_s=getattr(cfg, "vl_remote_timeout_s", 90.0),
                 )
@@ -119,7 +119,7 @@ async def _build_vl_engine(cfg: Any, resolved: ResolvedRuntime) -> PaddleVLEngin
             model_dir,
             quant=resolved.quant,
             llama_quantize_bin=getattr(cfg, "llama_quantize_bin", "llama-quantize"),
-            hf_repo=getattr(cfg, "vl_hf_repo", "PaddlePaddle/PaddleOCR-VL-1.6-GGUF"),
+            hf_repo=getattr(cfg, "vl_hf_repo", "PaddlePaddle/PaddleOCR-VL-1.8-GGUF"),
         )
         pool = LocalLlamaServerPool(
             binary=getattr(cfg, "llama_server_bin", "llama-server"),

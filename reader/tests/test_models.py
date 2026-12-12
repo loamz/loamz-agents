@@ -44,8 +44,8 @@ class _FakeProcess:
 async def test_tier1_uses_existing_files_without_download_or_quantize(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    main_path = tmp_path / "PaddleOCR-VL-1.6-q8_0.gguf"
-    mmproj_path = tmp_path / "PaddleOCR-VL-1.6-q8_0-mmproj.gguf"
+    main_path = tmp_path / "PaddleOCR-VL-1.8-q8_0.gguf"
+    mmproj_path = tmp_path / "PaddleOCR-VL-1.8-q8_0-mmproj.gguf"
     main_path.write_bytes(b"fake main gguf")
     mmproj_path.write_bytes(b"fake mmproj gguf")
 
@@ -61,8 +61,8 @@ async def test_tier1_uses_existing_files_without_download_or_quantize(
 async def test_tier2_downloads_preexisting_quantized_upload(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    main_hf_name = "PaddleOCR-VL-1.6-GGUF.Q8_0.gguf"
-    mmproj_hf_name = "PaddleOCR-VL-1.6-GGUF-mmproj.Q8_0.gguf"
+    main_hf_name = "PaddleOCR-VL-1.8-GGUF.Q8_0.gguf"
+    mmproj_hf_name = "PaddleOCR-VL-1.8-GGUF-mmproj.Q8_0.gguf"
 
     monkeypatch.setattr(
         huggingface_hub.HfApi,
@@ -70,7 +70,7 @@ async def test_tier2_downloads_preexisting_quantized_upload(
         lambda self, repo_id: [
             main_hf_name,
             mmproj_hf_name,
-            "PaddleOCR-VL-1.6-GGUF.gguf",
+            "PaddleOCR-VL-1.8-GGUF.gguf",
         ],
     )
 
@@ -96,8 +96,8 @@ async def test_tier3_downloads_fp16_and_quantizes_locally(
         huggingface_hub.HfApi,
         "list_repo_files",
         lambda self, repo_id: [
-            "PaddleOCR-VL-1.6-GGUF.gguf",
-            "PaddleOCR-VL-1.6-GGUF-mmproj.gguf",
+            "PaddleOCR-VL-1.8-GGUF.gguf",
+            "PaddleOCR-VL-1.8-GGUF-mmproj.gguf",
         ],
     )
 
@@ -121,8 +121,8 @@ async def test_tier3_downloads_fp16_and_quantizes_locally(
 
     result_main, result_mmproj = await models.ensure_models(str(tmp_path), quant="q8_0")
 
-    assert result_main == str(tmp_path / "PaddleOCR-VL-1.6-q8_0.gguf")
-    assert result_mmproj == str(tmp_path / "PaddleOCR-VL-1.6-q8_0-mmproj.gguf")
+    assert result_main == str(tmp_path / "PaddleOCR-VL-1.8-q8_0.gguf")
+    assert result_mmproj == str(tmp_path / "PaddleOCR-VL-1.8-q8_0-mmproj.gguf")
     assert Path(result_main).exists()
     assert Path(result_mmproj).exists()
     assert len(quantize_calls) == 2
@@ -135,8 +135,8 @@ async def test_quantize_failure_raises_runtime_error(
         huggingface_hub.HfApi,
         "list_repo_files",
         lambda self, repo_id: [
-            "PaddleOCR-VL-1.6-GGUF.gguf",
-            "PaddleOCR-VL-1.6-GGUF-mmproj.gguf",
+            "PaddleOCR-VL-1.8-GGUF.gguf",
+            "PaddleOCR-VL-1.8-GGUF-mmproj.gguf",
         ],
     )
 
@@ -160,8 +160,8 @@ async def test_q4_requests_logs_loud_warning(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Reuse the Tier 1 fast path so nothing else needs mocking.
-    main_path = tmp_path / "PaddleOCR-VL-1.6-q4_k_m.gguf"
-    mmproj_path = tmp_path / "PaddleOCR-VL-1.6-q4_k_m-mmproj.gguf"
+    main_path = tmp_path / "PaddleOCR-VL-1.8-q4_k_m.gguf"
+    mmproj_path = tmp_path / "PaddleOCR-VL-1.8-q4_k_m-mmproj.gguf"
     main_path.write_bytes(b"fake main gguf")
     mmproj_path.write_bytes(b"fake mmproj gguf")
 

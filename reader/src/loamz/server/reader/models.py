@@ -27,15 +27,15 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-_MAIN_FP16_FILENAME = "PaddleOCR-VL-1.6-GGUF.gguf"
-_MMPROJ_FP16_FILENAME = "PaddleOCR-VL-1.6-GGUF-mmproj.gguf"
+_MAIN_FP16_FILENAME = "PaddleOCR-VL-1.8-GGUF.gguf"
+_MMPROJ_FP16_FILENAME = "PaddleOCR-VL-1.8-GGUF-mmproj.gguf"
 
 _QUANTIZE_TIMEOUT_S = 600
 
 
 def _quantized_filename(quant: str, *, mmproj: bool) -> str:
     suffix = "-mmproj" if mmproj else ""
-    return f"PaddleOCR-VL-1.6-{quant}{suffix}.gguf"
+    return f"PaddleOCR-VL-1.8-{quant}{suffix}.gguf"
 
 
 def _existing_and_nonempty(path: Path) -> bool:
@@ -117,7 +117,7 @@ async def ensure_models(
     quant: str = "q8_0",
     *,
     llama_quantize_bin: str = "llama-quantize",
-    hf_repo: str = "PaddlePaddle/PaddleOCR-VL-1.6-GGUF",
+    hf_repo: str = "PaddlePaddle/PaddleOCR-VL-1.8-GGUF",
 ) -> tuple[str, str]:
     """Resolve local paths to the main LM and mmproj GGUF files, ready to
     hand to ``llama-server``.
