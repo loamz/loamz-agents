@@ -7,7 +7,7 @@ One page. A change that breaks a rule fixes the rule first, in the same pull req
 `kernel` (the agent loop and its contracts, no I/O) ← `stores` and `providers` (one outside system each) ← `server` (the product).
 An arrow means "is used by". Nothing points back.
 
-Inside `server`, one feature is one folder with the same two files:
+Inside `server`, a large feature is one folder with the same two files (a small feature, under about 350 lines, stays one file until it grows):
 
 | File | Does | Never |
 |---|---|---|
