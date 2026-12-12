@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-label="How Loamz Agents works: People and apps connect through Web Console, Loamz Chat, or REST APIs into a Workspace governed by identity, permissions, budgets, and audit. Inside each workspace, Agents combine Knowledge and Actions &amp; Workflows with human approvals, backed by Standalone storage or Loamz Data and Cloud or Local AI models.">
+  <defs>
+    <linearGradient id="bg-dark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1320"/>
+      <stop offset="1" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="gov-dark" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0ea5e9" stop-opacity=".22"/>
+      <stop offset="1" stop-color="#14b8a6" stop-opacity=".12"/>
+    </linearGradient>
+    <marker id="arr-sky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 1l8 4-8 4z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 1l8 4-8 4z" fill="#2dd4bf"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M0 1l8 4-8 4z" fill="#fb923c"/>
+    </marker>
+    <style>
+      .eyebrow { font: 700 11.5px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; fill: #94a3b8; letter-spacing: .14em; }
+      .title { font: 700 20px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; fill: #f8fafc; }
+      .sub { font: 400 13.5px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; fill: #94a3b8; }
+      .card-title { font: 600 17px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; fill: #f1f5f9; }
+      .item { font: 400 14px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; fill: #cbd5e1; }
+      .muted { font: 400 13px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; fill: #94a3b8; }
+      .legend { font: 500 13.5px system-ui, -apple-system, Segoe UI, Roboto, sans-serif; fill: #cbd5e1; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="660" rx="22" fill="url(#bg-dark)"/>
+
+  <!-- 1. CALLERS (Top Layer) -->
+  <text x="44" y="42" class="eyebrow">1 · PEOPLE &amp; APPS</text>
+
+  <rect x="44" y="54" width="348" height="68" rx="14" fill="#162033" stroke="#334155" stroke-width="1.5"/>
+  <rect x="60" y="70" width="36" height="36" rx="10" fill="#38bdf8" fill-opacity=".16"/>
+  <g transform="translate(68 78)">
+    <rect x="1" y="2" width="18" height="13" rx="2.5" stroke="#38bdf8" stroke-width="2" fill="none"/>
+    <path d="M6 18h8M10 15v3" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <text x="110" y="85" class="card-title">Web Console</text>
+  <text x="110" y="105" class="muted">Build agents, knowledge &amp; workflows</text>
+
+  <rect x="426" y="54" width="348" height="68" rx="14" fill="#162033" stroke="#334155" stroke-width="1.5"/>
+  <rect x="442" y="70" width="36" height="36" rx="10" fill="#2dd4bf" fill-opacity=".16"/>
+  <g transform="translate(450 78)">
+    <path d="M2 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H7l-4 3V4z" stroke="#2dd4bf" stroke-width="2" fill="none" stroke-linejoin="round"/>
+  </g>
+  <text x="492" y="85" class="card-title">Loamz Chat</text>
+  <text x="492" y="105" class="muted">Encrypted team &amp; agent messaging</text>
+
+  <rect x="808" y="54" width="348" height="68" rx="14" fill="#162033" stroke="#334155" stroke-width="1.5"/>
+  <rect x="824" y="70" width="36" height="36" rx="10" fill="#fb923c" fill-opacity=".16"/>
+  <g transform="translate(832 78)">
+    <path d="M7 5L2 10l5 5M13 5l5 5-5 5" stroke="#fb923c" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="874" y="85" class="card-title">API &amp; Automations</text>
+  <text x="874" y="105" class="muted">REST endpoints &amp; scheduled runs</text>
+
+  <!-- Down arrows into Workspace -->
+  <path d="M218 122 V 162" stroke="#38bdf8" stroke-width="2" stroke-opacity=".85" marker-end="url(#arr-sky)"/>
+  <path d="M600 122 V 162" stroke="#2dd4bf" stroke-width="2" stroke-opacity=".85" marker-end="url(#arr-teal)"/>
+  <path d="M982 122 V 162" stroke="#fb923c" stroke-width="2" stroke-opacity=".85" marker-end="url(#arr-amber)"/>
+
+  <!-- 2. WORKSPACE FRAME -->
+  <rect x="44" y="166" width="1112" height="316" rx="18" fill="#111a2b" stroke="#0ea5e9" stroke-width="2"/>
+
+  <!-- Governance Header Bar inside Workspace -->
+  <rect x="64" y="184" width="1072" height="58" rx="12" fill="url(#gov-dark)" stroke="#38bdf8" stroke-opacity=".55" stroke-width="1.5"/>
+  <rect x="78" y="195" width="36" height="36" rx="10" fill="#38bdf8" fill-opacity=".18"/>
+  <g transform="translate(86 203)">
+    <path d="M10 1l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V4z" stroke="#38bdf8" stroke-width="2" fill="none" stroke-linejoin="round"/>
+    <path d="M6.5 10l2.5 2.5 4.5-5" stroke="#38bdf8" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="128" y="210" class="title" style="font-size:17px">Workspace &amp; Governance</text>
+  <text x="128" y="230" class="sub">Single sign-on identity · Team roles · Spending budgets · Human approval rules · Verifiable audit log</text>
+
+  <!-- Pillar 1: Agents -->
+  <rect x="64" y="262" width="340" height="198" rx="14" fill="#162135" stroke="#38bdf8" stroke-opacity=".45" stroke-width="1.5"/>
+  <rect x="82" y="280" width="36" height="36" rx="10" fill="#38bdf8" fill-opacity=".16"/>
+  <g transform="translate(90 288)">
+    <rect x="2" y="4" width="16" height="12" rx="3" stroke="#38bdf8" stroke-width="2" fill="none"/>
+    <circle cx="7" cy="10" r="1.2" fill="#38bdf8"/>
+    <circle cx="13" cy="10" r="1.2" fill="#38bdf8"/>
+    <path d="M10 1v3" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <text x="130" y="304" class="title" style="font-size:18px">Agents</text>
+  <text x="82" y="344" class="item">· Tailored instructions &amp; model choice</text>
+  <text x="82" y="374" class="item">· Reusable skills &amp; marketplace</text>
+  <text x="82" y="404" class="item">· Streaming threads &amp; voice conversations</text>
+  <text x="82" y="434" class="muted">Assembles only what each caller may use</text>
+
+  <!-- Pillar 2: Knowledge -->
+  <rect x="430" y="262" width="340" height="198" rx="14" fill="#162135" stroke="#2dd4bf" stroke-opacity=".45" stroke-width="1.5"/>
+  <rect x="448" y="280" width="36" height="36" rx="10" fill="#2dd4bf" fill-opacity=".16"/>
+  <g transform="translate(456 288)">
+    <path d="M2 3h6a3 3 0 0 1 2 1 3 3 0 0 1 2-1h6v13h-6a2 2 0 0 0-2 1 2 2 0 0 0-2-1H2z" stroke="#2dd4bf" stroke-width="2" fill="none" stroke-linejoin="round"/>
+  </g>
+  <text x="496" y="304" class="title" style="font-size:18px">Knowledge</text>
+  <text x="448" y="344" class="item">· PDFs, Office docs, web pages &amp; scans</text>
+  <text x="448" y="374" class="item">· Isolated reader with layout-aware OCR</text>
+  <text x="448" y="404" class="item">· Fast keyword &amp; semantic search</text>
+  <text x="448" y="434" class="muted">Grounded answers cited from team docs</text>
+
+  <!-- Pillar 3: Actions &amp; Workflows -->
+  <rect x="796" y="262" width="340" height="198" rx="14" fill="#162135" stroke="#fb923c" stroke-opacity=".45" stroke-width="1.5"/>
+  <rect x="814" y="280" width="36" height="36" rx="10" fill="#fb923c" fill-opacity=".16"/>
+  <g transform="translate(822 288)">
+    <circle cx="5" cy="5" r="2.5" stroke="#fb923c" stroke-width="2" fill="none"/>
+    <circle cx="15" cy="15" r="2.5" stroke="#fb923c" stroke-width="2" fill="none"/>
+    <path d="M7.5 5H13a2 2 0 0 1 2 2v5.5" stroke="#fb923c" stroke-width="2" fill="none"/>
+  </g>
+  <text x="862" y="304" class="title" style="font-size:18px">Actions &amp; Workflows</text>
+  <text x="814" y="344" class="item">· External MCP tool connectors</text>
+  <text x="814" y="374" class="item">· Sandboxed code execution (no secrets)</text>
+  <text x="814" y="404" class="item">· Multi-step flows with human approvals</text>
+  <text x="814" y="434" class="muted">Pauses for review before sensitive actions</text>
+
+  <!-- Arrows between pillars -->
+  <path d="M406 361 H 426" stroke="#2dd4bf" stroke-width="2.2" marker-end="url(#arr-teal)"/>
+  <path d="M772 361 H 792" stroke="#fb923c" stroke-width="2.2" marker-end="url(#arr-amber)"/>
+
+  <!-- Bidirectional arrows to Bottom Layer -->
+  <path d="M320 482 V 518" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#arr-sky)"/>
+  <path d="M880 482 V 518" stroke="#fb923c" stroke-width="2" stroke-dasharray="4 4" marker-end="url(#arr-amber)"/>
+
+  <!-- 3. PLATFORM & AI BACKENDS (Bottom Layer) -->
+  <rect x="44" y="522" width="540" height="76" rx="14" fill="#162033" stroke="#334155" stroke-width="1.5"/>
+  <rect x="62" y="542" width="36" height="36" rx="10" fill="#2dd4bf" fill-opacity=".16"/>
+  <g transform="translate(70 550)">
+    <ellipse cx="10" cy="4.5" rx="7.5" ry="3" stroke="#2dd4bf" stroke-width="2" fill="none"/>
+    <path d="M2.5 4.5v11c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-11" stroke="#2dd4bf" stroke-width="2" fill="none"/>
+  </g>
+  <text x="114" y="556" class="card-title">Data &amp; Deployment Mode</text>
+  <text x="114" y="577" class="muted">Standalone (Postgres / SQLite) or connected to Loamz Data</text>
+
+  <rect x="616" y="522" width="540" height="76" rx="14" fill="#162033" stroke="#334155" stroke-width="1.5"/>
+  <rect x="634" y="542" width="36" height="36" rx="10" fill="#fb923c" fill-opacity=".16"/>
+  <g transform="translate(642 550)">
+    <path d="M10 1c1 6 4 9 9 9-5 1-8 4-9 9-1-5-4-8-9-9 5-1 8-4 9-9z" stroke="#fb923c" stroke-width="2" fill="none" stroke-linejoin="round"/>
+  </g>
+  <text x="686" y="556" class="card-title">Models &amp; Voice Backends</text>
+  <text x="686" y="577" class="muted">Cloud AI (OpenAI) or local embeddings &amp; speech on your hardware</text>
+
+  <!-- Footer Summary Flow -->
+  <circle cx="58" cy="628" r="10.5" fill="#162033" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="58" y="632.5" text-anchor="middle" class="legend" style="font-weight:700;fill:#38bdf8">1</text>
+  <text x="77" y="633" class="legend">Caller signs in once</text>
+
+  <circle cx="308" cy="628" r="10.5" fill="#162033" stroke="#2dd4bf" stroke-width="1.5"/>
+  <text x="308" y="632.5" text-anchor="middle" class="legend" style="font-weight:700;fill:#2dd4bf">2</text>
+  <text x="327" y="633" class="legend">Workspace enforces permissions &amp; budgets</text>
+
+  <circle cx="716" cy="628" r="10.5" fill="#162033" stroke="#fb923c" stroke-width="1.5"/>
+  <text x="716" y="632.5" text-anchor="middle" class="legend" style="font-weight:700;fill:#fb923c">3</text>
+  <text x="735" y="633" class="legend">Agents search, run tools, get approval &amp; log every step</text>
+</svg>
