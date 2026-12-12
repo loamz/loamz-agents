@@ -290,7 +290,8 @@ async fn insert(
     body: &str,
     now: i64,
 ) -> Result<String, DbError> {
-    let id = new_id();
+    // Time-ordered ids: messages sent within one millisecond are still claimed in the order they were sent.
+    let id = uuid::Uuid::now_v7().to_string();
     sqlx::query("INSERT INTO mailbox (id, workspace, to_kind, to_key, from_actor, topic, kind, body, state, attempt, lease_until, error, created_ms, updated_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', 0, 0, '', $9, $9)")
         .bind(&id)
         .bind(workspace)
