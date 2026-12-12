@@ -1,4 +1,4 @@
-# Console speed settings (Codex, branch task/web-speed). Start after `tasks/cx-console-vite.md` is merged.
+# Console speed settings (Antigravity, branch task/web-speed). Start after `tasks/ag-console-vite.md` is merged.
 
 Work in your own worktree from `main`. Read `CLAUDE.md` first. One pull request. No screen changes.
 

@@ -1,4 +1,4 @@
-# Console: Next.js to Vite (Codex, branch task/console-vite)
+# Console: Next.js to Vite (Antigravity, branch task/console-vite)
 
 Work in your own worktree from `main`. Read `CLAUDE.md` first. One pull request. No screen changes: the console looks and behaves exactly as now.
 
@@ -14,7 +14,7 @@ Owner rule (see `CLAUDE.md`, "Stack"): the web is React built by Vite into stati
 1. **Vite app.** `web/index.html`, `web/src/main.tsx`, `web/vite.config.ts` with `@vitejs/plugin-react` (already a dev dependency), Tailwind through `@tailwindcss/vite`, the `/api/v1` dev proxy to `127.0.0.1:8001`, `base: "/"`. Scripts: `dev` (port 3001, same as now), `build` (`tsc --noEmit && vite build`, output `web/out` so deployment does not change), `preview`, and keep `lint`, `typecheck`, `test`, `gen:api`. Remove `next`, `eslint-config-next`, `next.config.ts`, `next-env.d.ts`, and `app/` once its pages have moved.
 2. **Routing without a library.** Move each `app/**/page.tsx` to `src/pages/`. Write `src/lib/router.ts` (under 150 lines) with `useRouter()` (`push`, `replace`, `back`), `usePathname()`, `useSearchParams()` and a `Link` component, on `history.pushState` and `popstate` with `useSyncExternalStore`. Copy the idea from `loamz-data/web/src/route.ts` and `loamz-chat/web/src/agents/console/shims/next-navigation.ts`; keep the same function names so screens change only their import lines. A route table maps a path to a lazily loaded page (`React.lazy`), and an unknown path shows the existing not-found screen.
 3. **Shell.** `web/app/layout.tsx` becomes `src/App.tsx` (`AuthProvider`, `ConsoleShell`). The title goes in `index.html`. Fonts: `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` (the same packages loamz-data uses), so no request leaves for Google.
-4. **The server serves one page.** In `console.rs`, any path that is not a file in the folder and has no file extension gets `index.html`; files that do not exist (a missing `.js`, say) stay 404. Replace `pages()` with that rule and update its tests. Keep the security headers and the `console-settings` response as they are.
+4. **The server serves one page.** In `console.rs`, any path that is not a file in the folder and has no file extension gets `index.html`; files that do not exist (a missing `.js`, say) stay 404. Replace `pages()` with that rule and update its tests. Keep the security headers and the `/config.json` response as they are.
 5. **CI and docs.** `.github/workflows/web.yml` runs the same steps. Update `web/README.md` and the console lines in `README.md` and `CLAUDE.md` (remove the "still uses Next.js" line).
 
 ## Done when
@@ -24,4 +24,4 @@ Owner rule (see `CLAUDE.md`, "Stack"): the web is React built by Vite into stati
 - Write in the pull request: the size of the first JS download (gzip) before and after, and what you could not check.
 
 ## Out of scope
-Speed settings (React Compiler, budgets): `tasks/cx-web-speed.md`, after this is merged. The copy of the console inside loamz-chat.
+Speed settings (React Compiler, budgets): `tasks/ag-web-speed.md`, after this is merged. The copy of the console inside loamz-chat.
