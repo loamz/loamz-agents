@@ -21,12 +21,15 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable
 
 # Tesseract reads the pages that are only pictures (scans). Built from its own release, pinned to the commit of the tag.
+# The `sed` is for ARM: Debian's GCC 12 only takes the dot-product intrinsics in a function that names the architecture level too.
+# The function still runs only on a CPU that has the instruction.
 FROM python:3.13-slim-bookworm AS tesseract
 ARG TESSERACT_VERSION=5.5.5
 ARG TESSERACT_COMMIT=4292f6890aa86ef64eba32090358f40f69dd6d28
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake g++ make pkg-config libleptonica-dev \
     && git clone --depth 1 --branch "$TESSERACT_VERSION" https://github.com/tesseract-ocr/tesseract.git /src \
     && test "$(git -C /src rev-parse HEAD)" = "$TESSERACT_COMMIT" \
+    && sed -i 's/target("+dotprod")/target("arch=armv8.2-a+dotprod")/' /src/src/arch/intsimdmatrixneon.cpp \
     && cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DBUILD_TRAINING_TOOLS=OFF -DDISABLE_CURL=ON -DDISABLE_ARCHIVE=ON \
         -DOPENMP_BUILD=OFF -DBUILD_SHARED_LIBS=OFF \
     && cmake --build /build -j "$(nproc)" \
