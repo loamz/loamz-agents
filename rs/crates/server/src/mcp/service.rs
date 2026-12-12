@@ -8,7 +8,7 @@ use loamz_agents_stores::{Connection, Connections};
 use std::sync::Arc;
 
 use super::tool::RunTool;
-use super::vault::{OpenBao, SecretStore, setting, vault_unavailable};
+use super::vault::{OpenBao, OpenBaoSettings, SecretStore, VaultError, vault_unavailable};
 use crate::error::{Error, Result};
 
 pub struct Mcp {
@@ -18,15 +18,13 @@ pub struct Mcp {
 }
 
 impl Mcp {
-    pub fn configured(connections: Connections) -> std::result::Result<Self, String> {
-        let hosts = setting("LOAMZ_AGENTS_MCP_HOSTS")
-            .unwrap_or_default()
-            .split(',')
-            .map(str::trim)
-            .filter(|h| !h.is_empty())
-            .map(str::to_owned)
-            .collect();
-        Ok(Self::new(connections, hosts, OpenBao::configured()?))
+    /// With the hosts connections may point at, and the vault their credentials are kept in.
+    pub fn configured(
+        connections: Connections,
+        hosts: Vec<String>,
+        vault: &OpenBaoSettings,
+    ) -> std::result::Result<Self, VaultError> {
+        Ok(Self::new(connections, hosts, OpenBao::configured(vault)?))
     }
 
     #[must_use]
