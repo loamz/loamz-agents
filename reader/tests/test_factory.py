@@ -27,7 +27,7 @@ class _FakeCfg:
     vl_model_dir: str = "/models/paddleocr-vl"
     llama_server_bin: str = "llama-server"
     llama_quantize_bin: str = "llama-quantize"
-    vl_hf_repo: str = "PaddlePaddle/PaddleOCR-VL-1.6-GGUF"
+    vl_hf_repo: str = "PaddlePaddle/PaddleOCR-VL-1.8-GGUF"
     vl_base_port: int = 8090
 
 

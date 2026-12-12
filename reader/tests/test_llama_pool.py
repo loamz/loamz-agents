@@ -276,8 +276,8 @@ async def test_pool_with_no_gguf_files_and_extra_args_still_spawns_and_becomes_h
 
 async def test_remote_pool_cycles_preconfigured_endpoints() -> None:
     endpoints = [
-        InferenceEndpoint(model="compatible/PaddleOCR-VL-1.6", base_url="http://vl-a:9000"),
-        InferenceEndpoint(model="compatible/PaddleOCR-VL-1.6", base_url="http://vl-b:9000"),
+        InferenceEndpoint(model="compatible/PaddleOCR-VL-1.8", base_url="http://vl-a:9000"),
+        InferenceEndpoint(model="compatible/PaddleOCR-VL-1.8", base_url="http://vl-b:9000"),
     ]
     pool = RemoteInferencePool(endpoints, layout_devices=["cpu"])
     await pool.start()

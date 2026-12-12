@@ -1,4 +1,4 @@
-"""PaddleOCR-VL-1.6 — modes ``vl_cpu``/``vl_gpu``.
+"""PaddleOCR-VL-1.8 — modes ``vl_cpu``/``vl_gpu``.
 
 Genuinely more accurate than the classic engine on dense financial tables
 (verified this session via a direct comparison on a real SEC 10-K balance
@@ -69,7 +69,7 @@ def _build_pipeline_config(
     layout_batch_size: int,
     doc_preproc_batch_size: int,
 ):
-    """The real, verified-working PaddleOCR-VL-1.6 config shape — read
+    """The real, verified-working PaddleOCR-VL-1.8 config shape — read
     directly from ``load_pipeline_config`` and printed this session, not
     guessed. Every ``batch_size`` field defaults far higher (64 top-level,
     8 per-submodule) than what actually fits alongside a resident VL model
@@ -77,7 +77,7 @@ def _build_pipeline_config(
     default 4, the verified value) override every one of them."""
     from paddlex.inference.pipelines import load_pipeline_config
 
-    cfg = load_pipeline_config("PaddleOCR-VL-1.6")
+    cfg = load_pipeline_config("PaddleOCR-VL-1.8")
     cfg["batch_size"] = layout_batch_size
     cfg["SubModules"]["LayoutDetection"]["batch_size"] = layout_batch_size
     cfg["SubPipelines"]["DocPreprocessor"]["batch_size"] = doc_preproc_batch_size
@@ -93,7 +93,7 @@ def _build_pipeline_config(
 
 
 class PaddleVLEngine:
-    """PaddleOCR-VL-1.6, dispatched through an :class:`InferencePool` so the
+    """PaddleOCR-VL-1.8, dispatched through an :class:`InferencePool` so the
     same engine class serves both ``vl_cpu``/``vl_gpu`` (a local
     ``LocalLlamaServerPool``) and a future remote-URL deployment (a
     ``RemoteInferencePool``) with zero code change — callers of the pool

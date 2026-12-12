@@ -35,7 +35,7 @@ class _FakeBlock:
 
 class _FakeResult(dict):
     """Same shape as test_pipeline.py's fixture — verified this session
-    that PaddleOCR-VL-1.6's predict() yields the same result shape as
+    that PaddleOCR-VL-1.8's predict() yields the same result shape as
     PPStructureV3's, so the fake is legitimately shared, not coincidental."""
 
     def __init__(self, *, page_index=0, boxes=None, blocks=None, markdown_texts=""):
@@ -87,7 +87,7 @@ class _FakePool:
             PoolWorker(
                 index=i,
                 endpoint=InferenceEndpoint(
-                    model="compatible/PaddleOCR-VL-1.6",
+                    model="compatible/PaddleOCR-VL-1.8",
                     base_url=f"http://127.0.0.1:{8090 + i}",
                 ),
                 layout_device=f"gpu:{i}",

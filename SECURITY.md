@@ -26,8 +26,8 @@ minors are not backported.
 
 | Package | Supported |
 | --- | --- |
-| loamz-engine, loamz-server, loamz-reader | latest release |
-| loamz-data, loamz-agents (clients), container images | latest release |
+| `loamz-agents` (`rs/`), `loamz-reader` (`reader/`) | latest release |
+| `web/` console, container images | latest release |
 
 ## Scope
 

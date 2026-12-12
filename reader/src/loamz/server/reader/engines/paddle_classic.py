@@ -331,7 +331,7 @@ def _finalize_markdown_for_pipeline(
     CJK-aware ``concatenate_markdown_pages`` (paragraph continuation across
     a page break) when possible, falling back to a plain join if that ever
     raises. *pipeline* is whatever real PaddleX pipeline object produced
-    *markdown_pages* — both ``PPStructureV3`` and ``PaddleOCR-VL-1.6``
+    *markdown_pages* — both ``PPStructureV3`` and ``PaddleOCR-VL-1.8``
     pipeline objects expose the same ``concatenate_markdown_pages`` method,
     verified this session."""
     if not markdown_pages:
