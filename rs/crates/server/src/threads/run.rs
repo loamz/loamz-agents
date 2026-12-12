@@ -96,10 +96,17 @@ pub(crate) fn start(
 
 /// Drives one run to its end, writing everything it does into the database as it happens. Nobody has to be listening: the answer is
 /// kept, a stream can be opened or re-opened from any server, and a stop is a flag in the database that this loop looks for.
-pub(crate) async fn drive(app: Shared, who: Who, history: Vec<Message>, tools: Vec<Arc<dyn Tool>>) {
-    let (producer, mut events) = start(&app, tools, history);
+pub(crate) async fn drive(
+    app: Shared,
+    who: Who,
+    history: Vec<Message>,
+    tools: Vec<Arc<dyn Tool>>,
+    file_run: Option<Arc<crate::code::FileRun>>,
+) {
+    let (mut producer, mut events) = start(&app, tools, history);
     let mut beat = tokio::time::interval(FLUSH_EVERY);
     beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut file_run = file_run;
     let mut pending = String::new();
     loop {
         let next = tokio::select! {
@@ -143,6 +150,9 @@ pub(crate) async fn drive(app: Shared, who: Who, history: Vec<Message>, tools: V
                 &serde_json::json!({"type": "message.delta", "text": text}).to_string(),
             )
             .await;
+        }
+        if matches!(event, RunEvent::Completed { .. } | RunEvent::Failed { .. }) {
+            stop_and_clean(&app, &mut producer, file_run.take()).await;
         }
         let (kind, data) = journal(&event, &who.run_id);
         let finished = match &event {
@@ -189,5 +199,19 @@ pub(crate) async fn drive(app: Shared, who: Who, history: Vec<Message>, tools: V
         }
     }
     // A stopped run's loop is not left running.
-    producer.abort();
+    stop_and_clean(&app, &mut producer, file_run).await;
+}
+
+async fn stop_and_clean(
+    app: &Shared,
+    producer: &mut tokio::task::JoinHandle<()>,
+    file_run: Option<Arc<crate::code::FileRun>>,
+) {
+    if !producer.is_finished() {
+        producer.abort();
+        let _ = producer.await;
+    }
+    if let (Some(code), Some(run)) = (&app.code, file_run) {
+        code.finish_file_run(&run).await;
+    }
 }

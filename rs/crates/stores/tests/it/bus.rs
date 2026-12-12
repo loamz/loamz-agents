@@ -198,3 +198,22 @@ async fn a_failed_message_is_tried_again_until_its_tries_are_used() {
         [("dead".to_owned(), 1)]
     );
 }
+
+#[tokio::test]
+async fn messages_sent_in_one_burst_are_claimed_in_the_order_sent() {
+    let bus = Bus::new(db().await);
+    let a = actor("workflow", "a");
+    let mut sent = Vec::new();
+    for _ in 0..40 {
+        sent.push(
+            bus.send("w1", &a, "user/ana", "step", "{}")
+                .await
+                .expect("send"),
+        );
+    }
+    let mut claimed = Vec::new();
+    while let Some(got) = bus.claim("workflow", 60_000).await.expect("claim") {
+        claimed.push(got.id);
+    }
+    assert_eq!(claimed, sent);
+}

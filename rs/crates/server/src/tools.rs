@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use loamz_agents_kernel::Tool;
 
-use crate::platform::{Credential, Scope};
+use crate::platform::Scope;
 
 /// The names an agent can be given.
 pub const NAMES: [&str; 7] = [
@@ -33,33 +33,27 @@ pub(crate) fn clip(text: String) -> String {
 /// is the only authority they carry.
 pub(crate) async fn assemble(
     app: &crate::state::Shared,
-    workspace: &str,
-    credential: &Credential,
+    scope: &Scope<'_>,
     names: &[String],
-    catalogs: &[String],
     knowledge: &[String],
     session: &crate::code::Session,
 ) -> crate::error::Result<Vec<Arc<dyn Tool>>> {
-    let scope = Scope {
-        workspace,
-        credential,
-        catalogs,
-    };
-    let mut tools = app.platform.tools(&scope, names);
+    let workspace = scope.workspace;
+    let mut tools = app.platform.tools(scope, names);
     if names.iter().any(|t| t == "search_knowledge") {
         tools.push(Arc::new(crate::knowledge::SearchTool {
             api: app.knowledge.clone(),
             files: app.platform.files(),
-            token: credential.token().to_owned(),
+            token: scope.credential.token().to_owned(),
             workspace: workspace.to_owned(),
-            catalogs: catalogs.to_vec(),
+            catalogs: scope.catalogs.to_vec(),
             collections: knowledge.to_vec(),
         }));
     }
     if let Some(code) = &app.code
         && names.iter().any(|t| t == crate::code::NAME)
     {
-        tools.push(code.tool(workspace, session));
+        tools.push(code.tool_for_run(workspace, session, scope.file_run.clone()));
     }
     if names
         .iter()

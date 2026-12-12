@@ -260,6 +260,7 @@ async fn answer(
             approved: pinned.is_some(),
         },
         session: &session,
+        file_run: None,
     };
     let Prepared {
         instructions,

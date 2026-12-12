@@ -2,6 +2,9 @@
 //! server only speaks the `CodeRunner` contract to it. With this server's own files, a conversation has a folder both sides see: what
 //! the person uploads there is in `/workspace`, and what the code writes there can be downloaded.
 
+mod query_files;
+pub(crate) use query_files::{ARROW_STREAM, Delivery, FileRun, QueryFiles, Source};
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -48,20 +51,43 @@ impl Session {
 pub struct Code {
     runner: Arc<dyn CodeRunner>,
     files: Option<LocalFiles>,
+    query_files: Option<QueryFiles>,
 }
 
 impl Code {
     #[must_use]
     pub fn new(runner: Arc<dyn CodeRunner>, files: Option<LocalFiles>) -> Self {
-        Self { runner, files }
+        Self {
+            runner,
+            files,
+            query_files: None,
+        }
     }
 
-    #[must_use]
-    pub fn tool(self: &Arc<Self>, workspace: &str, session: &Session) -> Arc<dyn Tool> {
+    pub(crate) fn with_query_files(mut self, query_files: Option<QueryFiles>) -> Self {
+        self.query_files = query_files;
+        self
+    }
+
+    pub(crate) fn file_run(&self) -> Option<Arc<FileRun>> {
+        self.query_files.as_ref().map(QueryFiles::run)
+    }
+
+    pub(crate) async fn finish_file_run(&self, run: &FileRun) {
+        run.finish(self.runner.as_ref()).await;
+    }
+
+    pub(crate) fn tool_for_run(
+        self: &Arc<Self>,
+        workspace: &str,
+        session: &Session,
+        file_run: Option<Arc<FileRun>>,
+    ) -> Arc<dyn Tool> {
         Arc::new(RunPython {
             code: self.clone(),
             workspace: workspace.to_owned(),
             session: session.clone(),
+            file_run,
         })
     }
 
@@ -95,6 +121,7 @@ struct RunPython {
     code: Arc<Code>,
     workspace: String,
     session: Session,
+    file_run: Option<Arc<FileRun>>,
 }
 
 fn failure(error: Error) -> ToolError {
@@ -181,7 +208,7 @@ impl Tool for RunPython {
         ToolSpec {
             name: NAME.into(),
             description: format!(
-                "{DESCRIPTION} numpy, pandas, matplotlib and openpyxl are installed besides the standard library. Print whatever you want to see. Variables usually stay between calls, but may be lost.{folder}"
+                "{DESCRIPTION} numpy, pandas, matplotlib and openpyxl are installed besides the standard library. Print whatever you want to see. Ordinary runs keep their conversation variables. A run that receives a query file switches to its own interpreter. Variables in that interpreter do not carry over. Read query files with pyarrow.ipc.open_stream.{folder}"
             ),
             parameters: json!({"type": "object", "properties": {"code": {"type": "string", "description": "Python to run."}}, "required": ["code"]}),
         }
@@ -192,11 +219,23 @@ impl Tool for RunPython {
             .as_str()
             .ok_or_else(|| ToolError("code is needed".into()))?
             .to_owned();
-        self.open().await?;
         let request = ExecRequest {
             code,
             timeout_ms: TIMEOUT_MS,
         };
+        let mut files = match &self.file_run {
+            Some(run) => Some(run.lock().await),
+            None => None,
+        };
+        if let (Some(run), Some(files)) = (&self.file_run, &mut files)
+            && files.has_files()
+        {
+            return run
+                .python(files, self.code.runner.as_ref(), request)
+                .await
+                .map(answer);
+        }
+        self.open().await?;
         self.code
             .runner
             .exec(self.session.id(), request)

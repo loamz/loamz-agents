@@ -49,6 +49,7 @@ pub(crate) struct Scope<'a> {
     pub acting: Acting<'a>,
     /// The code interpreter the run uses.
     pub session: &'a Session,
+    pub file_run: Option<Arc<crate::code::FileRun>>,
 }
 
 pub(crate) struct Prepared {
@@ -88,10 +89,13 @@ pub(crate) async fn prepare(app: &Shared, spec: AgentSpec, scope: &Scope<'_>) ->
         Some(credential) => {
             crate::tools::assemble(
                 app,
-                scope.workspace,
-                &credential,
+                &crate::platform::Scope {
+                    workspace: scope.workspace,
+                    credential: &credential,
+                    catalogs: &catalogs,
+                    file_run: scope.file_run.clone(),
+                },
                 &names,
-                &catalogs,
                 &knowledge,
                 scope.session,
             )

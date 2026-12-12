@@ -59,6 +59,7 @@ pub struct Data {
     base: String,
     audience: String,
     exchange: Exchange,
+    download: Option<reqwest::Client>,
     tokens: Mutex<HashMap<String, (Instant, String)>>,
     standing: Mutex<Standings>,
 }
@@ -97,6 +98,11 @@ impl Data {
                 .timeout(Duration::from_secs(40))
                 .build()
                 .unwrap_or_default(),
+            download: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(40))
+                .build()
+                .ok(),
             base: base.trim_end_matches('/').to_owned(),
             audience: audience.to_owned(),
             exchange,
@@ -271,6 +277,49 @@ impl Data {
             return Err(DataError::refused(&value));
         }
         Ok((status, value))
+    }
+
+    pub(crate) async fn arrow(
+        &self,
+        token: &str,
+        path: &str,
+        catalogs: &[String],
+        size: usize,
+    ) -> std::result::Result<Vec<u8>, DataError> {
+        let format = crate::code::ARROW_STREAM;
+        let mut response = self
+            .download
+            .as_ref()
+            .ok_or(DataError::Unreachable)?
+            .get(format!("{}{path}/result", self.base))
+            .bearer_auth(token)
+            .header("X-Loamz-Catalogs", catalogs.join(","))
+            .header("Accept", format)
+            .send()
+            .await
+            .map_err(|_| DataError::Unreachable)?;
+        let invalid =
+            || DataError::Refused("the query export is unavailable or its size changed".into());
+        if response.status() != reqwest::StatusCode::OK
+            || response
+                .headers()
+                .get("content-type")
+                .is_none_or(|value| value != format)
+            || response.content_length() != Some(size as u64)
+        {
+            return Err(invalid());
+        }
+        let mut bytes = Vec::with_capacity(size);
+        while let Some(chunk) = response.chunk().await.map_err(|_| DataError::Unreachable)? {
+            if chunk.len() > size - bytes.len() {
+                return Err(invalid());
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if bytes.len() != size {
+            return Err(invalid());
+        }
+        Ok(bytes)
     }
 
     async fn answer(

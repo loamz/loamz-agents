@@ -40,6 +40,7 @@ pub struct Scope<'a> {
     pub workspace: &'a str,
     pub credential: &'a Credential,
     pub catalogs: &'a [String],
+    pub(crate) file_run: Option<Arc<crate::code::FileRun>>,
 }
 
 /// A catalog an agent may be given.

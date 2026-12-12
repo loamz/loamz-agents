@@ -7,7 +7,11 @@ use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
 use serde_json::{Value, json};
 
 use super::Data;
-use crate::{platform::Scope, tools::clip};
+use crate::{
+    code::{Delivery, FileRun, Source},
+    platform::Scope,
+    tools::clip,
+};
 
 /// Each tool's name and what it does, as people choosing an agent's tools read it.
 pub const TOOLS: [(&str, &str); 3] = [
@@ -38,7 +42,11 @@ pub(super) fn build(data: &Arc<Data>, scope: &Scope<'_>, names: &[String]) -> Ve
         match name.as_str() {
             "list_tables" => tools.push(Arc::new(ListTables(base()))),
             "describe_table" => tools.push(Arc::new(DescribeTable(base()))),
-            "query" => tools.push(Arc::new(Query(base()))),
+            "query" => tools.push(Arc::new(Query(
+                base(),
+                scope.file_run.clone(),
+                tokio::sync::Mutex::new(Delivery::default()),
+            ))),
             _ => {}
         }
     }
@@ -170,7 +178,7 @@ impl Tool for DescribeTable {
     }
 }
 
-struct Query(Base);
+struct Query(Base, Option<Arc<FileRun>>, tokio::sync::Mutex<Delivery>);
 
 #[async_trait]
 impl Tool for Query {
@@ -180,6 +188,7 @@ impl Tool for Query {
             description: "Runs one SQL SELECT over tables you may read (name each as catalog.schema.table) and returns its rows.".into(),
             parameters: json!({"type": "object", "properties": {
                 "sql": {"type": "string", "description": "One SELECT statement."},
+                "output": {"type": "string", "enum": if self.1.is_some() { vec!["inline", "file"] } else { vec!["inline"] }},
                 "limit": {"type": "integer", "description": "Rows to return, at most 200 (default 50)."}
             }, "required": ["sql"]}),
         }
@@ -190,7 +199,20 @@ impl Tool for Query {
             .as_str()
             .ok_or_else(|| ToolError("sql is needed".into()))?;
         let limit = arguments["limit"].as_u64().unwrap_or(50).clamp(1, 200);
-        let body = json!({"sql": sql, "limit": limit, "wait_s": 30});
+        let file = match arguments["output"].as_str() {
+            Some("file") if self.1.is_some() => true,
+            Some("inline") | None => false,
+            _ => {
+                return Err(ToolError(
+                    "file output requires a shared Python workspace".into(),
+                ));
+            }
+        };
+        let body = json!({"sql": sql, "limit": limit, "wait_s": 30, "export": file});
+        let mut delivery = match &self.1 {
+            Some(run) => run.lock().await,
+            None => self.2.lock().await,
+        };
         let (status, mut run) = self
             .0
             .data
@@ -243,6 +265,21 @@ impl Tool for Query {
             return Err(ToolError(why));
         }
         let result = &run["result"];
-        Ok(clip(json!({"columns": result["columns"], "rows": result["rows"], "truncated": result["truncated"]}).to_string()))
+        if file && let Some(files) = &self.1 {
+            let id = run["id"]
+                .as_str()
+                .and_then(|id| id.parse::<uuid::Uuid>().ok())
+                .ok_or_else(|| ToolError("Data did not return a valid run ID".into()))?;
+            let source = Source {
+                data: self.0.data.clone(),
+                token: self.0.token.clone(),
+                catalogs: self.0.catalogs.clone(),
+                path: self.0.path(&format!("/runs/{id}")),
+            };
+            return files.deliver(&mut delivery, source, result).await;
+        }
+        let output = clip(json!({"columns": result["columns"], "rows": result["rows"], "truncated": result["truncated"]}).to_string());
+        delivery.charge(output.len())?;
+        Ok(output)
     }
 }
