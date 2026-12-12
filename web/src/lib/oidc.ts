@@ -7,6 +7,7 @@ const KEY = "chat.oidc";
 const SEEN = "chat.signed-in";
 
 const CALLBACK = "/auth/callback";
+const RETURN = "chat.return";
 
 function b64url(bytes: Uint8Array): string {
   let s = "";
@@ -43,6 +44,9 @@ async function authorizeUrl(origin: string, email: string, verifier: string, sta
 export async function beginSignIn(email = "", idp = "", action = "", silent = false): Promise<void> {
   const verifier = random(48);
   const state = random(24);
+  // where to come back to: Keycloak always returns to the callback address
+  const here = window.location.pathname + window.location.search;
+  if (!here.startsWith("/auth/")) sessionStorage.setItem(RETURN, here);
   sessionStorage.setItem(KEY, JSON.stringify({ verifier, state }));
   window.location.assign(await authorizeUrl(window.location.origin, email.trim(), verifier, state, idp, action, silent));
 }
@@ -61,6 +65,22 @@ export async function endSignIn(idToken: string | null = null): Promise<void> {
     /* nothing to forget */
   }
   window.location.assign(await logoutUrl(idToken));
+}
+
+/** The page sign-in started from, once. Only a path of this site. */
+export function takeReturnPath(): string {
+  const saved = sessionStorage.getItem(RETURN);
+  sessionStorage.removeItem(RETURN);
+  return saved && saved.startsWith("/") && !saved.startsWith("//") && saved !== "/" ? saved : "/chat/";
+}
+
+/** True if someone signed in on this browser and has not signed out: Keycloak likely still knows them. */
+export function signedInBefore(): boolean {
+  try {
+    return localStorage.getItem(SEEN) === "1";
+  } catch {
+    return false;
+  }
 }
 
 export interface Token {
