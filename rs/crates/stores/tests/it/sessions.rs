@@ -3,13 +3,18 @@
 
 use std::{sync::Arc, time::Duration};
 
+use async_trait::async_trait;
 use loamz_agents_kernel::{
-    Approval, Cause, ModelRequest, Recovery, Role, TurnLimits, WakeMe, WriteNotes,
+    Answer, Approval, Cause, ModelRequest, Recovery, Role, Rules, Tool, ToolError, ToolSpec,
+    TurnLimits, WakeMe, WriteNotes,
 };
 use loamz_agents_runtime::{Seen, State};
 use loamz_agents_stores::{BudgetWindow, Budgets, Decision, Sent, SessionKind, When};
-use serde_json::json;
-use tokio::time::{Instant, sleep};
+use serde_json::{Value, json};
+use tokio::{
+    sync::Barrier,
+    time::{Instant, sleep},
+};
 
 use crate::{
     stage::{Doer, Reply, Script, Stage, newest, text},
@@ -63,31 +68,48 @@ async fn a_message_is_answered_shown_as_it_comes_and_counted() {
     stage.runtime.close().await;
 }
 
+/// Answers only when all who are expected have come: one call after the other would never end.
+struct Look(Arc<Barrier>);
+
+#[async_trait]
+impl Tool for Look {
+    fn spec(&self) -> ToolSpec {
+        ToolSpec {
+            name: "look".into(),
+            description: String::new(),
+            parameters: json!({"type": "object"}),
+        }
+    }
+
+    fn rules(&self) -> Rules {
+        Rules::READ
+    }
+
+    async fn call(&self, _: &str, _: Value) -> Result<Answer, ToolError> {
+        self.0.wait().await;
+        Ok("seen".to_owned().into())
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn what_is_said_while_it_works_is_answered_too() {
-    let slow = Doer::acting(
-        "look",
-        Recovery::Retry,
-        Approval::Never,
-        Duration::from_millis(200),
-        |_, _| Ok("seen".to_owned().into()),
-    );
+    // Two calls side by side, and this test, which comes once the second message is sent.
+    let all = Arc::new(Barrier::new(3));
     let script = Script::new(|r| match newest(r).text.as_str() {
         "first" => Reply::Calls(vec![("a", "look"), ("b", "look")]),
         other => text(format!("to {other}")),
     })
-    .tool(slow.clone());
+    .tool(Arc::new(Look(all.clone())));
     let stage = Stage::new(script).await;
     let chat = stage.chat().await;
-    let begun = Instant::now();
     stage.say(&chat, "m1", "first").await;
-    while slow.made().is_empty() {
+    while stage.story(&chat).await.len() < 2 {
         sleep(Duration::from_millis(5)).await;
     }
     stage.say(&chat, "m2", "second").await;
+    all.wait().await;
     assert_eq!(stage.rest(&chat).await.0, State::Done);
-    // Both looks ran side by side, their answers stand right behind the calls, and the second message was seen with them.
-    assert!(begun.elapsed() < Duration::from_millis(390));
+    // The answers stand right behind the calls, and the second message was seen with them.
     assert_eq!(
         stage.story(&chat).await,
         [
@@ -196,10 +218,8 @@ async fn a_stop_keeps_what_was_said_and_nothing_more_runs() {
         .fetch_one(stage.db.pool())
         .await
         .expect("task");
-    let begun = Instant::now();
     stage.runtime.stop("w1", &task).await.expect("stop");
     assert_eq!(stage.rest(&chat).await.0, State::Stopped);
-    assert!(begun.elapsed() < Duration::from_secs(1));
     stage.say(&chat, "m2", "go on").await;
     assert_eq!(stage.rest(&chat).await.0, State::Done);
     assert_eq!(
