@@ -193,6 +193,8 @@ pub enum Mode {
     SearchesThenSays,
     /// Opens a page of an imported document, then says what the tool answered.
     ViewsPageThenSays,
+    /// Opens a picture of the conversation, then says what the tool answered.
+    ViewsFileThenSays,
     McpThenSays,
     /// Asks for `run_python`, then says what it answered.
     RunsPythonThenSays,
@@ -241,6 +243,8 @@ impl Model for Scripted {
                     "view_page",
                     json!({"source": "flowers/report.pdf", "page": 1}),
                 )
+            } else if self.mode == Mode::ViewsFileThenSays {
+                ("view_file", json!({"path": "/workspace/chart.png"}))
             } else if self.mode == Mode::McpThenSays {
                 ("mcp.library.hello", json!({"name": "Ada"}))
             } else if self.mode == Mode::ReadsSkillThenSays {
