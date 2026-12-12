@@ -1,10 +1,12 @@
 import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
+import babel from "@rolldown/plugin-babel";
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  // The React Compiler adds the memoising that would otherwise be written by hand.
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] }), tailwindcss()],
   base: "/",
   resolve: {
     alias: {

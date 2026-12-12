@@ -2,15 +2,7 @@ name: Rust
 
 # The Rust workspace (`rs/`). Only official actions are used (checkout, cache): a third-party action runs with our token.
 on:
-  pull_request:
-    paths: ["rs/**", "specs/agents/v1/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
-  push:
-    branches: [main]
-    paths: ["rs/**", "specs/agents/v1/**", "scripts/check-deps.py", ".github/workflows/rust.yml"]
-
-concurrency:
-  group: rust-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 permissions:
   contents: read
