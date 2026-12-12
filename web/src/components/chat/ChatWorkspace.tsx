@@ -15,6 +15,7 @@ import { Markdown } from "@/src/components/Markdown";
 import { AttachButton, FileChips, PickedChips, SentFiles, addPicked, useConversationFiles } from "./ConversationFiles";
 import { AudioPlayer } from "./AudioPlayer";
 import { HomeScreen } from "./HomeScreen";
+import { StreamedText } from "./StreamedText";
 import { ThreadSidebar } from "./ThreadSidebar";
 import { TokenRing } from "./TokenRing";
 import { ToolStep, type ToolStepItem } from "./ToolStep";
@@ -173,7 +174,10 @@ export function ChatWorkspace() {
           toast.error(formatProblem(res.error, "Could not open thread"));
           setDetail(null);
         } else if (res.data) {
-          setDetail(res.data);
+          // A conversation made a moment ago is fetched while still empty: what was just sent stays.
+          const loaded = res.data;
+          const answering = answeringRef.current === loaded.id;
+          setDetail((held) => (answering && held?.id === loaded.id ? held : loaded));
         }
       } finally {
         if (!cancelled) setLoadingThread(false);
@@ -478,7 +482,7 @@ export function ChatWorkspace() {
                     <ToolStep key={step.id} step={step} />
                   ))}
                   {live.text ? (
-                    <Markdown text={live.text} />
+                    <StreamedText text={live.text} />
                   ) : (
                     !live.error &&
                     live.tools.length === 0 && (
