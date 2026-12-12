@@ -1,4 +1,4 @@
-# Root entry points. The server is Rust (`rs/`), the console is React + Vite (`web/`), the document reader is Python on its own (`reader/`).
+# Root entry points. The server is Rust (`rs/`), the console is React + Vite (`web/`), the document reader is Python on its own (`services/reader/`).
 .PHONY: help spec lint test web check
 
 help:

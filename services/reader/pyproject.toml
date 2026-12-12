@@ -46,7 +46,6 @@ explicit = true
 paddlepaddle-gpu = { index = "paddle-cu130" }
 
 [tool.ruff]
-extend = "../pyproject.toml"
 target-version = "py313"
 
 [tool.ruff.lint.isort]

@@ -75,7 +75,7 @@ services:
   reader:
     build:
       context: ../../..
-      dockerfile: reader/Dockerfile
+      dockerfile: services/reader/Dockerfile
     image: loamz-reader:standalone
     <<: *secret-env
     command: ["uvicorn", "loamz.server.reader.app:app", "--host", "0.0.0.0", "--port", "8080"]

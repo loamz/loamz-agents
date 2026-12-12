@@ -1,4 +1,4 @@
-//! The Loamz document reader over HTTP (`reader/`: built-in PDF and Office reading, OCR): `POST /v1/extract` and `/v1/render`.
+//! The Loamz document reader over HTTP (`services/reader/`: built-in PDF and Office reading, OCR): `POST /v1/extract` and `/v1/render`.
 
 use std::time::Duration;
 

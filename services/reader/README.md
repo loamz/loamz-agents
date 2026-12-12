@@ -14,7 +14,7 @@ isolated worker processes with memory and time limits; run the service without o
 It runs on Python 3.13 (PaddlePaddle publishes no 3.14 wheel yet), so it is outside the uv workspace with its own lock:
 
 ```bash
-cd reader
+cd services/reader
 uv sync --extra test            # add --extra paddle (CPU) or --extra paddle-gpu for the OCR engines
 uv run pytest -n 4
 uv run uvicorn loamz.server.reader.app:app --port 8080
