@@ -41,13 +41,16 @@ export type EraseReport = components["schemas"]["EraseReport"];
 
 export const AGENTS_API_BASE = (import.meta.env.VITE_AGENTS_API ?? "").replace(/\/$/, "");
 
-export function createAgentsClient(token: string) {
-  return createClient<paths>({
-    baseUrl: AGENTS_API_BASE,
-    headers: {
-      Authorization: `Bearer ${token}`,
+/** `token` may be a function, asked at each request, for a client that outlives one token. */
+export function createAgentsClient(token: string | (() => string)) {
+  const client = createClient<paths>({ baseUrl: AGENTS_API_BASE });
+  client.use({
+    onRequest({ request }) {
+      request.headers.set("Authorization", `Bearer ${typeof token === "function" ? token() : token}`);
+      return request;
     },
   });
+  return client;
 }
 
 export type CatalogView = components["schemas"]["CatalogView"];

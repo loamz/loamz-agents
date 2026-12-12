@@ -35,7 +35,7 @@ export function AgentForm({
   onSubmit: (values: AgentFormValues) => Promise<void> | void;
   onCancel?: () => void;
 }) {
-  const { token, workspace, serverMe } = useAuth();
+  const { workspace, serverMe } = useAuth();
   const api = useAgentsApi();
   const standalone = Boolean(serverMe?.standalone);
 
@@ -53,7 +53,7 @@ export function AgentForm({
   const [catalogError, setCatalogError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!api || !token) return;
+    if (!api) return;
     let cancelled = false;
 
     void (async () => {
@@ -82,7 +82,7 @@ export function AgentForm({
     return () => {
       cancelled = true;
     };
-  }, [api, token, workspace, standalone]);
+  }, [api, workspace, standalone]);
 
   const toggleItem = (list: string[], value: string, checked: boolean) =>
     checked ? (list.includes(value) ? list : [...list, value]) : list.filter((x) => x !== value);

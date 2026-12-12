@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createAgentsClient, type MeInfo, type SpaceView } from "./api";
 import { runtimeConfig } from "./config";
 import { adoptHostColours, allowedHost } from "./hosts";
@@ -28,6 +28,8 @@ interface AuthState {
   serverMe: MeInfo | null;
   workspaces: SpaceView[];
   isWorkspaceAdmin: boolean;
+  /** One client for as long as the same person is signed in: screens reload for a new person, not a renewed token. */
+  api: ReturnType<typeof createAgentsClient> | null;
   error: string | null;
   signIn: () => void;
   signOut: () => void;
@@ -36,6 +38,9 @@ interface AuthState {
 }
 
 const AuthContext = createContext<AuthState | null>(null);
+
+/** The token of the one signed-in session, as last renewed. Read when a request is made. */
+let latestToken = "";
 
 function decodeClaims(token: string): Record<string, unknown> {
   try {
@@ -115,7 +120,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [workspace, setWorkspaceState] = useState<string>(initialStandaloneWorkspace);
   const [serverMe, setServerMe] = useState<MeInfo | null>(null);
   const [workspaces, setWorkspaces] = useState<SpaceView[]>([]);
-  const [workspaceLoadedForToken, setWorkspaceLoadedForToken] = useState<string | null>(null);
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [isWorkspaceAdmin, setIsWorkspaceAdmin] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const hostOriginRef = useRef<string | null>(null);
@@ -226,7 +231,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (cancelled) return;
       if (!meRes.data) {
         setError("The Agents server did not accept this sign-in.");
-        setWorkspaceLoadedForToken(token);
+        setLoadedFor(meFromToken(token).user);
         return;
       }
       if (meRes.data.standalone) {
@@ -242,7 +247,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (!cancelled) {
         setServerMe(meRes.data);
-        setWorkspaceLoadedForToken(token);
+        setLoadedFor(meFromToken(token).user);
       }
     })();
     return () => {
@@ -250,7 +255,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [token, workspace, setWorkspace]);
 
-  const workspaceReady = !token || workspaceLoadedForToken === token;
+  // Whose token it is. A renewal changes the token and not the person, and must leave the screen as it is.
+  const person = token ? meFromToken(token).user : null;
+  const workspaceReady = !person || loadedFor === person;
+
+  useLayoutEffect(() => {
+    latestToken = token ?? "";
+  }, [token]);
+  const api = useMemo(() => (person === null ? null : createAgentsClient(() => latestToken)), [person]);
 
   const effectiveServerMe = token ? serverMe : null;
   const effectiveWorkspaces = useMemo(() => (token ? workspaces : []), [token, workspaces]);
@@ -307,13 +319,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       serverMe: effectiveServerMe,
       workspaces: effectiveWorkspaces,
       isWorkspaceAdmin: effectiveIsAdmin,
+      api,
       error,
       signIn,
       signOut,
       setWorkspace,
       refreshWorkspaces,
     }),
-    [ready, workspaceReady, framed, token, workspace, me, effectiveServerMe, effectiveWorkspaces, effectiveIsAdmin, error, signIn, signOut, setWorkspace, refreshWorkspaces],
+    [ready, workspaceReady, framed, token, workspace, me, effectiveServerMe, effectiveWorkspaces, effectiveIsAdmin, api, error, signIn, signOut, setWorkspace, refreshWorkspaces],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -326,6 +339,5 @@ export function useAuth(): AuthState {
 }
 
 export function useAgentsApi() {
-  const { token } = useAuth();
-  return useMemo(() => (token ? createAgentsClient(token) : null), [token]);
+  return useAuth().api;
 }
