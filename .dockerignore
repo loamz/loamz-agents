@@ -1,4 +1,4 @@
-# Build context is the repository root for every image (rs/Dockerfile, reader/Dockerfile): keep it small and free of secrets.
+# Build context is the repository root for every image (rs/Dockerfile, services/reader/Dockerfile): keep it small and free of secrets.
 .git
 .github
 .claude

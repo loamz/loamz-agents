@@ -1,4 +1,4 @@
-//! The Rust adapter against the real document reader (`reader/`), over the fixtures it ships. Run with the service up:
+//! The Rust adapter against the real document reader (`services/reader/`), over the fixtures it ships. Run with the service up:
 //! `LOAMZ_TEST_READER_URL=http://127.0.0.1:8002 cargo test -p loamz-agents-providers --test it reader -- --include-ignored`
 #![allow(clippy::expect_used)]
 
@@ -7,7 +7,7 @@ use loamz_agents_providers::HttpReader;
 
 fn fixture(name: &str) -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../reader/tests/fixtures")
+        .join("../../../services/reader/tests/fixtures")
         .join(name);
     std::fs::read(&path).expect("fixture")
 }

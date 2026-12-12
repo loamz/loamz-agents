@@ -49,8 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - name: pip-audit against reader/uv.lock
-        working-directory: reader
+      - name: pip-audit against services/reader/uv.lock
+        working-directory: services/reader
         run: |
           uv export --frozen --all-extras --no-hashes --no-emit-project -o /tmp/requirements.txt
           # paddlepaddle-gpu comes from Paddle's own package index, not PyPI, so pip-audit cannot look it up.

@@ -119,7 +119,7 @@ curl -N -X POST "http://localhost:8001/api/v1/workspaces/${WS}/threads/${THREAD_
 ```sh
 cd rs && cargo run --bin loamz-agents                                   # Rust server
 cd web && pnpm install && pnpm dev                                      # Vite console (:3001)
-cd reader && uv sync --extra test && uv run uvicorn loamz.server.reader.app:app --port 8080  # Reader (optional)
+cd services/reader && uv sync --extra test && uv run uvicorn loamz.server.reader.app:app --port 8080  # Reader (optional)
 ```
 
 Run all checks or regenerate the OpenAPI spec:
@@ -127,7 +127,7 @@ Run all checks or regenerate the OpenAPI spec:
 ```sh
 make check    # Rust + console checks
 make spec     # Regenerate specs/agents/v1/openapi.yaml
-(cd reader && uv run pytest -q)
+(cd services/reader && uv run pytest -q)
 ```
 
 More in [`docs/standards.md`](docs/standards.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`SECURITY.md`](SECURITY.md), and [`SUPPORT.md`](SUPPORT.md).
