@@ -10,24 +10,12 @@
     clippy::unnecessary_literal_bound
 )]
 
+use crate::db;
 use loamz_agents_kernel::{Message, Role, ToolCall, Usage};
 use loamz_agents_stores::{
     Agents, Audit, Busy, Db, Finished, NewVersion, RunAgent, Saved, Threads,
 };
 use serde_json::json;
-
-async fn db() -> Db {
-    if let Ok(url) = std::env::var("LOAMZ_TEST_POSTGRES") {
-        return Db::connect_scratch(&url).await.expect("connect");
-    }
-    let dir = std::env::temp_dir().join(format!("loamz-agents-test-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
-    // Tests run at once and two can read the same time from the clock, so the name is random.
-    let file = dir.join(format!("{}.db", uuid::Uuid::new_v4()));
-    Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
-        .await
-        .expect("connect")
-}
 
 async fn threads() -> Threads {
     Threads::new(db().await)

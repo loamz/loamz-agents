@@ -2,22 +2,10 @@
 //! `PostgreSQL` (`LOAMZ_TEST_POSTGRES`).
 #![allow(clippy::expect_used)]
 
+use crate::db;
 use loamz_agents_stores::{
-    Agents, Audit, BudgetWindow, Budgets, Busy, Db, NewVersion, RunAgent, Saved, Threads,
+    Agents, Audit, BudgetWindow, Budgets, Busy, NewVersion, RunAgent, Saved, Threads,
 };
-
-async fn db() -> Db {
-    if let Ok(url) = std::env::var("LOAMZ_TEST_POSTGRES") {
-        return Db::connect_scratch(&url).await.expect("connect");
-    }
-    let dir = std::env::temp_dir().join(format!("loamz-agents-concurrent-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
-    // Tests run at once and two can read the same time from the clock, so the name is random.
-    let file = dir.join(format!("{}.db", uuid::Uuid::new_v4()));
-    Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
-        .await
-        .expect("connect")
-}
 
 const AT_ONCE: usize = 24;
 

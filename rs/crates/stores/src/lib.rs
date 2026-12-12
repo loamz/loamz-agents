@@ -16,6 +16,7 @@ mod imports;
 mod installs;
 mod knowledge;
 mod skills;
+mod tasks;
 mod threads;
 mod workflows;
 
@@ -33,6 +34,7 @@ pub use imports::{ImportJob, Imports, Progress};
 pub use installs::{Install, Installs};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
+pub use tasks::{NewTask, Tasks};
 pub use threads::{
     Busy, Deletion, Event, Finished, MessageFile, RunAgent, RunStart, Said, StoredMessage,
     TERMINAL, Thread, Threads,
