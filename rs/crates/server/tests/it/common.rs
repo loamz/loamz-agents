@@ -18,6 +18,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+use aws_lc_rs::{
+    encoding::{AsDer, Pkcs8V1Der},
+    rsa::{KeyPair, KeySize},
+    signature::KeyPair as _,
+};
 use axum::{
     Json,
     extract::{Path as UrlPath, State as UrlState},
@@ -29,7 +34,10 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
+};
 use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use loamz_agents_kernel::{
@@ -51,7 +59,6 @@ use loamz_agents_stores::{
     Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Feed, Identities, Knowledge, Threads,
     Workflows,
 };
-use rsa::{RsaPrivateKey, pkcs1::EncodeRsaPrivateKey, traits::PublicKeyParts};
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tower::ServiceExt;
@@ -65,26 +72,28 @@ struct Keys {
     jwks: String,
 }
 
+fn pem(key: &KeyPair) -> String {
+    let der = AsDer::<Pkcs8V1Der>::as_der(key).expect("der");
+    format!(
+        "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+        STANDARD.encode(der.as_ref())
+    )
+}
+
 fn keys() -> &'static Keys {
     static KEYS: OnceLock<Keys> = OnceLock::new();
     KEYS.get_or_init(|| {
-        let mut rng = rand::thread_rng();
-        let good = RsaPrivateKey::new(&mut rng, 2048).expect("key");
-        let other = RsaPrivateKey::new(&mut rng, 2048).expect("key");
+        let good = KeyPair::generate(KeySize::Rsa2048).expect("key");
+        let other = KeyPair::generate(KeySize::Rsa2048).expect("key");
+        let public = good.public_key();
         let jwks = json!({"keys": [{
             "kty": "RSA", "kid": "k1", "use": "sig", "alg": "RS256",
-            "n": URL_SAFE_NO_PAD.encode(good.n().to_bytes_be()),
-            "e": URL_SAFE_NO_PAD.encode(good.e().to_bytes_be()),
+            "n": URL_SAFE_NO_PAD.encode(public.modulus().big_endian_without_leading_zero()),
+            "e": URL_SAFE_NO_PAD.encode(public.exponent().big_endian_without_leading_zero()),
         }]});
         Keys {
-            good_pem: good
-                .to_pkcs1_pem(rsa::pkcs8::LineEnding::LF)
-                .expect("pem")
-                .to_string(),
-            other_pem: other
-                .to_pkcs1_pem(rsa::pkcs8::LineEnding::LF)
-                .expect("pem")
-                .to_string(),
+            good_pem: pem(&good),
+            other_pem: pem(&other),
             jwks: jwks.to_string(),
         }
     })

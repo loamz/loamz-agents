@@ -10,6 +10,9 @@ why = "streams written as plain async code"
 [async-trait]
 backed_by = "dtolnay (the author of serde and thiserror)"
 why = "async methods in traits we hold as objects"
+[aws-lc-rs]
+backed_by = "AWS; already the cryptography under rustls and jsonwebtoken here"
+why = "test keys only (dev)"
 [axum]
 backed_by = "tokio-rs (the Tokio project)"
 why = "the HTTP server"
@@ -37,15 +40,9 @@ why = "filling a workflow step's prompt from input and earlier answers"
 [petgraph]
 backed_by = "the petgraph organisation (release team), 640M downloads"
 why = "checking that a workflow's steps have no cycle"
-[rand]
-backed_by = "rust-random (the Rust Random project)"
-why = "test keys only (dev)"
 [reqwest]
 backed_by = "hyperium ecosystem, maintained by the author of hyper"
 why = "every outgoing HTTP call: the model, Keycloak, Loamz Data"
-[rsa]
-backed_by = "RustCrypto"
-why = "test keys only (dev); not in any shipped binary"
 [serde]
 backed_by = "serde-rs"
 why = "reading and writing JSON"
