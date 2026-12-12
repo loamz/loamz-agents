@@ -2,9 +2,9 @@
 name: project-planning
 description: Project planning skill for breaking down work into milestones, estimating scope, and creating structured implementation plans.
 version: "1.0"
-license: MIT
+license: Apache-2.0
 metadata:
-  author: agent-framework
+  author: Loamz
 ---
 
 # Project Planning Skill

@@ -10,11 +10,13 @@ RUN pnpm build
 
 FROM rust:1.95-slim-bookworm AS build
 WORKDIR /src
+RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 # The server holds its API description to the committed one at compile time.
 COPY specs/agents/v1 specs/agents/v1
 COPY rs rs
 WORKDIR /src/rs
-RUN cargo build --locked --release -p loamz-agents-server --no-default-features --features postgres
+RUN cargo build --locked --release -p loamz-agents-server --no-default-features --features postgres \
+    && python3 notices.py > /src/THIRD-PARTY-NOTICES.txt
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/* \
@@ -22,6 +24,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && mkdir -p /data/files && chown 10001 /data/files
 COPY --from=build /src/rs/target/release/loamz-agents /usr/local/bin/loamz-agents
 COPY --from=console /src/web/out /usr/share/loamz-agents/console
+COPY LICENSE NOTICE /usr/share/doc/loamz-agents/
+COPY --from=build /src/THIRD-PARTY-NOTICES.txt /usr/share/doc/loamz-agents/
 USER 10001
 ENV LOAMZ_AGENTS_LISTEN=0.0.0.0:8001 LOAMZ_AGENTS_CONSOLE_DIR=/usr/share/loamz-agents/console
 EXPOSE 8001

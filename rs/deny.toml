@@ -10,7 +10,7 @@ features = ["postgres"]
 [advisories]
 # A crate the maintainers have given up on is as much a risk as a bug: unmaintained crates fail the check too.
 unmaintained = "all"
-# Nothing is ignored. (RUSTSEC-2023-0071, the Marvin attack on `rsa`, is in a test-only crate that the production graph above leaves out.)
+# Nothing is ignored.
 
 [licenses]
 allow = ["Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MPL-2.0", "Unicode-3.0", "Zlib", "CDLA-Permissive-2.0", "Apache-2.0 WITH LLVM-exception"]
