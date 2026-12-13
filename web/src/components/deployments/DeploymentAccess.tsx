@@ -1,3 +1,5 @@
+import { useAuth, useAgentsApi } from "@/src/lib/auth";
+import { accessLabels } from "./accessLabels";
 import { useCallback, useState } from "react";
 import { Button, Select, Checkbox, SettingGroup, SettingRow, confirmAction } from "@/src/design";
 import type { AgentDetail } from "@/src/lib/api";
@@ -72,22 +74,34 @@ function Approved({ access }: { access?: Access | null }) {
 
 function Review({ version, deployment, actions }: DetailProps & { version: number }) {
   const { api } = actions;
+  const client = useAgentsApi();
+  const { workspace } = useAuth();
   const result = useDeploymentRead(
-    useCallback(() => api.proposal(deployment.id, version), [api, deployment.id, version]),
+    useCallback(async () => {
+      const proposal = await api.proposal(deployment.id, version);
+      const labels = client ? await accessLabels(client, workspace, proposal) : new Map<string, string>();
+      return { proposal, labels };
+    }, [api, deployment.id, version, client, workspace]),
   );
   if (result.error) return <LoadError message={result.error} retry={result.reload} />;
   if (!result.data) return <p role="status">Loading access…</p>;
   return (
     <AccessForm
       key={deployment.access?.approved_ms ?? 0}
-      proposal={result.data}
+      proposal={result.data.proposal}
+      labels={result.data.labels}
       deployment={deployment}
       actions={actions}
     />
   );
 }
 
-function AccessForm({ proposal, deployment, actions }: DetailProps & { proposal: Proposal }) {
+function AccessForm({
+  proposal,
+  deployment,
+  actions,
+  labels,
+}: DetailProps & { proposal: Proposal; labels: Map<string, string> }) {
   const [access, setAccess] = useState(() => selection(proposal, deployment.access));
   const approve = async () => {
     if (
@@ -135,6 +149,8 @@ function AccessForm({ proposal, deployment, actions }: DetailProps & { proposal:
       )}
       <Choices
         title="Knowledge"
+        names={labels}
+        prefix="knowledge"
         items={proposal.knowledge}
         chosen={access.knowledge}
         update={(knowledge) => setAccess({ ...access, knowledge })}
@@ -148,6 +164,8 @@ function AccessForm({ proposal, deployment, actions }: DetailProps & { proposal:
       {Object.entries(proposal.connections).map(([name, parts]) => (
         <Choices
           key={name}
+          names={labels}
+          prefix={name}
           title={name === "loamz-data" ? "Loamz Data catalogs" : name}
           items={parts}
           chosen={access.connections[name] ?? []}
@@ -165,11 +183,15 @@ function AccessForm({ proposal, deployment, actions }: DetailProps & { proposal:
 
 function Choices({
   title,
+  names,
+  prefix,
   items,
   chosen,
   update,
 }: {
   title: string;
+  names?: Map<string, string>;
+  prefix?: string;
   items: string[];
   chosen: string[];
   update: (next: string[]) => void;
@@ -180,7 +202,15 @@ function Choices({
       {items.map((item) => (
         <Checkbox
           key={item}
-          label={item}
+          label={
+            names?.has(prefix + "/" + item) ? (
+              <>
+                {names.get(prefix + "/" + item)} <span className="font-mono text-2xs">· {item}</span>
+              </>
+            ) : (
+              item
+            )
+          }
           className="break-all px-3 py-2"
           checked={chosen.includes(item)}
           onChange={() => update(toggle(chosen, item))}

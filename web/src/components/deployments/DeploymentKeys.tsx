@@ -9,11 +9,13 @@ import {
   confirmAction,
   toast,
 } from "@/src/design";
+import { useAuth } from "@/src/lib/auth";
 import { formatTime } from "@/src/lib/api";
 import type { DetailProps } from "./useDeployment";
 import { CopyValue } from "./CopyValue";
 
 export function DeploymentKeys({ deployment, actions }: DetailProps) {
+  const { serverMe } = useAuth();
   const [secret, setSecret] = useState("");
   const { keys, id } = deployment;
   const { api, run, busy, reload } = actions;
@@ -21,7 +23,11 @@ export function DeploymentKeys({ deployment, actions }: DetailProps) {
     return run(async () => {
       const issued = await api.addKey(id);
       setSecret(issued.key);
-      await reload();
+      const { id: keyId, created_ms, last4 } = issued;
+      actions.setData({
+        ...deployment,
+        keys: [...keys, { id: keyId, created_ms, last4, created_by: serverMe?.subject ?? "", last_used_ms: 0 }],
+      });
     });
   }
   async function revoke(key: string, last4: string) {

@@ -1,11 +1,11 @@
-import {CheckCircle2,Circle} from "lucide-react";
+import { CheckCircle2, Circle } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, SettingGroup, SettingRow, confirmAction, toast } from "@/src/design";
 import { formatTime } from "@/src/lib/api";
 import type { DetailProps } from "./useDeployment";
 import { CopyValue } from "./CopyValue";
 
-type Props = DetailProps & { endpoint: string; back: () => void; navigate: (tab:string) => void };
+type Props = DetailProps & { endpoint: string; back: () => void; navigate: (tab: string) => void };
 const reasons: Record<string, string> = {
   switched_off: "Switched off",
   access_withdrawn: "Access withdrawn",
@@ -30,55 +30,111 @@ export function DeploymentOverview({ deployment, actions, endpoint, back, naviga
       return;
     await save(() => api.update(id, { on: !on }), on ? "Deployment switched off" : "Deployment switched on");
   }
-const reason=reasons[off_reason??""]??(access?"Ready to switch on":"Waiting for approval");
-return <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(17rem,36%)]">
-<div className="min-w-0 space-y-4">
-<div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
- <div className="flex-1 basis-52"><h3 className="text-sm font-semibold">{on?"Serving v"+access?.version:reason}</h3>
- <p className="mt-1 text-xs leading-relaxed text-muted">{access?"Approved by "+access.approved_by+" · "+formatTime(access.approved_ms):"An administrator chooses a version and the data your customers can access."}</p></div>
- {!access&&allowed.approve&&<Button variant="primary" onClick={()=>navigate("access")}>Review access</Button>}
- {access&&allowed.change&&off_reason!=="agent_deleted"&&<Button variant={on?"secondary":"primary"} disabled={busy} onClick={toggle}>{on?"Switch off":"Switch on"}</Button>}
-</div>
-<div className="space-y-1.5"><h3 className="text-sm font-semibold">AG-UI endpoint</h3><CopyValue value={endpoint} label="endpoint"/></div>
- {allowed.change&&<details className="text-sm"><summary className="cursor-pointer font-medium">Deployment settings</summary>
-          <form
-            className="flex flex-wrap items-end gap-2 p-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save(() => api.update(id, { name: name.trim() }), "Deployment renamed");
-            }}
-          >
-            <label className="min-w-0 flex-1 basis-48 space-y-1 text-xs font-medium">
-              Name
-              <Input value={name} required maxLength={80} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <Button type="submit" disabled={busy || !name.trim() || name.trim() === deployment.name}>
-              Rename
+  const reason = reasons[off_reason ?? ""] ?? (access ? "Ready to switch on" : "Waiting for approval");
+  return (
+    <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(17rem,36%)]">
+      <div className="min-w-0 space-y-4">
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
+          <div className="flex-1 basis-52">
+            <h3 className="text-sm font-semibold">{on ? "Serving v" + access?.version : reason}</h3>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              {access
+                ? "Approved by " + access.approved_by + " · " + formatTime(access.approved_ms)
+                : "An administrator chooses a version and the data your customers can access."}
+            </p>
+          </div>
+          {!access && allowed.approve && (
+            <Button variant="primary" onClick={() => navigate("access")}>
+              Review access
             </Button>
-          </form>
+          )}
+          {access && allowed.change && off_reason !== "agent_deleted" && (
+            <Button variant={on ? "secondary" : "primary"} disabled={busy} onClick={toggle}>
+              {on ? "Switch off" : "Switch on"}
+            </Button>
+          )}
+        </div>
+        <div className="space-y-1.5">
+          <h3 className="text-sm font-semibold">AG-UI endpoint</h3>
+          <CopyValue value={endpoint} label="endpoint" />
+        </div>
+        {allowed.change && (
+          <details className="text-sm">
+            <summary className="cursor-pointer font-medium">Deployment settings</summary>
+            <form
+              className="flex flex-wrap items-end gap-2 p-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save(() => api.update(id, { name: name.trim() }), "Deployment renamed");
+              }}
+            >
+              <label className="min-w-0 flex-1 basis-48 space-y-1 text-xs font-medium">
+                Name
+                <Input value={name} required maxLength={80} onChange={(e) => setName(e.target.value)} />
+              </label>
+              <Button type="submit" disabled={busy || !name.trim() || name.trim() === deployment.name}>
+                Rename
+              </Button>
+            </form>
 
-{allowed.delete&&<Removal deployment={deployment} actions={actions} back={back}/>}</details>}
-</div>
-<Setup deployment={deployment} navigate={navigate}/>
-</div>
+            {allowed.delete && <Removal deployment={deployment} actions={actions} back={back} />}
+          </details>
+        )}
+      </div>
+      <Setup deployment={deployment} navigate={navigate} />
+    </div>
+  );
 }
 
-function Setup({deployment,navigate}:Pick<Props,"deployment"|"navigate">){
- const {access,keys,state,allowed}=deployment;
- const steps=[
- {label:access?"Version "+access.version+" approved":"Approve a version",done:!!access,tab:"access"},
- ...(allowed.keys?[{label:keys.length?"API key created":"Create an API key",done:keys.length>0,tab:"access"}]:[]),
- {label:state==="on"?"Deployment on":"Switch on",done:state==="on"},
- ...(allowed.keys?[{label:keys.some(k=>k.last_used_ms)?"App connected":"Send a test request",done:keys.some(k=>k.last_used_ms),tab:"integration"}]:[])
- ];
- return <section className="rounded-xl border border-border bg-card px-4 py-3">
- <h3 className="flex items-center justify-between text-sm font-semibold">Setup<span className="text-xs font-normal text-muted">{steps.filter(step=>step.done).length} of {steps.length}</span></h3>
- <ol className="my-2 space-y-1">{steps.map(step=><li key={step.label} className="flex items-center gap-2 py-1 text-xs">
- {step.done?<CheckCircle2 className="text-success"/>:<Circle className="text-muted"/>}
- {step.tab?<button className="cursor-pointer text-left hover:underline" onClick={()=>navigate(step.tab!)}>{step.label}</button>:step.label}
- </li>)}</ol>
- <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted">Publishing a draft won’t change this deployment. Choose a new version in Access.</p>
- </section>
+function Setup({ deployment, navigate }: Pick<Props, "deployment" | "navigate">) {
+  const { access, keys, state, allowed } = deployment;
+  const steps = [
+    {
+      label: access ? "Version " + access.version + " approved" : "Approve a version",
+      done: !!access,
+      tab: "access",
+    },
+    ...(allowed.keys
+      ? [{ label: keys.length ? "API key created" : "Create an API key", done: keys.length > 0, tab: "access" }]
+      : []),
+    { label: state === "on" ? "Deployment on" : "Switch on", done: state === "on" },
+    ...(allowed.keys
+      ? [
+          {
+            label: keys.some((k) => k.last_used_ms) ? "First request received" : "Send a test request",
+            done: keys.some((k) => k.last_used_ms),
+            tab: "integration",
+          },
+        ]
+      : []),
+  ];
+  return (
+    <section className="rounded-xl border border-border bg-card px-4 py-3">
+      <h3 className="flex items-center justify-between text-sm font-semibold">
+        Setup
+        <span className="text-xs font-normal text-muted">
+          {steps.filter((step) => step.done).length} of {steps.length}
+        </span>
+      </h3>
+      <ol className="my-2 space-y-1">
+        {steps.map((step) => (
+          <li key={step.label} className="flex items-center gap-2 py-1 text-xs">
+            {step.done ? <CheckCircle2 className="text-success" /> : <Circle className="text-muted" />}
+            {step.tab ? (
+              <button className="cursor-pointer text-left hover:underline" onClick={() => navigate(step.tab!)}>
+                {step.label}
+              </button>
+            ) : (
+              step.label
+            )}
+          </li>
+        ))}
+      </ol>
+      <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted">
+        Publishing a draft won’t change this deployment. Choose a new version in Access.
+      </p>
+    </section>
+  );
 }
 
 function Removal({ deployment, actions, back }: DetailProps & { back: () => void }) {

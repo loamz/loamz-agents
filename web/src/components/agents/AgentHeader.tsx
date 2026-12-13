@@ -7,12 +7,19 @@ interface AgentHeaderProps {
   detail: AgentDetail;
   onTry: () => void;
   testing: boolean;
- managing:boolean;
+  managing: boolean;
   handlePublish: (version: number) => Promise<void>;
   handleDelete: () => Promise<void>;
 }
 
-export function AgentHeader({ detail, onTry, testing, managing, handlePublish, handleDelete }: AgentHeaderProps) {
+export function AgentHeader({
+  detail,
+  onTry,
+  testing,
+  managing,
+  handlePublish,
+  handleDelete,
+}: AgentHeaderProps) {
   const router = useRouter();
   const draft = detail.mine && detail.latest_version > detail.published_version;
   return (

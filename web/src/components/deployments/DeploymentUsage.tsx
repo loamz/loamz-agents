@@ -61,7 +61,7 @@ function Activity({ deployment, actions }: DetailProps) {
 }
 
 function History({ days }: { days: Usage["days"] }) {
-  const midnight = Math.floor(Date.now() / day) * day;
+  const [midnight] = useState(() => Math.floor(Date.now() / day) * day);
   const counts = new Map(days.map((row) => [row.day_ms, row.tokens]));
   const peak = Math.max(1, ...counts.values());
   return (
@@ -82,7 +82,9 @@ function History({ days }: { days: Usage["days"] }) {
               <div className="flex h-24 w-3/5 max-w-16 items-end rounded-t-md bg-badge">
                 <div className="w-full rounded-t-md bg-accent" style={{ height: (count / peak) * 100 + "%" }} />
               </div>
-              <span className="text-muted" title={new Date(timestamp).toISOString().slice(0,10)}>{i === 6 ? "Today" : date.format(timestamp)}</span>
+              <span className="text-muted" title={new Date(timestamp).toISOString().slice(0, 10)}>
+                {i === 6 ? "Today" : date.format(timestamp)}
+              </span>
             </li>
           );
         })}

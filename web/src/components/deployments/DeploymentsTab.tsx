@@ -1,28 +1,38 @@
-import {useRouter,useSearchParams} from "@/src/lib/router";
+import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useState } from "react";
 import { ChevronRight, Plus, Globe } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogFooter, Input, PageEmpty } from "@/src/design";
 import type { AgentDetail } from "@/src/lib/api";
 import { useAuth } from "@/src/lib/auth";
 import { LoadError } from "../LoadError";
-import { useDeploymentApi, type DeploymentApi, type Deployment } from "./api";
+import { useDeploymentApi, type DeploymentApi } from "./api";
 import { useAction, useDeploymentRead } from "./useDeployment";
 import { DeploymentDetail, StateBadge } from "./DeploymentDetail";
 
 export function DeploymentsTab({ agent }: { agent: AgentDetail }) {
   const api = useDeploymentApi();
   const { workspace, isWorkspaceAdmin } = useAuth();
-const router=useRouter();
- const id=useSearchParams().get("deployment");
- const list="/agents?"+new URLSearchParams({id:agent.id,tab:"deployments"});
- if(!api)return null;
- if(id)return <DeploymentDetail key={JSON.stringify([workspace,agent.id,id])} api={api} id={id} agent={agent} back={()=>router.replace(list)}/>;
+  const router = useRouter();
+  const id = useSearchParams().get("deployment");
+  const list = "/agents?" + new URLSearchParams({ id: agent.id, tab: "deployments" });
+  if (!api) return null;
+  if (id)
+    return (
+      <DeploymentDetail
+        key={JSON.stringify([workspace, agent.id, id])}
+        api={api}
+        id={id}
+        agent={agent}
+        back={() => router.replace(list)}
+      />
+    );
   return (
     <Deployments
       key={JSON.stringify([workspace, agent.id])}
       agent={agent}
       api={api}
-      canCreate={agent.mine || isWorkspaceAdmin} setId={id=>router.push(list+"&deployment="+encodeURIComponent(id))}
+      canCreate={agent.mine || isWorkspaceAdmin}
+      setId={(id) => router.push(list + "&deployment=" + encodeURIComponent(id))}
     />
   );
 }
@@ -31,11 +41,10 @@ interface Props {
   agent: AgentDetail;
   api: DeploymentApi;
   canCreate: boolean;
- setId:(id:string)=>void;
+  setId: (id: string) => void;
 }
 
-function Deployments({ agent, api, canCreate,setId }: Props) {
-
+function Deployments({ agent, api, canCreate, setId }: Props) {
   const [creating, setCreating] = useState(false);
   const list = useDeploymentRead(useCallback(() => api.list(agent.id), [agent.id, api]));
   if (list.error) return <LoadError message={list.error} retry={list.reload} />;
@@ -78,7 +87,8 @@ function Deployments({ agent, api, canCreate,setId }: Props) {
         </section>
       ) : (
         <PageEmpty icon={Globe} title="Use this agent in your app" action={create}>
-          Choose a version, approve what customers can access and connect your server with an API key. Publishing a new draft won’t change a deployment.
+          Choose a version, approve what customers can access and connect your server with an API key.
+          Publishing a new draft won’t change a deployment.
         </PageEmpty>
       )}
       {creating && (
