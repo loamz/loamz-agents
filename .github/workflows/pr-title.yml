@@ -11,7 +11,7 @@ jobs:
     name: Conventional commit title
     runs-on: ubuntu-latest
     steps:
-      - name: type(scope)!: subject, and the subject does not begin with a capital
+      - name: Check the title
         env:
           # Through the environment, never in the script itself: a title is written by anybody.
           TITLE: ${{ github.event.pull_request.title }}
