@@ -38,8 +38,7 @@ async fn a_call_without_a_valid_token_is_refused_as_a_problem() {
 }
 
 #[tokio::test]
-async fn someone_who_does_not_belong_to_the_workspace_finds_nothing_and_the_token_is_exchanged_for_data()
- {
+async fn someone_who_does_not_belong_to_the_workspace_finds_nothing() {
     let s = server(None).await;
     let dave = token("dave");
     for (method, path) in [
@@ -76,21 +75,12 @@ async fn someone_who_does_not_belong_to_the_workspace_finds_nothing_and_the_toke
         .status,
         StatusCode::OK
     );
-    let forms = s.exchanges.lock().expect("lock").clone();
-    let form = forms.first().expect("an exchange");
-    assert_eq!(
-        form["grant_type"],
-        "urn:ietf:params:oauth:grant-type:token-exchange"
-    );
-    assert_eq!(form["audience"], "loamz-data");
-    assert_eq!(form["client_id"], "loamz-agents");
-    assert!(!form["subject_token"].is_empty());
 }
 
 const A: &str = "/api/v1/workspaces/w1/agents";
 
 fn definition() -> serde_json::Value {
-    json!({"name": "analyst", "instructions": "You answer questions about sales.", "tools": ["query"], "catalogs": ["c1"]})
+    json!({"name": "analyst", "instructions": "You answer questions about sales.", "tools": ["loamz-data.query"], "connections": {"loamz-data": ["c1"]}})
 }
 
 #[tokio::test]
@@ -108,7 +98,7 @@ async fn an_agent_is_made_versioned_published_and_seen_by_the_workspace_only_whe
         json!({"name": "", "instructions": "x"}),
         json!({"name": "a", "instructions": ""}),
         json!({"name": "a", "instructions": "x", "tools": ["rm"]}),
-        json!({"name": "a", "instructions": "x", "catalogs": ["a,b"]}),
+        json!({"name": "a", "instructions": "x", "connections": {"loamz-data": ["a,b"]}}),
     ] {
         assert_eq!(
             s.call("POST", A, Some(&ana), Some(bad)).await.status,

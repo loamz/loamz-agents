@@ -130,9 +130,9 @@ The model provider's tokens per minute is the first limit we hit. So admission h
 ## 7. Core and add-ons
 ```
  rs/crates (core) ---> rs/crates/integration (contract) <--- rs/integrations/
-                                                             loamz-data | mcp | exa | docling
+                                                             loamz-data | mcp | exa | document-reader
 ```
-The core never imports an add-on. Agents always keeps its own workspaces, members and files. An admin links a workspace to Loamz Data, which still checks every read. An add-on registers only what it offers: tools, files, events, a document reader or search.
+The core never imports an add-on; only the program (`rs/app`) names them, and it also builds with none. Agents always keeps its own workspaces, members and files. An admin links a workspace to Loamz Data, which still checks every read. An add-on offers only what it has: a kind of connection (its tools, files and events), a document reader or web search.
 
 ## 8. One way to do each thing
 **The rule:** one door for each job, any engine behind it. Choice is welcome (R2, RustFS or a folder); two ways to reach the same thing are not.

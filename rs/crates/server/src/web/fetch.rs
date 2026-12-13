@@ -2,13 +2,14 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use loamz_agents_kernel::{Tool, ToolError, ToolSpec};
+use loamz_agents_outbound::{BodyError, read_body};
 use reqwest::{StatusCode, Url, header};
 use scraper::{ElementRef, Html, Node};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
-use super::{BodyError, TIMEOUT, body, credentials};
+use super::{MAX_PAGE_BYTES, TIMEOUT, credentials};
 
 const MAX_URL: usize = 4096;
 const MAX_REDIRECTS: usize = 3;
@@ -163,10 +164,12 @@ async fn read_page(response: reqwest::Response) -> Result<(Vec<u8>, bool), Error
         "text/plain" | "text/markdown" => false,
         _ => return Err(Error::Type),
     };
-    let bytes = body(response).await.map_err(|e| match e {
-        BodyError::TooLarge => Error::TooLarge,
-        BodyError::Unavailable => Error::Unavailable,
-    })?;
+    let bytes = read_body(response, MAX_PAGE_BYTES)
+        .await
+        .map_err(|e| match e {
+            BodyError::TooLarge => Error::TooLarge,
+            BodyError::Unavailable => Error::Unavailable,
+        })?;
     Ok((bytes, html))
 }
 

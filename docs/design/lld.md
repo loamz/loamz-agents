@@ -27,11 +27,14 @@ The tables, types and rules behind [the high-level design](hld.md).
  rs/crates/workflows/src/    the graph: ready, blocked, outcome, upstream_steps (kept)
  rs/crates/stores/src/       tasks/, sessions/, workflows/ (runs, steps), approvals.rs, events.rs, imports.rs
  rs/crates/server/src/       work.rs starts one executor per kind: sessions/agent.rs (chats and workflow steps),
-                             knowledge/import.rs (files)
+                             knowledge/import.rs (files). connections/: a workspace's connections and their secrets
+ rs/crates/integration/src/  the contract: all that the server and an add-on know of each other
+ rs/integrations/            loamz-data, mcp, exa, document-reader: one crate each, behind the contract
+ rs/app/                     the program: the server with the add-ons it is built with
 ```
 
 ## 2. Tables
-The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`, `0023_model_cache.sql`, `0024_one_runtime.sql`, `0025_always_on.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
+The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`, `0023_model_cache.sql`, `0024_one_runtime.sql`, `0025_always_on.sql`, `0026_connections.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
 ```
  tasks  <-- one row per piece of work, whatever kind
    ^
@@ -58,10 +61,9 @@ The migrations are the definition, with a reason for every column that needs one
 | `workflow_runs`, `workflow_steps` | a run with its own copy of the definition, and how far each step is | `session_id`: the private session of an agent step |
 | `import_jobs` | what an import has counted | each file is a task, with the file in `pinned` |
 | `token_usage` | tokens per 5 minutes | |
+| `connections` | a workspace's connections to outside systems | one per workspace, kind and address. `secret_ref` points into the vault; the secret itself is never here |
+| `event_cursors` | how far a connection's events were read | a connection that is added again starts anew |
 
-Later steps add what they need: an order key on triggers, and connections (step 6).
-
-- `connections` gains a kind and is unique by workspace, kind and address (step 6).
 - Finished tasks are the run history. The partial indexes mean live queries never touch them.
 
 **Today's data:** `threads` become `sessions`, `runs` become `tasks`, `subscriptions` become `triggers`. `mailbox` and `run_events` go. Workflow runs and imports that were under way when the server is updated end (`stopped`, `failed`) and can be started again; what workflow steps used moves into `token_usage`.
@@ -211,7 +213,7 @@ An approval covers the saved arguments and `tool_hash`: the tool as it was, and 
 
 | Question | Rule |
 |---|---|
-| As whom does it run? | A chat: the person, with their live sign-in, never stored. An always-on agent or a workflow: the workspace's workflow identity (kept in the vault), and only in a version an admin approved; otherwise without tools |
+| As whom does it run? | A chat: the person, with their live sign-in, never stored. An always-on agent or a workflow: nobody, so each connection is used with its own secret (kept in the vault), and only in a version an admin approved; otherwise without tools |
 | Who may continue a person's interrupted run? | Only that person, signed in again. An admin may stop it, not continue it |
 | Permissions changed while waiting? | Checked again when the operation runs, and when a protected result is released. The decider must be allowed to decide at that moment |
 | May a powerful agent pass data to someone weaker? | Each always-on agent has an **audience**: its owner and the admins (the default), or every member. Only they may write to it and read it. An agent asking it counts as the owner of the asking session: allowed when that is the agent's owner, or when the audience is every member |
@@ -249,7 +251,7 @@ Nothing looks at runs on a timer. A run moves on in the transaction that ends on
 
 ## 9b. Always-on agents
 An always-on agent is a session of kind `always_on` that one person made from an agent, with a name. Nobody's sign-in is used. It wakes when someone in its audience writes to it, on its triggers (a schedule or a topic), when it set a timer (`wake_me`), and when another agent asks it something.
-- **Tools.** Its own tools are always there: `wake_me` and `write_notes`, plus `ask_agent` when there is anyone it may ask. The agent's other tools come only in the version an admin approved (`PUT /sessions/{id}/tool-access`), reading as the workspace's workflow identity, as a workflow step does. Who may reach it decides who sees what those tools read, so when anyone but an admin changes its audience, the approval is taken back.
+- **Tools.** Its own tools are always there: `wake_me` and `write_notes`, plus `ask_agent` when there is anyone it may ask. The agent's other tools come only in the version an admin approved (`PUT /sessions/{id}/tool-access`), reading with the secrets of the workspace's connections, as a workflow step does. Who may reach it decides who sees what those tools read, so when anyone but an admin changes its audience, the approval is taken back.
 - **Switched off** (`paused`), nothing wakes it. Its queued turn is moved to a time that never comes (2100), and the turn under way is stopped. Switched on again, it takes in what waited.
 - **Asking another agent.** `ask_agent` sends the question with the answer of the call: a wake-up of the asked agent with `origin = request/<operation>` and the asking session as `sender`. The asker finishes its turn. When the asked agent's turn ends, every request it took in gets the last thing it said (or why it could not answer) as a wake-up of the asker with `origin = reply/<wake>`. A turn that waits for a person answers when it ends. Both are written under the workspace lock, so two agents that ask each other at the same moment lock in the same order: each its own task first, then the workspace. A question may go at most three agents deep (`MAX_REQUEST_DEPTH`).
 - **Erasing its owner** leaves it to the admins: its owner becomes `erased`.
@@ -281,21 +283,36 @@ Under `/api/v1/workspaces/{ws}`. No old routes are kept; the console, Loamz Chat
 | `GET, POST /triggers`, `DELETE /triggers/{id}` | what wakes an always-on agent (schedule or topic) or starts a workflow (topic) |
 | `POST /topics/{topic}/messages` | an event from outside, with its own `id` |
 | `GET /approvals`, `POST /approvals/{id}` | decide, for agents and workflows |
-| `GET, POST /connections`, `GET, PATCH, DELETE /connections/{id}` | every outside system, with its service identity |
-| `POST /collections/{id}/imports` | the one way into knowledge |
+| `PUT, DELETE /workflows/{id}/versions/{version}/tool-access` | an admin lets the agents of one version of a workflow use their tools |
+| `GET /api/v1/connection-kinds` (of the whole server) | the kinds that can be added here, with the words to ask for one |
+| `GET, POST /connections`, `GET, PATCH, DELETE /connections/{id}` | every outside system; `PATCH` gives it another secret or takes it away |
+| `GET /connections/{id}/tools`, `GET .../parts`, `POST .../test` | what it offers now, what of it an agent can be given, whether it works |
+| `POST /collections/{id}/import` | reads a folder of a volume into knowledge: this server's own, or a connection's (`connection_id`) |
 
-## 12. Add-ons
+## 12. Connections and add-ons
 ```rust
-pub trait Integration: Send + Sync {
-    fn id(&self) -> &str;
-    fn register(self: Arc<Self>, to: &mut Registry);     // calls only what it offers
+pub trait ConnectionKind: Send + Sync {                  // Loamz Data, MCP
+    fn about(&self) -> &'static About;                   // its name, and the words to ask a person for a connection
+    fn claims(&self, address: &str) -> bool;             // "this address is mine": no second way to the same system
+    async fn check(&self, new: &NewAddress<'_>) -> Result<String>;            // before it is saved, and on "test"
+    async fn offers(&self, link: &dyn Link) -> Result<Vec<ToolSpec>>;         // its tools now
+    async fn tools(&self, connection: &TurnConnection, names: &[&str]) -> Result<Vec<Arc<dyn Tool>>>;
+    async fn parts(&self, link: &dyn Link, acting: &ActingAs) -> Result<Vec<Part>>;   // catalogs, for Loamz Data
+    fn files(&self) -> Option<&dyn Files>;               // volumes that knowledge can be imported from
+    fn events(&self) -> Option<&dyn EventSource>;        // what happens there, as topics here
 }
-impl Registry {
-    pub fn tools(&mut self, source: Arc<dyn ToolSource>);
-    pub fn files(&mut self, files: Arc<dyn Files>);
-    pub fn events(&mut self, source: Arc<dyn EventSource>);
-    pub fn reader(&mut self, reader: Arc<dyn DocumentReader>);
-    pub fn search(&mut self, search: Arc<dyn SearchProvider>);
+impl Registry {                                          // filled once, at start, by rs/app
+    pub fn add_connection_kind(&mut self, kind: Arc<dyn ConnectionKind>);
+    pub fn add_document_reader(&mut self, reader: Arc<dyn DocumentReader>);
+    pub fn set_web_search(&mut self, engine: Arc<dyn SearchProvider>);
 }
 ```
-A new kind of capability adds one small trait and one method here; existing add-ons and the kernel do not change. MCP is an add-on like the others, so every outside system is one row in Connections and its secret is in the vault. An agent's `catalogs` field becomes `connections: {"loamz-data": {...}}`; tools are named `loamz-data.query`.
+A new kind of system is one crate, one feature and one line in `rs/app/src/add_ons.rs`; the server and the other add-ons do not change.
+
+- **A connection is read at every use** (`Link::open`): one that was removed or given another secret changes at once, also for a turn that is under way.
+- **Names.** A tool is called after its connection: `loamz-data.query`, `mcp.github.open_issue`. A kind that a workspace has once needs no second name. An agent's parts are kept under the same prefix: `connections: {"loamz-data": ["<catalog>"]}`. Of a part it was not given it sees nothing.
+- **As whom.** `ActingAs::Person` carries the live sign-in, which Loamz Data exchanges at each call for one of its own. `ActingAs::Service` means that nobody is here: the connection's secret is used. Without one the tool says so, and nothing is read.
+- **Secrets.** Every new secret gets a new place in the vault and the old one is destroyed after the change is saved, so a failure in between never leaves a connection with the wrong secret.
+- **Who may.** Loamz Data is connected by admins. An MCP server is added by whoever may build, and changed by them or an admin. Everyone in the workspace sees the list; the address only whoever may change it.
+- **Volumes** are written `<volume>` for this server's own and `<connection>/<volume>` for a connection's. Whoever asks for a passage is checked again where its file is.
+- **In a frame of Loamz Data,** the console is given the id of a workspace there and shows the one of ours that is connected to it (`GET /workspaces?connected_kind=loamz-data&connected_address=...`).

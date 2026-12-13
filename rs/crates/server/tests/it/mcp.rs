@@ -2,7 +2,6 @@
 use crate::common;
 
 use std::{
-    collections::HashMap,
     net::SocketAddr,
     sync::{
         Arc, Mutex,
@@ -17,12 +16,8 @@ use axum::{
     middleware::{Next, from_fn},
     response::{IntoResponse, Response},
 };
-use common::{Mode, Setup, build, database, server_with_mcp, token};
+use common::{Mode, Setup, Vault, build, database, token};
 use loamz_agents_mcp::Endpoints;
-use loamz_agents_server::{
-    error::{Error, Result},
-    mcp::SecretStore,
-};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     model::{
@@ -38,34 +33,6 @@ use serde_json::json;
 use tokio::task::JoinHandle;
 
 const SECRET: &str = "fake-mcp-credential-for-test";
-
-#[derive(Default)]
-struct Vault(Mutex<HashMap<String, String>>);
-
-#[async_trait::async_trait]
-impl SecretStore for Vault {
-    async fn write(&self, reference: &str, credential: &str) -> Result<()> {
-        self.0
-            .lock()
-            .expect("vault")
-            .insert(reference.to_owned(), credential.to_owned());
-        Ok(())
-    }
-
-    async fn get(&self, reference: &str) -> Result<String> {
-        self.0
-            .lock()
-            .expect("vault")
-            .get(reference)
-            .cloned()
-            .ok_or(Error::NotFound)
-    }
-
-    async fn destroy(&self, reference: &str) -> Result<()> {
-        self.0.lock().expect("vault").remove(reference);
-        Ok(())
-    }
-}
 
 /// Says hello. `stuck` never answers its first call, as a program that is cut off in the middle.
 #[derive(Clone, Default)]
@@ -157,11 +124,12 @@ async fn the_agent_discovers_and_calls_a_workspace_mcp_tool_without_revealing_cr
     let _logging = tracing::subscriber::set_default(subscriber);
     let (address, task) = Library::default().open().await;
     let vault = Arc::new(Vault::default());
-    let s = server_with_mcp(
-        None,
-        Mode::McpThenSays,
-        Some((Endpoints::for_test(address), vault.clone())),
-    )
+    let s = build(Setup {
+        mode: Mode::McpThenSays,
+        mcp: Some(Endpoints::for_test(address)),
+        vault: Some(vault.clone()),
+        ..Setup::default()
+    })
     .await;
     let ana = token("ana");
     let bob = token("bob");
@@ -174,7 +142,7 @@ async fn the_agent_discovers_and_calls_a_workspace_mcp_tool_without_revealing_cr
             &connections,
             Some(&ana),
             Some(json!({
-                "name":"library", "url":format!("http://{address}/mcp"), "credential":SECRET
+                "kind": "mcp", "name": "library", "address": format!("http://{address}/mcp"), "secret": SECRET
             })),
         )
         .await;
@@ -182,16 +150,7 @@ async fn the_agent_discovers_and_calls_a_workspace_mcp_tool_without_revealing_cr
     assert!(!created.body.contains(SECRET));
     let created = created.json();
     let id = created["id"].as_str().expect("id");
-    assert_eq!(
-        vault
-            .0
-            .lock()
-            .expect("vault")
-            .values()
-            .next()
-            .map(String::as_str),
-        Some(SECRET)
-    );
+    assert_eq!(vault.secrets(), [SECRET]);
     let listed = s
         .call(
             "GET",
@@ -201,7 +160,7 @@ async fn the_agent_discovers_and_calls_a_workspace_mcp_tool_without_revealing_cr
         )
         .await;
     assert_eq!(listed.status, StatusCode::OK, "{}", listed.body);
-    assert_eq!(listed.json().as_array().expect("tools").len(), 2);
+    assert_eq!(listed.json()["items"].as_array().expect("tools").len(), 2);
     assert!(!listed.body.contains(SECRET));
     let tests = s
         .call(
@@ -269,20 +228,20 @@ async fn the_agent_discovers_and_calls_a_workspace_mcp_tool_without_revealing_cr
             .status,
         StatusCode::NO_CONTENT
     );
-    assert!(vault.0.lock().expect("vault").is_empty());
+    assert!(vault.secrets().is_empty());
     let same_name = s
         .call(
             "POST",
             &connections,
             Some(&ana),
             Some(json!({
-                "name": "library", "url": format!("http://{address}/mcp"), "credential": SECRET
+                "kind": "mcp", "name": "library", "address": format!("http://{address}/mcp"), "secret": SECRET
             })),
         )
         .await;
     assert_eq!(same_name.status, StatusCode::CONFLICT);
     assert!(!same_name.body.contains(SECRET));
-    assert!(vault.0.lock().expect("vault").is_empty());
+    assert!(vault.secrets().is_empty());
     task.abort();
 }
 
@@ -298,7 +257,8 @@ async fn a_call_that_was_cut_off_is_asked_about_and_runs_again_only_when_its_per
     let server = async || {
         build(Setup {
             mode: Mode::McpThenSays,
-            mcp: Some((Endpoints::for_test(address), vault.clone())),
+            mcp: Some(Endpoints::for_test(address)),
+            vault: Some(vault.clone()),
             db: Some(db.clone()),
             ..Setup::default()
         })
@@ -314,7 +274,7 @@ async fn a_call_that_was_cut_off_is_asked_about_and_runs_again_only_when_its_per
     let url = format!("http://{address}/mcp");
     make(
         "connections",
-        json!({"name": "library", "url": url, "credential": SECRET}),
+        json!({"kind": "mcp", "name": "library", "address": url, "secret": SECRET}),
     )
     .await;
     let agent = make(

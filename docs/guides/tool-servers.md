@@ -13,17 +13,17 @@ no connection can be made. The server resolves the host itself and refuses priva
 In a workspace, a builder creates a connection (`POST /api/v1/workspaces/{ws}/connections`):
 
 ```json
-{"name": "desk", "url": "https://desk.example.com/mcp", "credential": "…"}
+{"kind": "mcp", "name": "desk", "address": "https://desk.example.com/mcp", "secret": "…"}
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `name` | letters, numbers, dash or underscore; prefixes the server's tools as `mcp.desk.status`, so servers cannot collide |
-| `url` | the server's MCP endpoint (streamable HTTP) |
-| `credential` | optional; sent as `Authorization: Bearer <credential>`. Write-only: it is kept in `OpenBao` and never returned |
+| `address` | the server's MCP endpoint (streamable HTTP) |
+| `secret` | optional; sent as `Authorization: Bearer <secret>`. Write-only: it is kept in `OpenBao` and never returned. `PATCH .../connections/{id}` replaces it |
 
-Credentials need a vault: set `LOAMZ_AGENTS_OPENBAO_ADDR` (and `_MOUNT`, and a login by `_TOKEN_FILE` or `_ROLE_ID` with
-`_SECRET_ID_FILE`). Without one, creating a connection with a credential answers 503. `POST .../connections/{id}/test` checks that
+Secrets need a vault: set `LOAMZ_AGENTS_OPENBAO_ADDR` (and `_MOUNT`, and a login by `_TOKEN_FILE` or `_ROLE_ID` with
+`_SECRET_ID_FILE`). Without one, creating a connection with a secret answers 503. `POST .../connections/{id}/test` checks that
 the server answers; `GET .../connections/{id}/tools` lists what it offers.
 
 ## Give an agent its tools
@@ -35,7 +35,7 @@ lists everything on offer, connection tools included. Names that do not exist ar
 
 ## Trust model
 A tool server is code the platform does not control. It receives the arguments of the calls an agent makes and the connection's
-credential, and nothing else; it is not given the caller's identity. Connections belong to a workspace, so everyone who may use
+secret, and nothing else; it is not given the caller's identity. Connections belong to a workspace, so everyone who may use
 the workspace's agents can reach them. Run a tool server per tenant, or make the server itself single-purpose, when callers must
 be kept apart. Require its token.
 

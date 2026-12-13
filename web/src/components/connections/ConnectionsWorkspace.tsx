@@ -1,67 +1,29 @@
-import { useCallback, useEffect, useState } from "react";
-import { Plug, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
-import {
-  Button,
-  DataTable,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  Input,
-  Page,
-  PageEmpty,
-  Section,
-  confirmAction,
-  toast,
-  type Column,
-} from "@/src/design";
-import { formatProblem, formatTime, type McpConnection, type McpTool } from "@/src/lib/api";
+import { useState } from "react";
+import { KeyRound, Plug, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
+import { Button, DataTable, Page, PageEmpty, Section, confirmAction, toast, type Column } from "@/src/design";
+import { formatProblem, formatTime, type Connection, type ConnectionTool } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { useConnections } from "@/src/lib/connections";
+import { AddConnectionDialog } from "./AddConnectionDialog";
+import { ChangeSecretDialog } from "./ChangeSecretDialog";
 
 export function ConnectionsWorkspace() {
-  const { workspace } = useAuth();
+  const { workspace, isWorkspaceAdmin } = useAuth();
   const api = useAgentsApi();
+  const { kinds, connections, loading, error, reload } = useConnections();
 
-  const [connections, setConnections] = useState<McpConnection[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [toolsByConn, setToolsByConn] = useState<Record<string, McpTool[]>>({});
+  const [toolsByConn, setToolsByConn] = useState<Record<string, ConnectionTool[]>>({});
   const [loadingTools, setLoadingTools] = useState<Record<string, boolean>>({});
-
   const [addOpen, setAddOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [url, setUrl] = useState("");
-  const [credential, setCredential] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [changingSecret, setChangingSecret] = useState<Connection | null>(null);
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    setLoading(true);
-    try {
-      const res = await api.GET("/api/v1/workspaces/{ws}/connections", {
-        params: { path: { ws: workspace } },
-      });
-      if (res.data) setConnections(res.data);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, workspace]);
-
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.GET("/api/v1/workspaces/{ws}/connections", {
-          params: { path: { ws: workspace } },
-        });
-        if (!cancelled && res.data) setConnections(res.data);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace]);
+  const kindOf = (connection: Connection) => kinds.find((k) => k.kind === connection.kind);
+  const addableKinds = kinds.filter((k) => {
+    const mayAdd = isWorkspaceAdmin || !k.only_admins_add;
+    const isTaken = k.one_per_workspace && connections.some((c) => c.kind === k.kind);
+    return mayAdd && !isTaken;
+  });
+  const kindOfChanging = changingSecret && kindOf(changingSecret);
 
   const loadTools = async (connId: string) => {
     if (!api) return;
@@ -75,7 +37,7 @@ export function ConnectionsWorkspace() {
         return;
       }
       if (res.data) {
-        setToolsByConn((p) => ({ ...p, [connId]: res.data! }));
+        setToolsByConn((p) => ({ ...p, [connId]: res.data!.items }));
       }
     } finally {
       setLoadingTools((p) => ({ ...p, [connId]: false }));
@@ -95,39 +57,11 @@ export function ConnectionsWorkspace() {
     await loadTools(connId);
   };
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!api || !name.trim() || !url.trim()) return;
-    setAdding(true);
-    try {
-      const res = await api.POST("/api/v1/workspaces/{ws}/connections", {
-        params: { path: { ws: workspace } },
-        body: {
-          name: name.trim(),
-          url: url.trim(),
-          credential: credential.trim() || null,
-        },
-      });
-      if (res.error) {
-        toast.error(formatProblem(res.error, "Could not add connection"));
-        return;
-      }
-      toast.success("MCP connection added");
-      setName("");
-      setUrl("");
-      setCredential("");
-      setAddOpen(false);
-      await load();
-    } finally {
-      setAdding(false);
-    }
-  };
-
-  const handleDelete = async (conn: McpConnection) => {
+  const handleDelete = async (conn: Connection) => {
     if (!api) return;
     const ok = await confirmAction({
       title: `Remove "${conn.name}"?`,
-      description: "Agents using its mcp.<connection>.<tool> tools will no longer reach this server.",
+      description: "Its secret is destroyed, and agents that use its tools no longer reach it.",
       confirmLabel: "Remove",
       danger: true,
     });
@@ -135,18 +69,15 @@ export function ConnectionsWorkspace() {
     const res = await api.DELETE("/api/v1/workspaces/{ws}/connections/{id}", {
       params: { path: { ws: workspace, id: conn.id } },
     });
-    if (res.error) {
-      toast.error(formatProblem(res.error, "Could not remove connection"));
-      return;
-    }
-    toast.success("Connection removed");
-    await load();
+    if (res.error) toast.error(formatProblem(res.error, "Could not remove connection"));
+    else toast.success("Connection removed");
+    await reload();
   };
 
-  const connColumns: Column<McpConnection>[] = [
+  const connColumns: Column<Connection>[] = [
     {
       key: "name",
-      header: "MCP server",
+      header: "Name",
       width: "fill",
       cell: (c) => (
         <div className="flex items-center gap-2 font-medium text-foreground">
@@ -154,6 +85,16 @@ export function ConnectionsWorkspace() {
           <span>{c.name}</span>
         </div>
       ),
+    },
+    {
+      key: "kind",
+      header: "Kind",
+      cell: (c) => <span className="text-xs text-muted">{kindOf(c)?.title ?? c.kind}</span>,
+    },
+    {
+      key: "secret",
+      header: "Secret",
+      cell: (c) => <span className="text-xs text-muted">{c.has_secret ? "Set" : "—"}</span>,
     },
     {
       key: "owner",
@@ -180,20 +121,32 @@ export function ConnectionsWorkspace() {
             <RefreshCw />
             <span>{loadingTools[c.id] ? "Loading…" : "Test & list tools"}</span>
           </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            onClick={() => void handleDelete(c)}
-            aria-label={`Remove ${c.name}`}
-          >
-            <Trash2 className="text-danger" />
-          </Button>
+          {c.may_change && (
+            <>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => setChangingSecret(c)}
+                aria-label={`Change the secret of ${c.name}`}
+              >
+                <KeyRound className="text-muted" />
+              </Button>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                onClick={() => void handleDelete(c)}
+                aria-label={`Remove ${c.name}`}
+              >
+                <Trash2 className="text-danger" />
+              </Button>
+            </>
+          )}
         </div>
       ),
     },
   ];
 
-  const toolColumns: Column<McpTool>[] = [
+  const toolColumns: Column<ConnectionTool>[] = [
     {
       key: "name",
       header: "Tool",
@@ -212,34 +165,34 @@ export function ConnectionsWorkspace() {
     },
   ];
 
+  const addButton = addableKinds.length > 0 && (
+    <Button variant="primary" onClick={() => setAddOpen(true)}>
+      <Plus />
+      <span>Add connection</span>
+    </Button>
+  );
+
   return (
     <Page
       title="Connections"
       subtitle="What agents of this workspace can call."
-      actions={
-        <Button variant="primary" onClick={() => setAddOpen(true)}>
-          <Plus />
-          <span>Add MCP server</span>
-        </Button>
-      }
+      actions={addButton}
     >
       {loading && connections.length === 0 ? (
         <p className="text-sm text-muted">Loading connections…</p>
+      ) : error ? (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
       ) : connections.length === 0 ? (
-        <PageEmpty
-          icon={Plug}
-          title="No MCP connections yet"
-          action={
-            <Button variant="primary" onClick={() => setAddOpen(true)}>
-              <Plus /> Add MCP server
-            </Button>
-          }
-        >
-          Connect an MCP server so workspace agents can use its tools.
+        <PageEmpty icon={Plug} title="No connections yet" action={addButton}>
+          {kinds.length > 0
+            ? "Connect a system so that agents of this workspace can use its tools."
+            : "This server has no add-ons to connect to."}
         </PageEmpty>
       ) : (
         <div className="flex flex-col gap-6">
-          <Section title="MCP servers">
+          <Section title="Connected systems">
             <DataTable rows={connections} columns={connColumns} rowKey={(c) => c.id} />
           </Section>
 
@@ -252,7 +205,7 @@ export function ConnectionsWorkspace() {
                 {busy ? (
                   <p className="text-sm text-muted">Loading tools…</p>
                 ) : tools && tools.length === 0 ? (
-                  <p className="text-sm text-muted">Server reported no tools.</p>
+                  <p className="text-sm text-muted">It offers no tools now.</p>
                 ) : tools ? (
                   <DataTable rows={tools} columns={toolColumns} rowKey={(t) => t.name} />
                 ) : null}
@@ -262,56 +215,15 @@ export function ConnectionsWorkspace() {
         </div>
       )}
 
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent title="Add MCP server">
-          <form onSubmit={handleAdd} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground">Name</label>
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. github"
-                required
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground">URL</label>
-              <Input
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://mcp.example.com/mcp"
-                required
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground">
-                Credential (optional)
-              </label>
-              <Input
-                type="password"
-                value={credential}
-                onChange={(e) => setCredential(e.target.value)}
-                placeholder="Bearer token or secret (write-only)"
-              />
-              <p className="text-2xs text-muted">
-                Stored encrypted on the server and never shown again.
-              </p>
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={adding || !name.trim() || !url.trim()}
-              >
-                {adding ? "Adding…" : "Add connection"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <AddConnectionDialog kinds={addableKinds} open={addOpen} onOpenChange={setAddOpen} onAdded={reload} />
+      {changingSecret && kindOfChanging && (
+        <ChangeSecretDialog
+          connection={changingSecret}
+          kind={kindOfChanging}
+          onClose={() => setChangingSecret(null)}
+          onChanged={reload}
+        />
+      )}
     </Page>
   );
 }

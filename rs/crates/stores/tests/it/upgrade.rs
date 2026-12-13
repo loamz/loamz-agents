@@ -1,7 +1,7 @@
 //! A database from before workflows and imports ran on the runtime: what was under way ends, and what was set up is kept.
 #![allow(clippy::expect_used)]
 
-use loamz_agents_stores::{Approvals, Db, Imports, Triggers, Workflows};
+use loamz_agents_stores::{Agents, Approvals, Connections, Db, Imports, Triggers, Workflows};
 
 use crate::chats::before;
 
@@ -70,4 +70,33 @@ async fn work_of_the_old_engines_ends_and_what_was_set_up_is_kept() {
     let job = job.expect("the job");
     assert_eq!((&*job.state, job.finished_ms), ("failed", 77));
     assert!(job.error.contains("import again"), "{}", job.error);
+}
+
+#[tokio::test]
+async fn agents_keep_their_catalogs_as_parts_of_the_connection_to_loamz_data() {
+    let (url, pool) = before(26).await;
+    for sql in [
+        "INSERT INTO agents (id, workspace, owner, name, published_version, created_ms, updated_ms) VALUES ('a1', 'w1', 'ana', 'analyst', 1, 1, 1)",
+        r#"INSERT INTO agent_versions (agent_id, version, instructions, tools, catalogs, knowledge, skills, created_by, created_ms) VALUES ('a1', 1, 'x', '["query","mcp.library.query"]', '["c1","c2"]', '[]', '[]', 'ana', 1), ('a1', 2, 'x', '["web_fetch"]', '[]', '[]', '[]', 'ana', 1)"#,
+        "INSERT INTO connections (id, workspace, owner, name, url, secret_ref, created_ms) VALUES ('m1', 'w1', 'ana', 'library', 'https://mcp.test/', 'ref', 1)",
+    ] {
+        sqlx::query(sql).execute(&pool).await.expect(sql);
+    }
+    pool.close().await;
+
+    let database = Db::connect(&url).await.expect("migrate");
+    let agents = Agents::new(database.clone());
+    let reads_data = agents.version("a1", 1).await.expect("sql").expect("v1");
+    assert_eq!(reads_data.connections["loamz-data"], ["c1", "c2"]);
+    // Only the tool of Loamz Data is renamed, not one of an MCP server that is called the same.
+    assert_eq!(reads_data.tools, ["loamz-data.query", "mcp.library.query"]);
+    let reads_none = agents.version("a1", 2).await.expect("sql").expect("v2");
+    assert!(reads_none.connections.is_empty());
+
+    let connections = Connections::new(database).list("w1").await.expect("list");
+    let library = &connections[0];
+    assert_eq!(
+        (&*library.kind, &*library.address, &*library.secret_ref),
+        ("mcp", "https://mcp.test/", "ref")
+    );
 }

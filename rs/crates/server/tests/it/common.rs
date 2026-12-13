@@ -24,12 +24,6 @@ use aws_lc_rs::{
     signature::KeyPair as _,
 };
 use axum::{
-    Json,
-    extract::{Path as UrlPath, State as UrlState},
-    http::HeaderMap,
-    routing::{get, post},
-};
-use axum::{
     Router,
     body::Body,
     http::{Request, StatusCode},
@@ -40,30 +34,35 @@ use base64::{
 };
 use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use loamz_agents_document_reader::HttpReader;
+use loamz_agents_integration::Registry;
 use loamz_agents_kernel::{
     Model, ModelEvent, ModelRequest, Role, ToolCall, TurnLimits, Usage, model::ModelStream,
 };
-use loamz_agents_knowledge::{EmbedError, Embedder};
+use loamz_agents_knowledge::{DocumentReader, EmbedError, Embedder, PlainText, Readers};
+use loamz_agents_mcp::{Endpoints, Mcp};
 use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
 use loamz_agents_server::{
     auth::Verifier,
+    connections::{SecretStore, WorkspaceConnections},
+    error::{Error, Result as ServerResult},
+    files::LocalFiles,
     knowledge::KnowledgeApi,
-    platform::{
-        LoamzData, LocalFiles, Platform, Standalone, Workspaces,
-        data::{Data, Exchange},
-    },
     router,
     sessions::{Peers, SignIns},
+    spaces::Workspaces,
     state::{App, Shared},
     web::Web,
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Connections, Db, Eraser, Feed, Identities, Knowledge, Sessions, Tasks,
-    Workflows,
+    Agents, Audit, Budgets, Connections, Db, Directory, Eraser, Feed, Knowledge, Sessions, Tasks,
+    ToolApprovals, Workflows,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
 use tower::ServiceExt;
+
+use crate::fake_data::{FakeWorld, Seen, fake_world};
 
 pub const ISSUER: &str = "http://keycloak.test/realms/loamz";
 pub const AUDIENCE: &str = "loamz-agents";
@@ -192,21 +191,12 @@ pub fn expired_token(sub: &str) -> String {
     sign(&keys().good_pem, sub, AUDIENCE, -3600)
 }
 
-/// What a call to the fake Data server carried.
-#[derive(Clone, Debug)]
-pub struct Seen {
-    pub path: String,
-    pub authorization: String,
-    /// The narrowing header; `None` when it was not sent at all.
-    pub catalogs: Option<String>,
-}
-
 /// What a model call was given, and how the model behaves.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     /// Says how many messages it was given.
     Count,
-    /// Asks for the `query` tool on its first turn, then says what the tool answered.
+    /// Asks for `loamz-data.query` on its first turn, then says what the tool answered.
     QueriesThenSays,
     SearchesThenSays,
     /// Opens a page of an imported document, then says what the tool answered.
@@ -279,7 +269,10 @@ impl Model for Scripted {
                     json!({"query": "public statistics", "limit": 3}),
                 )
             } else {
-                ("query", json!({"sql": "SELECT n FROM shop.main.sales"}))
+                (
+                    "loamz-data.query",
+                    json!({"sql": "SELECT n FROM shop.main.sales"}),
+                )
             };
             let call = ToolCall {
                 id: "call_1".into(),
@@ -361,177 +354,6 @@ fn gated(
     })
 }
 
-fn subject_of(jwt: &str) -> String {
-    let payload = jwt.split('.').nth(1).unwrap_or_default();
-    let bytes = URL_SAFE_NO_PAD.decode(payload).unwrap_or_default();
-    serde_json::from_slice::<Value>(&bytes)
-        .ok()
-        .and_then(|v| v["sub"].as_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
-/// Who belongs to which workspace, as the fake Data says.
-fn spaces_of(sub: &str) -> Value {
-    match sub {
-        "ana" => json!([{"id": "w1", "role": "admin"}]),
-        "bob" => json!([{"id": "w1", "role": "member"}, {"id": "w2", "role": "member"}]),
-        "carol" => json!([{"id": "w1", "role": "viewer"}]),
-        _ => json!([]),
-    }
-}
-
-#[derive(Clone)]
-struct FakeData {
-    seen: Arc<Mutex<Vec<Seen>>>,
-}
-
-fn note(app: &FakeData, path: &str, headers: &HeaderMap) {
-    app.seen.lock().expect("lock").push(Seen {
-        path: path.to_owned(),
-        authorization: headers
-            .get("authorization")
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default()
-            .to_owned(),
-        catalogs: headers
-            .get("x-loamz-catalogs")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned),
-    });
-}
-
-async fn listen(app: Router) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind");
-    let addr = listener.local_addr().expect("addr");
-    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
-    format!("http://{addr}")
-}
-
-/// A stand-in for Keycloak's token endpoint (the exchange) and for Loamz Data (membership, tables, statements). The real ones are tried by
-/// the end-to-end run against the development stack.
-async fn fake_world(
-    seen: Arc<Mutex<Vec<Seen>>>,
-    forms: Arc<Mutex<Vec<HashMap<String, String>>>>,
-) -> (String, String) {
-    let keycloak = Router::new().route(
-        "/protocol/openid-connect/token",
-        post(
-            move |axum::Form(form): axum::Form<HashMap<String, String>>| {
-                let forms = forms.clone();
-                async move {
-                    let subject = form.get("subject_token").cloned().unwrap_or_default();
-                    forms.lock().expect("lock").push(form);
-                    Json(json!({"access_token": format!("dt:{subject}")}))
-                }
-            },
-        ),
-    );
-    let data = FakeData { seen };
-    let api = Router::new()
-        .route(
-            "/api/v1/workspaces/{ws}",
-            get(|UrlState(d): UrlState<FakeData>, UrlPath(ws): UrlPath<String>, headers: HeaderMap| async move {
-                note(&d, "/workspace", &headers);
-                // A Data service principal of w1 signs in with its own token.
-                if headers.get("authorization").and_then(|v| v.to_str().ok()) == Some("Bearer lsp_w1") && ws == "w1" {
-                    return (axum::http::StatusCode::OK, Json(json!({"id": ws, "role": "user"})));
-                }
-                let token = headers.get("authorization").and_then(|v| v.to_str().ok()).and_then(|v| v.strip_prefix("Bearer dt:")).unwrap_or_default().to_owned();
-                match spaces_of(&subject_of(&token)).as_array().and_then(|a| a.iter().find(|w| w["id"] == ws.as_str()).cloned()) {
-                    Some(w) => (axum::http::StatusCode::OK, Json(json!({"id": ws, "role": acting_role(&w["role"]), "person_admin": w["role"] == "admin"}))),
-                    None => (axum::http::StatusCode::NOT_FOUND, Json(json!({"detail": "not found"}))),
-                }
-            }),
-        )
-        .route(
-            "/api/v1/workspaces/{ws}/events",
-            get(|UrlState(d): UrlState<FakeData>, UrlPath(ws): UrlPath<String>, axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>, headers: HeaderMap| async move {
-                note(&d, "/events", &headers);
-                if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer lsp_w1") || ws != "w1" {
-                    return (StatusCode::NOT_FOUND, Json(json!({"detail": "not found"})));
-                }
-                // Nothing happened before the first look; then a table was committed, once.
-                let page = match q.get("after").map(String::as_str) {
-                    None => json!({"items": [], "next": "1:a"}),
-                    Some("1:a") => json!({"items": [{"id": "e1", "ts_ms": 2, "kind": "table.committed", "subject": {"type": "table", "id": "t1", "name": "sales"}, "detail": ""}], "next": "2:b"}),
-                    Some(other) => json!({"items": [], "next": other}),
-                };
-                (StatusCode::OK, Json(page))
-            }),
-        )
-        .route(
-            "/api/v1/workspaces/{ws}/securables",
-            get(|UrlState(d): UrlState<FakeData>, UrlPath(_): UrlPath<String>, axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>, headers: HeaderMap| async move {
-                note(&d, "/securables", &headers);
-                let items = match q.get("parent_id").map(String::as_str) {
-                    None => json!([{"id": "c1", "name": "shop", "kind": "catalog"}]),
-                    Some("c1") => json!([{"id": "s1", "name": "main", "kind": "schema"}]),
-                    Some("s1") => json!([{"id": "t1", "name": "sales", "kind": "table"}]),
-                    _ => json!([]),
-                };
-                Json(json!({"items": items}))
-            }),
-        )
-        .route(
-            "/api/v1/workspaces/{ws}/tables/{id}",
-            get(|UrlState(d): UrlState<FakeData>, UrlPath((_, _)): UrlPath<(String, String)>, headers: HeaderMap| async move {
-                note(&d, "/tables", &headers);
-                Json(json!({"columns": [{"name": "n", "type": "bigint"}]}))
-            }),
-        )
-        .route(
-            "/api/v1/workspaces/{ws}/sql/statements",
-            post(|UrlState(d): UrlState<FakeData>, UrlPath(_): UrlPath<String>, headers: HeaderMap, Json(body): Json<Value>| async move {
-                note(&d, "/sql/statements", &headers);
-                if body["sql"].as_str().is_some_and(|s| s.contains("secret")) {
-                    return (axum::http::StatusCode::NOT_FOUND, Json(json!({"detail": "secret.main.x was not found, or you may not read it"})));
-                }
-                (axum::http::StatusCode::OK, Json(json!({"id": "r1", "state": "succeeded", "result": {"columns": [{"name": "n", "type": "bigint"}], "rows": [[42]], "truncated": false}})))
-            }),
-        )
-        // The document reader's one call.
-        .route("/v1/extract",
-            post(|headers: HeaderMap, Json(body): Json<Value>| async move {
-                if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some("Bearer reader-token") {
-                    return (StatusCode::UNAUTHORIZED, Json(Value::Null));
-                }
-                assert!(body["content_base64"].as_str().is_some_and(|c| !c.is_empty()));
-                let answer = match body["filename"].as_str() {
-                    Some("report.pdf") => json!({"success": true, "markdown": "<!-- page 1 -->\n\nOrchids need shade.", "pages": [{"page_number": 1}, {"page_number": 2, "needs_ocr": true}]}),
-                    _ => json!({"success": false, "error": "this file is damaged"}),
-                };
-                (StatusCode::OK, Json(answer))
-            }),
-        )
-        .route("/v1/render",
-            post(|Json(body): Json<Value>| async move {
-                assert_eq!(body["page"], 1);
-                "drawn page"
-            }),
-        )
-        .route("/api/v1/workspaces/{ws}/volumes/{volume}/files",
-            get(|headers: HeaderMap| async move {
-                if !volume_read(&headers) {
-                    return (StatusCode::NOT_FOUND, Json(Value::Null));
-                }
-                (StatusCode::OK, Json(json!({"items": [{"path": "flowers/tulips.md", "size": 25}, {"path": "flowers/report.pdf", "size": 25}, {"path": "flowers/scan.pdf", "size": 25}, {"path": "flowers/song.mp3", "size": 25}, {"path": "notes/private.md", "size": 25}]})))
-            }),
-        )
-        .route("/api/v1/workspaces/{ws}/volumes/{volume}/files/{*path}",
-            get(|headers: HeaderMap| async move {
-                if volume_read(&headers) {
-                    (StatusCode::OK, "Red tulips bloom in spring.")
-                } else {
-                    (StatusCode::NOT_FOUND, "")
-                }
-            }),
-        )
-        .with_state(data);
-    (listen(keycloak).await, listen(api).await)
-}
-
 pub struct Server {
     pub router: Router,
     pub app: Shared,
@@ -541,21 +363,51 @@ pub struct Server {
     pub exchanges: Arc<Mutex<Vec<HashMap<String, String>>>>,
     /// What the model was given each time.
     pub requests: Arc<Mutex<Vec<ModelRequest>>>,
-    /// Where a standalone server keeps files.
+    /// Where the fake Data is.
+    pub data_address: String,
+    /// Where it keeps files.
     pub folders: std::path::PathBuf,
 }
 
-type Mcp = Option<(
-    loamz_agents_mcp::Endpoints,
-    Arc<dyn loamz_agents_server::mcp::SecretStore>,
-)>;
+/// Where secrets are in a test: in memory.
+#[derive(Default)]
+pub struct Vault(pub Mutex<HashMap<String, String>>);
 
-/// What a test's server is made of. Left out: with Loamz Data, a model that counts, and a database of its own.
+impl Vault {
+    pub fn secrets(&self) -> Vec<String> {
+        self.0.lock().expect("vault").values().cloned().collect()
+    }
+}
+
+#[async_trait::async_trait]
+impl SecretStore for Vault {
+    async fn write(&self, reference: &str, secret: &str) -> ServerResult<()> {
+        let mut secrets = self.0.lock().expect("vault");
+        let old = secrets.insert(reference.to_owned(), secret.to_owned());
+        assert!(old.is_none(), "a reference is never used twice");
+        Ok(())
+    }
+
+    async fn get(&self, reference: &str) -> ServerResult<String> {
+        let secrets = self.0.lock().expect("vault");
+        secrets.get(reference).cloned().ok_or(Error::NotFound)
+    }
+
+    async fn destroy(&self, reference: &str) -> ServerResult<()> {
+        self.0.lock().expect("vault").remove(reference);
+        Ok(())
+    }
+}
+
+/// What a test's server is made of. Left out: every add-on, the workspaces w1 and w2, of which w1 is connected to the fake Loamz Data, a
+/// model that counts, and a database of its own.
 pub struct Setup {
     pub gate: Option<Arc<Notify>>,
     pub mode: Mode,
-    pub mcp: Mcp,
-    /// Without Loamz Data: its own workspaces, `ana` the installation's admin.
+    /// The MCP servers that may be reached.
+    pub mcp: Option<Endpoints>,
+    pub vault: Option<Arc<Vault>>,
+    /// Without any add-on or workspace.
     pub alone: bool,
     pub web: Web,
     pub runner: Option<Arc<dyn loamz_sandbox::CodeRunner>>,
@@ -571,6 +423,7 @@ impl Default for Setup {
             gate: None,
             mode: Mode::Count,
             mcp: None,
+            vault: None,
             alone: false,
             web: Web::default(),
             runner: None,
@@ -585,21 +438,24 @@ pub async fn server(gate: Option<Arc<Notify>>) -> Server {
 }
 
 pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
-    server_with_mcp(gate, mode, None).await
-}
-
-pub async fn server_with_mcp(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp) -> Server {
-    let setup = Setup::default();
     build(Setup {
         gate,
         mode,
-        mcp,
-        ..setup
+        ..Setup::default()
     })
     .await
 }
 
-/// A server with no Loamz Data: its own workspaces, `ana` the installation's admin.
+pub async fn server_with_vault(mode: Mode, vault: &Arc<Vault>) -> Server {
+    build(Setup {
+        mode,
+        vault: Some(vault.clone()),
+        ..Setup::default()
+    })
+    .await
+}
+
+/// A server without add-ons and with no workspace yet.
 pub async fn standalone(mode: Mode) -> Server {
     let alone = true;
     build(Setup {
@@ -610,7 +466,7 @@ pub async fn standalone(mode: Mode) -> Server {
     .await
 }
 
-/// A server without Data whose code interpreter is `runner`.
+/// A server without add-ons whose code interpreter is `runner`.
 pub async fn standalone_with_code(runner: Arc<dyn loamz_sandbox::CodeRunner>) -> Server {
     build(Setup {
         mode: Mode::RunsPythonThenSays,
@@ -644,11 +500,57 @@ fn scratch() -> std::path::PathBuf {
     dir
 }
 
+/// Who is what in the workspaces that a test's server starts with.
+const MEMBERS: [(&str, &str, &str); 4] = [
+    ("w1", "ana", "admin"),
+    ("w1", "bob", "member"),
+    ("w1", "carol", "viewer"),
+    ("w2", "bob", "member"),
+];
+/// The connection of w1 to the workspace of the same name in the fake Loamz Data.
+pub const DATA_CONNECTION: &str = "data-of-w1";
+
+/// The workspaces, with ids that tests can name. Servers that share a database find them there already.
+async fn seed(db: &Db) {
+    for workspace in ["w1", "w2"] {
+        sqlx::query("INSERT INTO workspaces (id, name, created_by, created_ms) VALUES ($1, $1, 'ana', 1) ON CONFLICT DO NOTHING")
+            .bind(workspace)
+            .execute(db.pool())
+            .await
+            .expect("a workspace");
+    }
+    for (workspace, subject, role) in MEMBERS {
+        sqlx::query("INSERT INTO members (workspace, subject, role, added_by, added_ms) VALUES ($1, $2, $3, 'ana', 1) ON CONFLICT DO NOTHING")
+            .bind(workspace)
+            .bind(subject)
+            .bind(role)
+            .execute(db.pool())
+            .await
+            .expect("a member");
+    }
+    sqlx::query("INSERT INTO connections (id, workspace, kind, name, address, secret_ref, owner, created_ms) VALUES ($1, 'w1', 'loamz-data', 'loamz-data', 'w1', '', 'ana', 1) ON CONFLICT DO NOTHING")
+        .bind(DATA_CONNECTION)
+        .execute(db.pool())
+        .await
+        .expect("a connection");
+}
+
+fn every_add_on(world: &FakeWorld, mcp: Option<Endpoints>) -> Registry {
+    let mut add_ons = Registry::default();
+    add_ons.add_connection_kind(Arc::new(world.loamz_data()));
+    let mcp = mcp.unwrap_or_else(|| Endpoints::new(vec![]));
+    add_ons.add_connection_kind(Arc::new(Mcp::new(mcp)));
+    let reader = HttpReader::new(&world.data, Some("reader-token".into()));
+    add_ons.add_document_reader(Arc::new(reader));
+    add_ons
+}
+
 pub async fn build(setup: Setup) -> Server {
     let Setup {
         gate,
         mode,
         mcp,
+        vault,
         alone,
         web,
         runner,
@@ -661,39 +563,23 @@ pub async fn build(setup: Setup) -> Server {
     };
     let verifier = Verifier::new(ISSUER, AUDIENCE);
     verifier.set_keys(&keys().jwks).expect("keys");
-    let seen = Arc::new(Mutex::new(vec![]));
-    let exchanges = Arc::new(Mutex::new(vec![]));
     let requests = Arc::new(Mutex::new(vec![]));
-    let (keycloak, data) = fake_world(seen.clone(), exchanges.clone()).await;
-    let mcp = Arc::new(match mcp {
-        Some((endpoints, secrets)) => loamz_agents_server::mcp::Mcp::with_endpoints(
-            Connections::new(db.clone()),
-            endpoints,
-            Some(secrets),
-        ),
-        None => loamz_agents_server::mcp::Mcp::new(Connections::new(db.clone()), vec![], None),
-    });
-    let folders = scratch().join(format!("files-{}", uuid_like()));
-    let platform: Arc<dyn Platform> = if alone {
-        let workspaces = Workspaces {
-            directory: loamz_agents_stores::Directory::new(db.clone()),
-            admins: vec!["ana".into()],
-        };
-        let files = LocalFiles::new(&folders, 4096).expect("files");
-        Arc::new(Standalone::new(workspaces, Some(files)))
+    let world = fake_world().await;
+    let add_ons = if alone {
+        Registry::default()
     } else {
-        let client = Data::new(
-            &data,
-            "loamz-data",
-            Exchange {
-                endpoint: format!("{keycloak}/protocol/openid-connect/token"),
-                client_id: "loamz-agents".into(),
-                client_secret: "s3cret".into(),
-            },
-        );
-        let identities = Identities::new(db.clone());
-        Arc::new(LoamzData::new(client, identities, mcp.clone()))
+        seed(&db).await;
+        every_add_on(&world, mcp)
     };
+    let connections = WorkspaceConnections::new(
+        Connections::new(db.clone()),
+        add_ons.connection_kinds(),
+        vault.map(|vault| vault as Arc<dyn SecretStore>),
+    );
+    let folders = scratch().join(format!("files-{}", uuid_like()));
+    let files = LocalFiles::new(&folders, 4096).expect("files");
+    let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
+    readers.extend(add_ons.document_readers().iter().cloned());
     let tasks = Tasks::new(db.clone()).at(address);
     let lane = |places| loamz_agents_runtime::Limits {
         places,
@@ -704,13 +590,7 @@ pub async fn build(setup: Setup) -> Server {
         web,
         skills: loamz_agents_stores::Skills::new(db.clone()),
         knowledge: KnowledgeApi {
-            reader: Arc::new(loamz_agents_knowledge::Readers(vec![
-                Arc::new(loamz_agents_knowledge::PlainText),
-                Arc::new(loamz_agents_providers::HttpReader::new(
-                    &data,
-                    Some("reader-token".into()),
-                )),
-            ])),
+            reader: Arc::new(Readers(readers)),
             store: Knowledge::new(db.clone()),
             imports: loamz_agents_stores::Imports::new(db.clone()),
             embedder: Arc::new(TestEmbedder),
@@ -726,9 +606,13 @@ pub async fn build(setup: Setup) -> Server {
         events: loamz_agents_stores::Events::new(db.clone()),
         eraser: Eraser::new(db.clone()),
         feed: Feed::new(db.clone()),
-        identities: Identities::new(db.clone()),
+        tool_approvals: ToolApprovals::new(db.clone()),
         installs: loamz_agents_stores::Installs::new(db.clone()),
-        mcp,
+        workspaces: Workspaces {
+            directory: Directory::new(db.clone()),
+            admins: vec!["ana".into()],
+        },
+        connections: Arc::new(connections),
         agents: Agents::new(db.clone()),
         approvals: loamz_agents_stores::Approvals::new(db.clone()),
         audit: Audit::new(db.clone()),
@@ -742,21 +626,20 @@ pub async fn build(setup: Setup) -> Server {
         }),
         verifier,
         code: runner.map(|runner| {
-            Arc::new(loamz_agents_server::code::Code::new(
-                runner,
-                platform.uploads().cloned(),
-            ))
+            let files = Some(files.clone());
+            Arc::new(loamz_agents_server::code::Code::new(runner, files))
         }),
-        platform,
+        files: Some(files),
     });
     loamz_agents_server::work::start(&app).await;
     loamz_agents_server::events::spawn(app.clone(), std::time::Duration::from_millis(50));
     Server {
         router: router(app.clone()),
         app,
-        seen,
-        exchanges,
+        seen: world.seen,
+        exchanges: world.exchanges,
         requests,
+        data_address: world.data,
         folders,
     }
 }
@@ -885,24 +768,6 @@ impl Embedder for TestEmbedder {
                 v
             })
             .collect())
-    }
-}
-
-fn volume_read(headers: &HeaderMap) -> bool {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer dt:"))
-        .unwrap_or_default();
-    subject_of(token) == "ana" && headers.get("x-loamz-catalogs").is_none_or(|v| v == "c1")
-}
-
-/// What Data says of an agent acting for a person: the pair gets what both may do, and the agent is a plain member, so never an admin.
-fn acting_role(person: &Value) -> &str {
-    if person == "admin" {
-        "user"
-    } else {
-        person.as_str().unwrap_or("user")
     }
 }
 

@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/connection-kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The kinds of systems that workspaces can be connected to here. */
+        get: operations["connection_kinds_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -28,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The caller's workspaces (a server without Loamz Data). */
+        /** The caller's workspaces. */
         get: operations["workspaces_list"];
         put?: never;
         /** Create a workspace; the caller is its admin. Only the installation's admins. */
@@ -46,7 +63,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One workspace and the caller's role in it (a server without Loamz Data). */
+        /** One workspace and the caller's role in it. */
         get: operations["workspaces_get"];
         put?: never;
         post?: never;
@@ -266,23 +283,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{ws}/catalogs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The catalogs of Loamz Data the caller can see, which an agent may be given. None on a server without Data. */
-        get: operations["catalogs_list"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/workspaces/{ws}/collections": {
         parameters: {
             query?: never;
@@ -424,8 +424,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** The workspace's connections. */
         get: operations["connections_list"];
         put?: never;
+        /** Connect the workspace to a system. Members; some kinds only admins. */
         post: operations["connections_create"];
         delete?: never;
         options?: never;
@@ -440,10 +442,30 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** One connection. */
+        get: operations["connections_get"];
         put?: never;
         post?: never;
+        /** Remove a connection and destroy its secret. Whoever added it, or an admin. */
         delete: operations["connections_delete"];
+        options?: never;
+        head?: never;
+        /** Give a connection another secret, or take it away. Whoever added it, or an admin. */
+        patch: operations["connections_set_secret"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/connections/{id}/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The parts of a connection that the caller can see and may give to an agent, such as the catalogs of Loamz Data. */
+        get: operations["connections_parts"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -458,6 +480,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Whether a connection works now. */
         post: operations["connections_test"];
         delete?: never;
         options?: never;
@@ -472,6 +495,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** The tools a connection offers now. */
         get: operations["connections_tools"];
         put?: never;
         post?: never;
@@ -508,7 +532,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The files of a volume (a server without Loamz Data). */
+        /** The files of a volume that this server keeps. */
         get: operations["files_list"];
         put?: never;
         post?: never;
@@ -713,7 +737,7 @@ export interface paths {
         put?: never;
         /**
          * Say something in a conversation; the answer comes on its stream.
-         * @description The message is saved and will be answered, also when the client goes away. It may be sent while the agent is still answering: it reads the message at its next step. An agent reads data as the person and only in the catalogs it was given.
+         * @description The message is saved and will be answered, also when the client goes away. It may be sent while the agent is still answering: it reads the message at its next step. An agent uses connections as the person, and only the parts of them that it was given.
          */
         post: operations["sessions_send"];
         delete?: never;
@@ -850,7 +874,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What the caller is in the workspace, with or without Loamz Data. */
+        /** What the caller is in the workspace. */
         get: operations["workspaces_standing"];
         put?: never;
         post?: never;
@@ -927,25 +951,6 @@ export interface paths {
         post?: never;
         /** Stop a trigger. A schedule's next time is forgotten. */
         delete: operations["triggers_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/workflow-identity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Whether the workspace's workflows can read data. */
-        get: operations["workflow_identity_get"];
-        /** Give the workspace's workflows a Data service principal to read as, replacing any earlier. Admins only. */
-        put: operations["workflow_identity_set"];
-        post?: never;
-        /** Take the identity away: workflows read nothing again. Admins only. */
-        delete: operations["workflow_identity_clear"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1073,20 +1078,20 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access": {
+    "/api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/tool-access": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Whether a version of a workflow may read data, and with which agents. */
-        get: operations["workflow_data_access_get"];
-        /** Let this version of a workflow read as the workspace's identity, pinning its agents as they are now. Admins only. */
-        put: operations["workflow_data_access_approve"];
+        /** Whether the agents of a workflow version may use their tools, and which agents those are. */
+        get: operations["workflow_tool_get"];
+        /** Let the agents of this workflow version use their tools, pinning the agents as they are now. Admins only. */
+        put: operations["workflow_tool_approve"];
         post?: never;
-        /** Stop this version of a workflow reading data. Admins only. */
-        delete: operations["workflow_data_access_revoke"];
+        /** Take the tools of this workflow version away again. Admins only. */
+        delete: operations["workflow_tool_access_withdraw"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1107,8 +1112,10 @@ export interface components {
         };
         /** @description The definition of a version. */
         AgentDefinition: {
-            /** @description The catalogs of Loamz Data it may read, by id. */
-            catalogs?: string[];
+            /** @description The parts of connections it may use, by id, under what the connection's tools are named after: `{"loamz-data": ["<catalog>"]}`. */
+            connections?: {
+                [key: string]: string[];
+            };
             /** @description What the agent is for and how it behaves. */
             instructions: string;
             /** @description The workspace collections the agent may search. */
@@ -1221,13 +1228,6 @@ export interface components {
             categories: string[];
             items: components["schemas"]["Listing"][];
         };
-        CatalogList: {
-            items: components["schemas"]["CatalogView"][];
-        };
-        CatalogView: {
-            id: string;
-            name: string;
-        };
         /**
          * @description What the person allows for a group.
          * @enum {string}
@@ -1240,11 +1240,63 @@ export interface components {
             name: string;
             owner: string;
         };
-        DataAccessView: {
-            /** @description The agents of its steps: the pinned versions once approved, else what approving now would pin. */
-            agents: components["schemas"]["PinnedAgent"][];
-            /** @description Whether this version of the workflow may read as the workspace's identity. */
-            approved: boolean;
+        Connection: {
+            /** @description Only for whoever may change the connection. */
+            address?: string | null;
+            /** Format: int64 */
+            created_ms: number;
+            has_secret: boolean;
+            id: string;
+            kind: string;
+            /** @description Whether the caller may give it another secret or remove it. */
+            may_change: boolean;
+            /** @description What its tools are named after: `loamz-data.query`, `mcp.<name>.<tool>`. */
+            name: string;
+            owner: string;
+        };
+        /** @description A kind of system that a workspace can be connected to, with the words to ask for a connection. */
+        ConnectionKind: {
+            address_hint: string;
+            address_label: string;
+            /** @description Whether knowledge can be imported from its volumes. */
+            has_files: boolean;
+            /** @description Whether an agent is given parts of it, such as catalogs. */
+            has_parts: boolean;
+            kind: string;
+            /** @description Whether a workspace has at most one of it. Such a connection has no name of its own. */
+            one_per_workspace: boolean;
+            /** @description Whether only the workspace's admins add one. */
+            only_admins_add: boolean;
+            secret_hint: string;
+            secret_label: string;
+            title: string;
+        };
+        ConnectionKindList: {
+            items: components["schemas"]["ConnectionKind"][];
+        };
+        ConnectionList: {
+            items: components["schemas"]["Connection"][];
+        };
+        /** @description Something in a connection that an agent can be given, such as a catalog. */
+        ConnectionPart: {
+            id: string;
+            name: string;
+        };
+        ConnectionPartList: {
+            items: components["schemas"]["ConnectionPart"][];
+        };
+        ConnectionSecret: {
+            /** @description Replaces the secret it has. An empty one takes it away. */
+            secret: string;
+        };
+        /** @description A tool as the system itself names it. */
+        ConnectionTool: {
+            description: string;
+            input_schema: unknown;
+            name: string;
+        };
+        ConnectionToolList: {
+            items: components["schemas"]["ConnectionTool"][];
         };
         DocumentView: {
             content_hash: string;
@@ -1315,16 +1367,17 @@ export interface components {
          * @enum {string}
          */
         Group: "read" | "write" | "delete";
-        IdentityView: {
-            /** @description Whether the workspace's workflows can read data. */
-            configured: boolean;
-        };
         Import: {
+            /** @description The connection the volume is in. Left out for a volume that this server keeps itself. */
+            connection_id?: string | null;
+            /** @description A folder of the volume, or empty for all of it. */
             path: string;
             volume: string;
         };
         /** @description An import of a volume's files, as far as it has got. */
         ImportView: {
+            /** @description The connection the volume is in; none for a volume that this server keeps itself. */
+            connection_id?: string | null;
             /** Format: int64 */
             created_ms: number;
             /** Format: int64 */
@@ -1430,26 +1483,10 @@ export interface components {
             /** @description For an agent template: the capabilities it works best with. */
             wants: string[];
         };
-        McpConnection: {
-            /** Format: int64 */
-            created_ms: number;
-            id: string;
-            name: string;
-            owner: string;
-        };
-        McpTool: {
-            description: string;
-            input_schema: {
-                [key: string]: unknown;
-            };
-            name: string;
-        };
         Me: {
             /** @description Whether the caller may create workspaces here. */
             may_create_workspaces: boolean;
             name: string;
-            /** @description Whether the server has its own workspaces (no Loamz Data). */
-            standalone: boolean;
             /** @description Who the caller is: what a member is added by. */
             subject: string;
         };
@@ -1499,24 +1536,23 @@ export interface components {
         NewCollection: {
             name: string;
         };
+        NewConnection: {
+            address: string;
+            kind: string;
+            /** @description Letters, digits, dashes and underscores. Left out for a kind that a workspace has one of. */
+            name?: string | null;
+            /** @description Kept in the vault. Nothing ever shows it again. */
+            secret?: string | null;
+        };
         NewDocument: {
             source: string;
             text: string;
-        };
-        NewIdentity: {
-            /** @description The token of a Data service principal of this workspace (`lsp_…`). It is write-only: nothing ever shows it again. */
-            token: string;
         };
         NewInstall: {
             /** @description The person's choices; a group left out starts as the listing says. */
             permissions?: {
                 [key: string]: components["schemas"]["Choice"];
             };
-        };
-        NewMcpConnection: {
-            credential?: string | null;
-            name: string;
-            url: string;
         };
         /** @description What the person says. */
         NewMessageBody: {
@@ -1588,8 +1624,10 @@ export interface components {
         /** @description An agent as it is pinned by an approval: what an admin should read before approving. */
         PinnedAgent: {
             agent_id: string;
-            /** @description The catalogs it may read, by id. */
-            catalogs: string[];
+            /** @description The parts of connections it may use, such as the catalogs of `loamz-data`, by id. */
+            connections: {
+                [key: string]: string[];
+            };
             name: string;
             tools: string[];
             /** Format: int64 */
@@ -1933,8 +1971,10 @@ export interface components {
         };
         /** @description One saved definition of an agent. */
         VersionView: {
-            /** @description The catalogs of Loamz Data it may read (ids). With none, it reads nothing. */
-            catalogs: string[];
+            /** @description The parts of connections it may use, by id: such as the catalogs of `loamz-data`. Of a part that is not named it sees nothing. */
+            connections: {
+                [key: string]: string[];
+            };
             created_by: string;
             /** Format: int64 */
             created_ms: number;
@@ -1974,6 +2014,12 @@ export interface components {
         WorkflowList: {
             items: components["schemas"]["WorkflowView"][];
         };
+        WorkflowToolAccess: {
+            /** @description The agents of its steps: the pinned versions once approved, else what approving now would pin. */
+            agents: components["schemas"]["PinnedAgent"][];
+            /** @description Whether the agents of this version may use their tools. */
+            approved: boolean;
+        };
         WorkflowView: {
             /** Format: int64 */
             created_ms: number;
@@ -1999,6 +2045,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    connection_kinds_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The kinds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionKindList"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     me_get: {
         parameters: {
             query?: never;
@@ -2030,7 +2105,12 @@ export interface operations {
     };
     workspaces_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description The kind of the connection, such as `loamz-data`. */
+                connected_kind?: string;
+                /** @description Its address: for `loamz-data`, the id of a workspace there. */
+                connected_address?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -2048,15 +2128,6 @@ export interface operations {
             };
             /** @description No valid token. */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description This server's workspaces are Loamz Data's. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2099,15 +2170,6 @@ export interface operations {
             };
             /** @description No valid token. */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description This server's workspaces are Loamz Data's. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2955,55 +3017,6 @@ export interface operations {
             };
         };
     };
-    catalogs_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The catalogs. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CatalogList"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The workspace is not one the person belongs to. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Loamz Data is not reachable. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     collections_list: {
         parameters: {
             query?: never;
@@ -3233,7 +3246,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Data is not reachable. */
+            /** @description The connection is not reachable. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3348,31 +3361,31 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Workspace connections. */
+            /** @description The connections, by name. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpConnection"][];
+                    "application/json": components["schemas"]["ConnectionList"];
                 };
             };
-            /** @description Sign in required. */
+            /** @description No valid token. */
             401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Workspace not found. */
+            /** @description The workspace is not one the person belongs to. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -3388,44 +3401,104 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NewMcpConnection"];
+                "application/json": components["schemas"]["NewConnection"];
             };
         };
         responses: {
-            /** @description Connection created. */
+            /** @description The connection. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpConnection"];
+                    "application/json": components["schemas"]["Connection"];
                 };
             };
-            /** @description Invalid connection. */
+            /** @description The system does not take the address or the secret, or the caller may not add this kind. */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Name in use. */
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person may change. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The name is taken, or the workspace is connected to this system already. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description Vault unavailable. */
+            /** @description The system or the vault is not reachable. */
             503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connections_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The connection's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such connection. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -3436,26 +3509,158 @@ export interface operations {
             header?: never;
             path: {
                 ws: string;
+                /** @description The connection's id. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Connection deleted. */
+            /** @description Removed. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Connection not found. */
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such connection, or it is not the caller's to change. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The connection is gone, but its secret could not be destroyed yet: ask again. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connections_set_secret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The connection's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionSecret"];
+            };
+        };
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The system does not take the secret. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such connection, or it is not the caller's to change. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The system or the vault is not reachable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    connections_parts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The connection's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The parts; none for a kind that has none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionPartList"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such connection. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The system does not answer. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -3466,35 +3671,54 @@ export interface operations {
             header?: never;
             path: {
                 ws: string;
+                /** @description The connection's id. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Connection answers. */
+            /** @description It does. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Connection not found. */
+            /** @description The system does not take the address or the secret any more. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such connection. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description MCP server unavailable. */
+            /** @description The system does not answer. */
             503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -3505,37 +3729,47 @@ export interface operations {
             header?: never;
             path: {
                 ws: string;
+                /** @description The connection's id. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Tools currently offered. */
+            /** @description The tools. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["McpTool"][];
+                    "application/json": components["schemas"]["ConnectionToolList"];
                 };
             };
-            /** @description Connection not found. */
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such connection. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description MCP server unavailable. */
+            /** @description The system does not answer. */
             503: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Problem"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -5371,146 +5605,6 @@ export interface operations {
             };
         };
     };
-    workflow_identity_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Whether an identity is set. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IdentityView"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The workspace is not one the person belongs to. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    workflow_identity_set: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewIdentity"];
-            };
-        };
-        responses: {
-            /** @description Set. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["IdentityView"];
-                };
-            };
-            /** @description Data does not accept the token for this workspace. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The workspace is not one the person administers. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The vault or Data is not reachable. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    workflow_identity_clear: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Gone. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The workspace is not one the person administers. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     workflow_runs_list: {
         parameters: {
             query?: never;
@@ -6007,7 +6101,7 @@ export interface operations {
             };
         };
     };
-    workflow_data_access_get: {
+    workflow_tool_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -6028,7 +6122,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataAccessView"];
+                    "application/json": components["schemas"]["WorkflowToolAccess"];
                 };
             };
             /** @description No valid token. */
@@ -6060,7 +6154,7 @@ export interface operations {
             };
         };
     };
-    workflow_data_access_approve: {
+    workflow_tool_approve: {
         parameters: {
             query?: never;
             header?: never;
@@ -6081,7 +6175,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DataAccessView"];
+                    "application/json": components["schemas"]["WorkflowToolAccess"];
                 };
             };
             /** @description No valid token. */
@@ -6113,7 +6207,7 @@ export interface operations {
             };
         };
     };
-    workflow_data_access_revoke: {
+    workflow_tool_access_withdraw: {
         parameters: {
             query?: never;
             header?: never;
@@ -6128,7 +6222,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Revoked. */
+            /** @description Withdrawn. */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -55,7 +55,7 @@ struct Accepted {
 #[utoipa::path(
     post, path = "/api/v1/workspaces/{ws}/sessions/{id}/messages", operation_id = "sessions_send", tag = "sessions", params(SessionPath), request_body = NewMessageBody,
     summary = "Say something in a conversation; the answer comes on its stream.",
-    description = "The message is saved and will be answered, also when the client goes away. It may be sent while the agent is still answering: it reads the message at its next step. An agent reads data as the person and only in the catalogs it was given.",
+    description = "The message is saved and will be answered, also when the client goes away. It may be sent while the agent is still answering: it reads the message at its next step. An agent uses connections as the person, and only the parts of them that it was given.",
     responses(
         (status = 202, description = "Saved.", body = Accepted),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),

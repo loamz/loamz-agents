@@ -4,8 +4,11 @@ One page. A change that breaks a rule fixes the rule first, in the same pull req
 
 ## Layers
 
-`kernel` (the agent loop and its contracts, no I/O) ← `stores` and `providers` (one outside system each) ← `server` (the product).
-An arrow means "is used by". Nothing points back.
+`kernel` (the agent loop and its contracts, no I/O) ← `stores` and `providers` (one outside system each) ← `server` (the product)
+← `rs/app` (the program). An arrow means "is used by". Nothing points back.
+
+What can be added to the server is an add-on in `rs/integrations/`. It knows only the contract, `crates/integration`. The server never
+names an add-on; only `rs/app` does. The server has to build and run without any.
 
 Inside `server`, a large feature is one folder with the same two files (a small feature, under about 350 lines, stays one file until it grows):
 
@@ -14,14 +17,13 @@ Inside `server`, a large feature is one folder with the same two files (a small 
 | `<feature>/api.rs` | reads the request, checks standing, calls the service, builds the response | decides anything, touches SQL |
 | `<feature>/service.rs` | the use cases, in plain Rust types | knows about HTTP, status codes or JSON bodies |
 
-SQL lives only in `stores`. HTTP calls to other systems live only in `providers` or an adapter behind a trait.
+SQL lives only in `stores`. HTTP calls to other systems live only in `providers`, an add-on or an adapter behind a trait.
 
 ## Patterns
 
-- **A seam is a trait** when there are two implementations today: `Platform` (alone, or with Loamz Data), `Model`, `Voice`,
-  `DocumentReader`, `Files`, `CodeRunner`. One implementation and no second in sight: a plain struct.
-- **No mode checks.** Anything that differs between running alone and with Loamz Data goes through `Platform`. Code never asks
-  which one it has.
+- **A seam is a trait** when there are two implementations today: `ConnectionKind` (Loamz Data, MCP), `Model`, `Voice`,
+  `DocumentReader`, `CodeRunner`. One implementation and no second in sight: a plain struct.
+- **No mode checks.** The server asks a connection what it offers (tools, parts, files, events), never which system it is.
 - **Build a thing in one place.** A run (instructions, tools, history) is prepared by one function, for chat and for workflows.
 - **Optional features are chosen at start.** A missing code interpreter is a tool that is not offered, not an `if` in a handler.
 

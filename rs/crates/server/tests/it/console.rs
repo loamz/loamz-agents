@@ -9,7 +9,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
-use common::{server, standalone, token};
+use common::{server, token};
 use http_body_util::BodyExt;
 use loamz_agents_server::console::{Settings, mount};
 use tower::ServiceExt;
@@ -118,62 +118,6 @@ async fn pages_settings_and_fences() {
         "no index.html"
     );
     std::fs::remove_dir_all(root).expect("remove");
-}
-
-#[tokio::test]
-async fn catalogs_are_listed_through_this_server_as_the_person() {
-    let data = server(None).await;
-    let reply = data
-        .call(
-            "GET",
-            "/api/v1/workspaces/w1/catalogs",
-            Some(&token("ana")),
-            None,
-        )
-        .await;
-    assert_eq!(reply.status, StatusCode::OK, "{}", reply.body);
-    assert_eq!(
-        reply.json()["items"],
-        serde_json::json!([{"id": "c1", "name": "shop"}])
-    );
-    // The person's exchanged token, and no narrowing: an empty narrowing would mean no catalog at all.
-    {
-        let seen = data.seen.lock().expect("lock");
-        let asked = seen
-            .iter()
-            .find(|s| s.path == "/securables")
-            .expect("asked Data");
-        assert!(
-            asked.authorization.starts_with("Bearer dt:"),
-            "{}",
-            asked.authorization
-        );
-        assert_eq!(asked.catalogs, None);
-    }
-
-    let alone = standalone(common::Mode::Count).await;
-    let ana = token("ana");
-    let ws = alone
-        .call(
-            "POST",
-            "/api/v1/workspaces",
-            Some(&ana),
-            Some(serde_json::json!({"name": "Solo"})),
-        )
-        .await
-        .json()["id"]
-        .as_str()
-        .expect("workspace")
-        .to_owned();
-    let none = alone
-        .call(
-            "GET",
-            &format!("/api/v1/workspaces/{ws}/catalogs"),
-            Some(&ana),
-            None,
-        )
-        .await;
-    assert_eq!(none.json()["items"], serde_json::json!([]));
 }
 
 #[tokio::test]

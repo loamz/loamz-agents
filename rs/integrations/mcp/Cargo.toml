@@ -1,0 +1,27 @@
+[package]
+name = "loamz-agents-mcp"
+description = "MCP servers for Loamz Agents: their tools, found and called through the official Rust SDK."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+test-support = []
+
+[dependencies]
+loamz-agents-integration = { path = "../../crates/integration" }
+loamz-agents-kernel = { path = "../../crates/kernel" }
+loamz-agents-outbound = { path = "../../crates/outbound" }
+async-trait = "0.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+reqwest.workspace = true
+rmcp = { version = "3.12", default-features = false, features = ["client", "reqwest", "transport-streamable-http-client-reqwest"] }
+serde_json = "1"
+thiserror = "2"
+tokio = { version = "1", features = ["net", "time"] }

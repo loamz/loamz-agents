@@ -1,0 +1,17 @@
+[package]
+name = "loamz-agents-integration"
+description = "Loamz Agents: the contract between the core and what can be added to it. Knows no product by name."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+loamz-agents-kernel = { path = "../kernel" }
+loamz-agents-knowledge = { path = "../knowledge" }
+async-trait = "0.1"
+thiserror = "2"

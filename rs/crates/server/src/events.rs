@@ -1,90 +1,87 @@
-//! Data's events as topics. Where a workspace has a workflow identity and a workflow listens to a `data.` topic, the server reads
-//! Data's feed of the workspace as that identity (so only what it may see) and publishes each event to `data.<kind>`:
-//! `data.run.succeeded`, `data.run.failed`, `data.table.committed`, `data.file.arrived`. The event is the run's input.
+//! What happens in the systems a workspace is connected to, as messages on topics. A connection is read while it has a secret to read
+//! with and something in the workspace listens to one of its topics. Every event is published once, whichever server reads it.
 
 use std::time::Duration;
 
+use loamz_agents_integration::{Event, EventSource};
 use loamz_agents_kernel::Topic;
-use loamz_agents_stores::Item;
-use serde_json::Value;
+use loamz_agents_stores::{FeedConnection, FeedPage, Item};
+use tokio::{task::JoinHandle, time::MissedTickBehavior};
 
-use crate::{error::Error, platform::EventSource, state::Shared};
+use crate::{
+    error::{Error, Result},
+    state::Shared,
+};
 
-/// Topics that start so are Data's: nobody else publishes to them.
-pub const PREFIX: &str = "data.";
-/// The kinds of event Data's feed carries.
-const KINDS: [&str; 4] = [
-    "run.succeeded",
-    "run.failed",
-    "table.committed",
-    "file.arrived",
-];
-/// Who the messages are from.
-const SOURCE: &str = "data/events";
-/// Pages read from one workspace in one look; what is left waits for the next.
+/// Pages read from one connection in one look. What is left waits for the next.
 const MAX_PAGES: usize = 5;
 
-pub fn spawn(app: Shared, every: Duration) -> tokio::task::JoinHandle<()> {
+pub fn spawn(app: Shared, every: Duration) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(every);
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tick.tick().await;
-            if let Err(why) = look(&app).await {
-                tracing::error!(error = %why, "could not look for Data events");
+            if let Err(error) = look(&app).await {
+                tracing::error!(%error, "could not look for events of connections");
             }
         }
     })
 }
 
-async fn look(app: &Shared) -> Result<(), Error> {
-    let Some(source) = app.platform.events() else {
-        return Ok(());
-    };
-    let topics: Vec<String> = KINDS.iter().map(|k| format!("{PREFIX}{k}")).collect();
-    let topics: Vec<&str> = topics.iter().map(String::as_str).collect();
-    for workspace in app.feed.listening(&topics).await? {
-        // One workspace that cannot be read does not stop the others.
-        if let Err(why) = read(app, source, &workspace).await {
-            tracing::warn!(%workspace, reason = %why, "could not read the workspace's events");
+async fn look(app: &Shared) -> Result<()> {
+    for kind in app.connections.kinds() {
+        let Some(source) = kind.events() else {
+            continue;
+        };
+        let kind = kind.about().kind;
+        for connection in app.feed.listening(kind, source.topics()).await? {
+            // One that cannot be read does not stop the others.
+            if let Err(error) = read(app, source, &connection).await {
+                let FeedConnection {
+                    workspace,
+                    connection,
+                } = &connection;
+                tracing::warn!(%workspace, %connection, %error, "could not read the events of a connection");
+            }
         }
     }
     Ok(())
 }
 
-async fn read(app: &Shared, source: &dyn EventSource, workspace: &str) -> Result<(), Error> {
-    let Some(credential) = app.platform.act_for_workflow(workspace).await? else {
-        return Ok(());
-    };
-    let Some(mut from) = app.feed.cursor(workspace).await? else {
+async fn read(app: &Shared, source: &dyn EventSource, from: &FeedConnection) -> Result<()> {
+    let (feed, connections) = (&app.feed, &app.connections);
+    let connection = connections.find(&from.workspace, &from.connection).await?;
+    let link = connection.ok_or(Error::NotFound)?.link;
+
+    let Some(mut cursor) = feed.cursor(&from.connection).await? else {
         // Start from now: what happened before anyone listened starts nothing.
-        let now = source.events(&credential, workspace, None).await?;
-        return Ok(app.feed.begin(workspace, &now.next).await?);
+        let now = source.events(link.as_ref(), None).await?;
+        return Ok(feed.begin(&from.connection, &now.next).await?);
     };
     for _ in 0..MAX_PAGES {
-        let got = source.events(&credential, workspace, Some(&from)).await?;
-        if got.next == from {
+        let page = source.events(link.as_ref(), Some(&cursor)).await?;
+        if page.next == cursor {
             break;
         }
-        let items = got.items.iter().filter_map(item).collect::<Vec<_>>();
-        if !app
-            .feed
-            .take(workspace, &from, &got.next, SOURCE, &items)
-            .await?
-        {
+        let items: Vec<Item> = page.items.into_iter().filter_map(item_of).collect();
+        let read = FeedPage {
+            from: &cursor,
+            to: &page.next,
+            items: &items,
+        };
+        if !feed.take(from, &read).await? {
             break;
         }
-        from = got.next;
+        cursor = page.next;
     }
     Ok(())
 }
 
-fn item(event: &Value) -> Option<Item> {
-    let kind = event["kind"].as_str()?;
-    let kind = KINDS.iter().find(|k| **k == kind)?;
+fn item_of(event: Event) -> Option<Item> {
     Some(Item {
-        topic: Topic::new(&format!("{PREFIX}{kind}")).ok()?,
-        id: event["id"].as_str()?.to_owned(),
-        body: event.to_string(),
+        topic: Topic::new(event.topic).ok()?,
+        id: event.id,
+        body: event.body,
     })
 }

@@ -34,7 +34,7 @@ Use this skill when the user reports a bug, error, exception, or unexpected beha
 
 ### Step 4 — Test Each Hypothesis
 - For each hypothesis, describe the expected behaviour if it were the cause.
-- Add targeted logging, print statements, or use code_interpreter to test.
+- Add targeted logging, print statements, or use `run_python` to test.
 - Eliminate hypotheses that don't match the evidence.
 
 ### Step 5 — Fix & Verify

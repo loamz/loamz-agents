@@ -114,6 +114,14 @@ async fn a_person_is_erased_by_themselves_or_an_admin_and_nobody_else_loses_anyt
         json!({"conversations": 1, "workflow_runs": 1, "agents_deleted": 1, "workflows_deleted": 0})
     );
 
+    // They are out of the workspace too. Added again, they start with nothing.
+    let sessions = format!("{BASE}/sessions");
+    let outside = s.call("GET", &sessions, Some(&bob), None).await;
+    assert_eq!(outside.status, StatusCode::NOT_FOUND);
+    let member = format!("{BASE}/members/bob");
+    let again = Some(json!({"role": "member"}));
+    let added = s.call("PUT", &member, Some(&ana), again).await;
+    assert_eq!(added.status, StatusCode::NO_CONTENT, "{}", added.body);
     assert_eq!(count(&s, "bob", "sessions").await, 0);
     assert_eq!(count(&s, "bob", "workflow-runs").await, 0);
     assert_eq!(count(&s, "ana", "sessions").await, 1);

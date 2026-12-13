@@ -1,6 +1,6 @@
 [package]
 name = "loamz-agents-server"
-description = "Loamz Agents: the REST API. The only crate that knows HTTP."
+description = "The REST API of Loamz Agents, as a library. `rs/app` is the program: it adds the add-ons and starts this."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -9,10 +9,6 @@ rust-version.workspace = true
 
 [lib]
 name = "loamz_agents_server"
-
-[[bin]]
-name = "loamz-agents"
-path = "src/main.rs"
 
 [lints]
 workspace = true
@@ -26,7 +22,7 @@ postgres = ["loamz-agents-stores/postgres"]
 loamz-agents-outbound = { path = "../outbound" }
 scraper = { version = "0.27", default-features = false }
 loamz-agents-knowledge = { path = "../knowledge" }
-loamz-agents-mcp = { path = "../mcp" }
+loamz-agents-integration = { path = "../integration" }
 loamz-agents-kernel = { path = "../kernel" }
 loamz-sandbox = { path = "../sandbox", default-features = false }
 loamz-agents-providers = { path = "../providers" }
@@ -41,24 +37,28 @@ cap-std = "4"
 base64 = "0.22"
 futures-util = "0.3"
 jsonwebtoken = { version = "12", default-features = false, features = ["aws_lc_rs", "use_pem"] }
-reqwest = { workspace = true, features = ["form", "json"] }
+reqwest = { workspace = true, features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 tokio-stream = "0.1"
 tower-http = { version = "0.6", default-features = false, features = ["fs"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 utoipa = { version = "6", features = ["yaml"] }
 clap = { version = "4", features = ["derive", "env"] }
 yaml_serde = "0.10"
 
 [dev-dependencies]
-loamz-agents-mcp = { path = "../mcp", features = ["test-support"] }
+# What a server is given in the tests. The library itself never names an add-on.
+loamz-agents-document-reader = { path = "../../integrations/document-reader" }
+loamz-agents-loamz-data = { path = "../../integrations/loamz-data" }
+loamz-agents-mcp = { path = "../../integrations/mcp", features = ["test-support"] }
 rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
 aws-lc-rs = "1"
-tokio = { version = "1", features = ["io-std", "io-util"] }
+tokio = { version = "1", features = ["io-std", "io-util", "rt-multi-thread"] }
+sqlx = { version = "0.9", default-features = false, features = ["any"] }
 tower = { version = "0.5", features = ["util"] }
+tracing-subscriber = "0.3"
 http-body-util = "0.1"

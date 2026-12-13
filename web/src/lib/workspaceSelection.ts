@@ -1,43 +1,47 @@
-import type { SpaceView } from "./api";
+import type { createAgentsClient, SpaceView } from "./api";
 
-export const WS_STORAGE_KEY = "agents.workspace";
+const STORAGE_KEY = "agents.workspace";
 
-interface WorkspaceResolution {
-  workspace: string | null;
-  staleCleared: boolean;
+/** The workspace chosen before: named in the address of the page, else the one last used here. */
+export function rememberedWorkspace(): string {
+  const named = new URLSearchParams(window.location.search).get("ws");
+  if (named) {
+    rememberWorkspace(named);
+    return named;
+  }
+  try {
+    return localStorage.getItem(STORAGE_KEY) ?? "";
+  } catch {
+    return ""; // The browser keeps nothing for this page
+  }
+}
+
+export function rememberWorkspace(id: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEY, id);
+  } catch {
+    /* The browser keeps nothing for this page */
+  }
+}
+
+/** The workspace to show: the chosen one, else the first. `null` when the person has none. */
+export function pickWorkspace(chosen: string, mine: readonly Pick<SpaceView, "id">[]): string | null {
+  const stillThere = mine.some((w) => w.id === chosen);
+  return stillThere ? chosen : (mine[0]?.id ?? null);
 }
 
 /**
- * Pick the active workspace from a stored id and the server's workspace list.
- * If the stored id is not in `available`, it is considered stale (`staleCleared: true`)
- * and we fall back to the first available workspace, or `null` when the user has none.
+ * The workspace that the page around this one means. Loamz Chat names one of ours; Loamz Data names its own, and ours
+ * is the one connected to it. `null` when the person has no such workspace.
  */
-export function resolveWorkspaceSelection(
-  stored: string | null | undefined,
-  available: readonly Pick<SpaceView, "id">[],
-): WorkspaceResolution {
-  const id = stored?.trim() || "";
-  if (available.length === 0) {
-    return { workspace: null, staleCleared: Boolean(id && id !== "default") };
-  }
-  if (id && available.some((w) => w.id === id)) {
-    return { workspace: id, staleCleared: false };
-  }
-  return { workspace: available[0].id, staleCleared: Boolean(id) };
-}
-
-export function clearStoredWorkspace(): void {
-  try {
-    localStorage.removeItem(WS_STORAGE_KEY);
-  } catch {
-    /* ignore */
-  }
-}
-
-export function saveStoredWorkspace(ws: string): void {
-  try {
-    localStorage.setItem(WS_STORAGE_KEY, ws);
-  } catch {
-    /* ignore */
-  }
+export async function workspaceMeantByHost(
+  api: ReturnType<typeof createAgentsClient>,
+  named: string,
+  mine: readonly Pick<SpaceView, "id">[],
+): Promise<string | null> {
+  if (mine.some((w) => w.id === named)) return named;
+  const connected = await api.GET("/api/v1/workspaces", {
+    params: { query: { connected_kind: "loamz-data", connected_address: named } },
+  });
+  return connected.data?.items[0]?.id ?? null;
 }

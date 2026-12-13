@@ -44,6 +44,19 @@ impl From<loamz_agents_runtime::TaskError> for Error {
     }
 }
 
+/// What an outside system said, told to the person as it is.
+impl From<loamz_agents_integration::Error> for Error {
+    fn from(error: loamz_agents_integration::Error) -> Self {
+        use loamz_agents_integration::Error as Outside;
+        match error {
+            Outside::NotFound => Self::NotFound,
+            Outside::Invalid(why) => Self::Invalid(why),
+            Outside::SignedOut => Self::Unauthorized,
+            Outside::Unavailable(why) => Self::Unavailable(why),
+        }
+    }
+}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let status = match self {

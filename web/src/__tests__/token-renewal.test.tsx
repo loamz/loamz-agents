@@ -22,7 +22,7 @@ describe("renewing the sign-in", () => {
     vi.stubGlobal("fetch", async (request: Request) => {
       sent.push(request.headers.get("Authorization"));
       const path = new URL(request.url).pathname;
-      const body = path.endsWith("/me") ? { standalone: false } : { items: [] };
+      const body = path.endsWith("/me") ? { subject: "ana", name: "Ana", may_create_workspaces: false } : { items: [] };
       return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
     });
     vi.useFakeTimers();

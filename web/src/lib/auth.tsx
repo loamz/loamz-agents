@@ -4,12 +4,7 @@ import { runtimeConfig } from "./config";
 import { adoptHostColours, allowedHost } from "./hosts";
 import { beginSignIn, endSignIn, finishSignIn, renew, signedInBefore, type Token } from "./oidc";
 import { startTheme } from "./theme";
-import {
-  clearStoredWorkspace,
-  resolveWorkspaceSelection,
-  saveStoredWorkspace,
-  WS_STORAGE_KEY,
-} from "./workspaceSelection";
+import { pickWorkspace, rememberWorkspace, rememberedWorkspace, workspaceMeantByHost } from "./workspaceSelection";
 
 export interface Me {
   user: string;
@@ -23,7 +18,10 @@ interface AuthState {
   workspaceReady: boolean;
   framed: boolean;
   token: string | null;
+  /** The workspace on the screen; empty when there is none to show. */
   workspace: string;
+  /** Whether the page around this one chooses the workspace. */
+  hostChoosesWorkspace: boolean;
   me: Me | null;
   serverMe: MeInfo | null;
   workspaces: SpaceView[];
@@ -65,18 +63,13 @@ function meFromToken(token: string): Me {
   };
 }
 
-function initialStandaloneWorkspace(): string {
-  if (typeof window === "undefined") return "default";
-  const q = new URLSearchParams(window.location.search).get("ws");
-  if (q) {
-    saveStoredWorkspace(q);
-    return q;
-  }
-  try {
-    return localStorage.getItem(WS_STORAGE_KEY) || "default";
-  } catch {
-    return "default";
-  }
+/** What the server said of the signed-in person. */
+interface Known {
+  /** Whom and which workspace of the host it was asked for: anything else on the screen is not theirs. */
+  askedFor: string;
+  serverMe: MeInfo | null;
+  workspaces: SpaceView[];
+  meantByHost: string | null;
 }
 
 const emptySubscribe = () => () => {};
@@ -117,11 +110,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
   const [token, setToken] = useState<string | null>(null);
   const [idToken, setIdToken] = useState<string | null>(null);
-  const [workspace, setWorkspaceState] = useState<string>(initialStandaloneWorkspace);
-  const [serverMe, setServerMe] = useState<MeInfo | null>(null);
-  const [workspaces, setWorkspaces] = useState<SpaceView[]>([]);
-  const [loadedFor, setLoadedFor] = useState<string | null>(null);
-  const [isWorkspaceAdmin, setIsWorkspaceAdmin] = useState(false);
+  const [chosenWorkspace, setChosenWorkspace] = useState(rememberedWorkspace);
+  const [namedByHost, setNamedByHost] = useState<string | null>(null);
+  const [known, setKnown] = useState<Known | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hostOriginRef = useRef<string | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -152,7 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         hostOriginRef.current = e.origin;
         setToken(d.token);
-        if (d.workspace) setWorkspaceState(d.workspace);
+        if (d.workspace) setNamedByHost(d.workspace);
         if (d.dark !== undefined) {
           document.documentElement.classList.toggle("dark", d.dark);
           document.documentElement.style.colorScheme = d.dark ? "dark" : "light";
@@ -209,95 +200,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [scheduleRefresh]);
 
   const setWorkspace = useCallback((ws: string) => {
-    setWorkspaceState(ws);
-    saveStoredWorkspace(ws);
+    setChosenWorkspace(ws);
+    rememberWorkspace(ws);
   }, []);
 
-  const refreshWorkspaces = useCallback(async () => {
-    if (!token) return;
-    const api = createAgentsClient(token);
-    const res = await api.GET("/api/v1/workspaces");
-    if (res.data) {
-      setWorkspaces(res.data.items);
-      const resolved = resolveWorkspaceSelection(workspace, res.data.items);
-      if (resolved.staleCleared) clearStoredWorkspace();
-      if (resolved.workspace && resolved.workspace !== workspace) {
-        setWorkspace(resolved.workspace);
-      }
-    }
-  }, [token, workspace, setWorkspace]);
+  // Whose token it is. A renewal changes the token and not the person, and must leave the screen as it is.
+  const person = token ? meFromToken(token).user : null;
+  const askedFor = JSON.stringify([person, namedByHost]);
 
-  // Fetch /api/v1/me when token is available to detect standalone mode
+  const askServer = useCallback(async (): Promise<Known | null> => {
+    const client = createAgentsClient(token ?? "");
+    const [me, spaces] = await Promise.all([client.GET("/api/v1/me"), client.GET("/api/v1/workspaces")]);
+    if (!me.data || !spaces.data) return null;
+
+    const workspaces = spaces.data.items;
+    const meantByHost = namedByHost ? await workspaceMeantByHost(client, namedByHost, workspaces) : null;
+    return { askedFor, serverMe: me.data, workspaces, meantByHost };
+  }, [token, namedByHost, askedFor]);
+
+  // Asked again at each renewal, so that a person who was added to a workspace or removed from it soon sees so.
   useEffect(() => {
     if (!token) return;
     let cancelled = false;
-    const api = createAgentsClient(token);
     void (async () => {
-      const meRes = await api.GET("/api/v1/me");
+      const answer = await askServer();
       if (cancelled) return;
-      if (!meRes.data) {
-        setError("The Agents server did not accept this sign-in.");
-        setLoadedFor(meFromToken(token).user);
+      if (answer) {
+        setKnown(answer);
         return;
       }
-      if (meRes.data.standalone) {
-        const wsRes = await api.GET("/api/v1/workspaces");
-        if (!cancelled && wsRes.data) {
-          setWorkspaces(wsRes.data.items);
-          const resolved = resolveWorkspaceSelection(workspace, wsRes.data.items);
-          if (resolved.staleCleared) clearStoredWorkspace();
-          if (resolved.workspace && resolved.workspace !== workspace) {
-            setWorkspace(resolved.workspace);
-          }
-        }
-      }
-      if (!cancelled) {
-        setServerMe(meRes.data);
-        setLoadedFor(meFromToken(token).user);
-      }
+      setError("The Agents server did not accept this sign-in.");
+      const nothing = { askedFor, serverMe: null, workspaces: [], meantByHost: null };
+      setKnown((before) => (before?.askedFor === askedFor ? before : nothing));
     })();
     return () => {
       cancelled = true;
     };
-  }, [token, workspace, setWorkspace]);
+  }, [token, askedFor, askServer]);
 
-  // Whose token it is. A renewal changes the token and not the person, and must leave the screen as it is.
-  const person = token ? meFromToken(token).user : null;
-  const workspaceReady = !person || loadedFor === person;
+  const refreshWorkspaces = useCallback(async () => {
+    const answer = token ? await askServer() : null;
+    if (answer) setKnown(answer);
+  }, [token, askServer]);
+
+  const workspaceReady = !person || known?.askedFor === askedFor;
+  const serverMe = token ? (known?.serverMe ?? null) : null;
+  const workspaces = useMemo(() => (token ? (known?.workspaces ?? []) : []), [token, known]);
+  const workspace = (namedByHost ? known?.meantByHost : pickWorkspace(chosenWorkspace, workspaces)) ?? "";
+  const isWorkspaceAdmin = workspaces.some((w) => w.id === workspace && w.role === "admin");
 
   useLayoutEffect(() => {
     latestToken = token ?? "";
   }, [token]);
   const api = useMemo(() => (person === null ? null : createAgentsClient(() => latestToken)), [person]);
-
-  const effectiveServerMe = token ? serverMe : null;
-  const effectiveWorkspaces = useMemo(() => (token ? workspaces : []), [token, workspaces]);
-
-  // What the person is in the workspace: it decides which admin screens are shown.
-  useEffect(() => {
-    if (!token || !workspace || !effectiveServerMe) return;
-    if (effectiveServerMe.standalone && !effectiveWorkspaces.some((w) => w.id === workspace)) {
-      return;
-    }
-    let cancelled = false;
-    const api = createAgentsClient(token);
-    void (async () => {
-      const res = await api.GET("/api/v1/workspaces/{ws}/standing", {
-        params: { path: { ws: workspace } },
-      });
-      if (!cancelled) {
-        setIsWorkspaceAdmin(res.data?.role === "admin");
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [token, workspace, effectiveServerMe, effectiveWorkspaces]);
-
-  const effectiveIsAdmin =
-    Boolean(token && workspace && effectiveServerMe) &&
-    (!effectiveServerMe?.standalone || effectiveWorkspaces.some((w) => w.id === workspace)) &&
-    isWorkspaceAdmin;
 
   const signIn = useCallback(() => {
     setError(null);
@@ -321,10 +276,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       framed,
       token,
       workspace,
+      hostChoosesWorkspace: namedByHost !== null,
       me,
-      serverMe: effectiveServerMe,
-      workspaces: effectiveWorkspaces,
-      isWorkspaceAdmin: effectiveIsAdmin,
+      serverMe,
+      workspaces,
+      isWorkspaceAdmin,
       api,
       error,
       signIn,
@@ -332,7 +288,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setWorkspace,
       refreshWorkspaces,
     }),
-    [ready, workspaceReady, framed, token, workspace, me, effectiveServerMe, effectiveWorkspaces, effectiveIsAdmin, api, error, signIn, signOut, setWorkspace, refreshWorkspaces],
+    [ready, workspaceReady, framed, token, workspace, namedByHost, me, serverMe, workspaces, isWorkspaceAdmin, api, error, signIn, signOut, setWorkspace, refreshWorkspaces],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

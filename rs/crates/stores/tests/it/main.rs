@@ -4,6 +4,7 @@
 mod always_on;
 mod chats;
 mod concurrent;
+mod connections;
 mod imports;
 mod memory;
 mod records;

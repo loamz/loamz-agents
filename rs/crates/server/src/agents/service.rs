@@ -1,24 +1,27 @@
 //! What a person may do with agents: the rules for making, changing, publishing and deleting them. Knows nothing of HTTP.
 
-use loamz_agents_stores::{Agent, AgentVersion, NewVersion, Saved};
+use loamz_agents_stores::{Agent, AgentVersion, ConnectionParts, NewVersion, Saved};
 
 use crate::{
     error::{Error, Result},
     member::{Member, Standing},
-    platform,
     state::Shared,
-    tools::NAMES,
+    tools::own_tools,
 };
 
 const MAX_NAME: usize = 80;
 const MAX_INSTRUCTIONS: usize = 20_000;
-const MAX_CATALOGS: usize = 50;
+const MAX_TOOLS: usize = 32;
+const MAX_COLLECTIONS: usize = 16;
+/// The parts of one connection that an agent may be given.
+const MAX_PARTS: usize = 50;
+const MAX_PART_ID_BYTES: usize = 128;
 
 /// What a version of an agent says, as it is being saved.
 pub(super) struct Draft<'a> {
     pub instructions: &'a str,
     pub tools: &'a [String],
-    pub catalogs: &'a [String],
+    pub connections: &'a ConnectionParts,
     pub knowledge: &'a [String],
     pub skills: &'a [String],
 }
@@ -31,49 +34,56 @@ async fn check(app: &Shared, ws: &str, definition: &Draft<'_>) -> Result<()> {
             "instructions are 1 to {MAX_INSTRUCTIONS} characters"
         )));
     }
-    if definition.tools.len() > 32 {
-        return Err(Error::Invalid("select at most 32 tools".into()));
-    }
-    for tool in definition.tools {
-        if crate::web::TOOLS.iter().any(|(name, _)| *name == tool) && !app.web.available(tool) {
-            return Err(Error::Invalid("a selected web tool is not enabled".into()));
-        }
-        let is = |(name, _): &(&str, &str)| *name == tool;
-        if platform::data::TOOLS.iter().any(is) && !app.platform.tool_list().iter().any(is) {
-            return Err(Error::Invalid(format!(
-                "the tool {tool} reads Loamz Data, which this server runs without"
-            )));
-        }
-        if app.code.is_none() && tool == crate::code::NAME {
-            return Err(Error::Invalid(
-                "this server has no code interpreter configured".into(),
-            ));
-        }
-        if !NAMES.contains(&tool.as_str()) && !app.mcp.tool_exists(ws, tool).await? {
-            return Err(Error::Invalid("a selected tool does not exist".into()));
-        }
-    }
-    if !app.platform.has_catalogs() && !definition.catalogs.is_empty() {
-        return Err(Error::Invalid(
-            "catalogs are Loamz Data's, which this server runs without".into(),
-        ));
-    }
-    if definition.catalogs.len() > MAX_CATALOGS
-        || definition
-            .catalogs
-            .iter()
-            .any(|c| c.is_empty() || c.len() > 128 || c.contains(','))
-    {
+    check_tools(app, ws, definition.tools).await?;
+    check_parts(app, ws, definition.connections).await?;
+    if definition.knowledge.len() > MAX_COLLECTIONS {
         return Err(Error::Invalid(format!(
-            "catalogs are at most {MAX_CATALOGS} ids"
+            "select at most {MAX_COLLECTIONS} collections"
         )));
-    }
-    if definition.knowledge.len() > 16 {
-        return Err(Error::Invalid("select at most 16 collections".into()));
     }
     for id in definition.knowledge {
         if app.knowledge.store.get(ws, id).await?.is_none() {
             return Err(Error::NotFound);
+        }
+    }
+    Ok(())
+}
+
+/// Every tool is one of this server's own or of a connection of the workspace, and can be had now.
+async fn check_tools(app: &Shared, ws: &str, names: &[String]) -> Result<()> {
+    if names.len() > MAX_TOOLS {
+        return Err(Error::Invalid(format!("select at most {MAX_TOOLS} tools")));
+    }
+    let own = own_tools(app);
+    let others: Vec<&str> = names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| own.iter().all(|(own, _)| own != name))
+        .collect();
+    match app.connections.unknown_tool(ws, &others).await? {
+        None => Ok(()),
+        Some(name) => Err(Error::Invalid(format!(
+            "the tool {name} is not one this workspace has: turn it on or connect to its system first"
+        ))),
+    }
+}
+
+async fn check_parts(app: &Shared, ws: &str, given: &ConnectionParts) -> Result<()> {
+    let is_id = |id: &String| {
+        !id.is_empty()
+            && id.len() <= MAX_PART_ID_BYTES
+            && !id.contains(|c: char| c == ',' || c.is_control())
+    };
+    for (connection, parts) in given {
+        if !app.connections.has_parts(ws, connection).await? {
+            return Err(Error::Invalid(format!(
+                "this workspace has no connection {connection} to give parts of"
+            )));
+        }
+        if parts.len() > MAX_PARTS || !parts.iter().all(is_id) {
+            return Err(Error::Invalid(format!(
+                "an agent is given at most {MAX_PARTS} parts of a connection, by their ids"
+            )));
         }
     }
     Ok(())
@@ -143,7 +153,7 @@ pub(super) async fn create(
     let first = NewVersion {
         instructions: draft.instructions,
         tools: draft.tools,
-        catalogs: draft.catalogs,
+        connections: draft.connections,
         knowledge: draft.knowledge,
         skills: &skills,
     };
@@ -187,7 +197,7 @@ pub(super) async fn save_version(
     let version = NewVersion {
         instructions: draft.instructions,
         tools: draft.tools,
-        catalogs: draft.catalogs,
+        connections: draft.connections,
         knowledge: draft.knowledge,
         skills: &skills,
     };
@@ -228,22 +238,8 @@ pub(super) async fn delete(app: &Shared, m: &Member, id: &str) -> Result<()> {
 
 /// The tools an agent can be given in this workspace: each name and what it does.
 pub(super) async fn tools(app: &Shared, ws: &str) -> Result<Vec<(String, String)>> {
-    let mut found: Vec<(String, String)> = [(
-        "search_knowledge",
-        "Finds relevant passages in the agent’s collections.",
-    )]
-    .into_iter()
-    .chain(app.platform.tool_list().iter().copied())
-    .chain([(crate::code::NAME, crate::code::DESCRIPTION)])
-    .filter(|(name, _)| app.code.is_some() || *name != crate::code::NAME)
-    .map(|(name, description)| (name.to_owned(), description.to_owned()))
-    .collect();
-    found.extend(
-        crate::web::TOOLS
-            .into_iter()
-            .filter(|(name, _)| app.web.available(name))
-            .map(|(name, description)| (name.to_owned(), description.to_owned())),
-    );
-    found.extend(app.mcp.tools(ws).await?);
+    let owned = |(name, description): (&str, &str)| (name.to_owned(), description.to_owned());
+    let mut found: Vec<_> = own_tools(app).into_iter().map(owned).collect();
+    found.extend(app.connections.offered_tools(ws).await?);
     Ok(found)
 }

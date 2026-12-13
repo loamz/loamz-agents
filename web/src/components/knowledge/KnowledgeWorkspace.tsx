@@ -1,6 +1,6 @@
 import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useEffect, useState } from "react";
-import { BookOpen, FileUp, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { BookOpen, FileUp, FolderInput, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import {
   Badge,
   Button,
@@ -34,6 +34,8 @@ import {
   type PassageView,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { useConnections } from "@/src/lib/connections";
+import { ImportVolumeDialog, type VolumeFolder } from "./ImportVolumeDialog";
 import {
   POLL_MS,
   importStateText,
@@ -106,9 +108,10 @@ function IncompleteList({ job }: { job: ImportJob }) {
 
 function CollectionDetailView({ collectionId }: { collectionId: string }) {
   const router = useRouter();
-  const { workspace, serverMe } = useAuth();
+  const { workspace } = useAuth();
   const api = useAgentsApi();
-  const standalone = Boolean(serverMe?.standalone);
+  const { kinds, connections } = useConnections();
+  const withVolumes = connections.filter((c) => kinds.some((k) => k.kind === c.kind && k.has_files));
 
   const [collection, setCollection] = useState<CollectionView | null>(null);
   const [docs, setDocs] = useState<DocumentView[]>([]);
@@ -120,8 +123,6 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
   const [adding, setAdding] = useState(false);
 
   const [importOpen, setImportOpen] = useState(false);
-  const [volumeId, setVolumeId] = useState("");
-  const [volumePath, setVolumePath] = useState("/");
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<ImportJob | null>(null);
 
@@ -238,11 +239,12 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
     };
   }, [api, workspace, collectionId, follow, load]);
 
-  const runImport = async (volume: string, path: string) => {
+  /** Without a connection, the volume is one that this server keeps itself. */
+  const runImport = async ({ connectionId, volume, path }: Omit<VolumeFolder, "connectionId"> & { connectionId?: string }) => {
     if (!api) return null;
     const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/import", {
       params: { path: { ws: workspace, id: collectionId } },
-      body: { volume, path },
+      body: { connection_id: connectionId, volume, path },
     });
     if (res.error || !res.data) {
       toast.error(formatProblem(res.error, "Import failed"));
@@ -255,14 +257,11 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
     return job;
   };
 
-  const handleImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!volumeId.trim()) return;
+  const handleImport = async (folder: VolumeFolder) => {
     setImporting(true);
     setImportResult(null);
-    setImportOpen(false);
     try {
-      await runImport(volumeId.trim(), volumePath.trim().replace(/^\/+/, ""));
+      await runImport(folder);
     } finally {
       setImporting(false);
     }
@@ -292,7 +291,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
         if (written.error) toast.error(formatProblem(written.error, `Could not upload ${file.name}`));
       }
       // One import over the collection's folder: what has not changed is not read again.
-      const job = await runImport(collectionId, "");
+      const job = await runImport({ volume: collectionId, path: "" });
       for (const left of job?.left_out ?? []) await removeFile(left.path);
     } finally {
       setImporting(false);
@@ -315,7 +314,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       toast.error(formatProblem(res.error, "Could not remove document"));
       return;
     }
-    if (standalone) await removeFile(doc.source);
+    await removeFile(doc.source);
     toast.success("Document removed");
     await load();
   };
@@ -329,7 +328,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       danger: true,
     });
     if (!ok) return;
-    if (standalone) await Promise.all(docs.map((d) => removeFile(d.source)));
+    await Promise.all(docs.map((d) => removeFile(d.source)));
     const res = await api.DELETE("/api/v1/workspaces/{ws}/collections/{id}", {
       params: { path: { ws: workspace, id: collectionId } },
     });
@@ -408,18 +407,13 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
       onBack={() => router.push("/knowledge")}
       actions={
         <>
-          {standalone ? (
-            <FilePicker
-              variant="secondary"
-              disabled={importing}
-              onFiles={(files) => void handleUpload(files)}
-            >
-              {importing ? <Loader2 className="animate-spin" /> : <FileUp />}
-              <span>{importing ? "Reading…" : "Upload files"}</span>
-            </FilePicker>
-          ) : (
-            <Button variant="secondary" onClick={() => setImportOpen(true)}>
-              <FileUp />
+          <FilePicker variant="secondary" disabled={importing} onFiles={(files) => void handleUpload(files)}>
+            {importing ? <Loader2 className="animate-spin" /> : <FileUp />}
+            <span>{importing ? "Reading…" : "Upload files"}</span>
+          </FilePicker>
+          {withVolumes.length > 0 && (
+            <Button variant="secondary" disabled={importing} onClick={() => setImportOpen(true)}>
+              <FolderInput />
               <span>Import volume</span>
             </Button>
           )}
@@ -533,8 +527,7 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
                     </Button>
                   }
                 >
-                  Add text or{" "}
-                  {standalone ? "upload files" : "import files from a Data volume"}.
+                  {withVolumes.length > 0 ? "Add text, upload files or import a volume." : "Add text or upload files."}
                 </PageEmpty>
               ) : (
                 <DataTable rows={docs} columns={columns} rowKey={(d) => d.id} />
@@ -624,52 +617,12 @@ function CollectionDetailView({ collectionId }: { collectionId: string }) {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent title="Import from Data volume">
-          <form onSubmit={handleImport} className="space-y-4">
-            <p className="text-xs text-muted">
-              Reads PDF, Office, OpenDocument, HTML, CSV, JSON, images, and text (up to 2000 files).
-              Large imports may take a few minutes.
-            </p>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground">Volume ID</label>
-              <Input
-                value={volumeId}
-                onChange={(e) => setVolumeId(e.target.value)}
-                placeholder="Volume securable ID"
-                required
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground">Folder path</label>
-              <Input
-                value={volumePath}
-                onChange={(e) => setVolumePath(e.target.value)}
-                placeholder="/"
-              />
-            </div>
-            {importing && (
-              <div className="flex items-center gap-2 rounded-md bg-surface px-3 py-2 text-xs text-muted">
-                <Loader2 className="animate-spin text-accent" />
-                <span>Starting…</span>
-              </div>
-            )}
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setImportOpen(false)}
-                disabled={importing}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" variant="primary" disabled={importing || !volumeId.trim()}>
-                {importing ? "Importing…" : "Import"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <ImportVolumeDialog
+        connections={withVolumes}
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        onImport={handleImport}
+      />
     </Page>
   );
 }

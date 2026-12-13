@@ -11,7 +11,7 @@ use loamz_agents_stores::{Document, Imports, IndexedDocument, Knowledge, Match, 
 
 use crate::{
     error::{Error, Result},
-    files::{Access, Files},
+    files::VolumeReader,
     member::Member,
 };
 
@@ -102,9 +102,9 @@ pub(crate) async fn collection(
     Ok(())
 }
 
+/// The files behind the documents that whoever reads may still see, by volume.
 pub(crate) async fn allowed_files(
-    files: &dyn Files,
-    access: &Access<'_>,
+    volumes_of: &VolumeReader,
     docs: &[Document],
 ) -> Result<HashMap<String, HashSet<String>>> {
     let volumes: HashSet<_> = docs
@@ -114,7 +114,7 @@ pub(crate) async fn allowed_files(
         .collect();
     let mut allowed = HashMap::new();
     for volume in volumes {
-        match files.list(access, volume).await {
+        match volumes_of.list(volume).await {
             Ok(found) => {
                 allowed.insert(volume.clone(), found.into_iter().map(|f| f.path).collect());
             }
@@ -125,41 +125,24 @@ pub(crate) async fn allowed_files(
     Ok(allowed)
 }
 
-pub struct SearchAccess<'a> {
-    /// Where documents imported from volumes came from; none when the server keeps no files.
-    pub files: Option<&'a dyn Files>,
-    pub token: &'a str,
-    pub workspace: &'a str,
-    pub catalogs: Option<&'a [String]>,
-}
-
 impl KnowledgeApi {
     pub async fn search(
         &self,
-        access: &SearchAccess<'_>,
+        workspace: &str,
+        volumes: &VolumeReader,
         id: &str,
         question: &str,
         limit: usize,
     ) -> Result<Vec<Match>> {
-        let docs = self.store.documents(access.workspace, id).await?;
         // A passage from a volume is given only to whoever can still see the file it came from.
-        let files = match access.files {
-            Some(files) => {
-                let at = Access {
-                    workspace: access.workspace,
-                    token: access.token,
-                    catalogs: access.catalogs,
-                };
-                allowed_files(files, &at, &docs).await?
-            }
-            None => HashMap::new(),
-        };
+        let docs = self.store.documents(workspace, id).await?;
+        let files = allowed_files(volumes, &docs).await?;
         let mut vectors = embed(self.embedder.as_ref(), &[question.into()]).await?;
         let embedding = vectors.pop().ok_or_else(available)?;
         Ok(self
             .store
             .search(
-                access.workspace,
+                workspace,
                 id,
                 Search {
                     model: self.embedder.model(),

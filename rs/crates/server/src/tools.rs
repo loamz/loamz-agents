@@ -1,68 +1,85 @@
-//! The tools an agent has. Each is built for one run and holds that run's credential and catalogs, so a tool cannot reach what the
-//! agent was not given.
+//! The tools an agent has. Each is made for one turn and holds what that turn may do, so a tool cannot reach what the agent was not given.
 
 use std::sync::Arc;
 
+use loamz_agents_integration::{ActingAs, ResultFiles};
 use loamz_agents_kernel::Tool;
+use loamz_agents_stores::ConnectionParts;
 
-use crate::platform::Scope;
+use crate::{
+    code::{self, FileRun, Session},
+    connections::TurnConnections,
+    error::Result,
+    files::VolumeReader,
+    knowledge::{self, PageTool, SearchTool},
+    state::Shared,
+    web,
+};
 
-/// The names an agent can be given.
-pub const NAMES: [&str; 7] = [
-    "list_tables",
-    "describe_table",
-    "query",
-    "search_knowledge",
-    crate::code::NAME,
-    "web_fetch",
-    "web_search",
-];
+/// What of a tool's answer goes back to the model.
+const MAX_ANSWER_CHARS: usize = 20_000;
 
-/// Up to this many characters of a tool's answer go back to the model.
-const MAX_ANSWER: usize = 20_000;
-
-pub(crate) fn clip(text: String) -> String {
-    if text.chars().count() <= MAX_ANSWER {
-        return text;
-    }
-    let cut: String = text.chars().take(MAX_ANSWER).collect();
-    format!("{cut}\n[the answer was cut here: ask for fewer rows or columns]")
+/// One turn of an agent, as its tools see it.
+pub(crate) struct Turn<'a> {
+    pub workspace: &'a str,
+    pub acting: &'a ActingAs,
+    pub parts: &'a ConnectionParts, // What the agent was given of each connection
+    pub collections: &'a [String],  // The knowledge it may search
+    pub session: &'a Session,
+    pub file_run: Option<Arc<FileRun>>,
 }
 
-/// Every tool an agent is given for one run, of every kind: the platform's, the knowledge search, code, MCP and the web. `credential`
-/// is the only authority they carry.
-pub(crate) async fn assemble(
-    app: &crate::state::Shared,
-    scope: &Scope<'_>,
+/// The server's own tools that can be had here, with what they do. Those of connections have a dot in their names.
+pub(crate) fn own_tools(app: &Shared) -> Vec<(&'static str, &'static str)> {
+    let mut tools = vec![(knowledge::NAME, knowledge::DESCRIPTION)];
+    if app.code.is_some() {
+        tools.push((code::NAME, code::DESCRIPTION));
+    }
+    let web = web::TOOLS
+        .iter()
+        .filter(|(name, _)| app.web.available(name));
+    tools.extend(web);
+    tools
+}
+
+/// The tools an agent was given by `names`, ready for one turn.
+pub(crate) async fn for_turn(
+    app: &Shared,
+    turn: &Turn<'_>,
     names: &[String],
-    knowledge: &[String],
-    session: &crate::code::Session,
-) -> crate::error::Result<Vec<Arc<dyn Tool>>> {
-    let workspace = scope.workspace;
-    let mut tools = app.platform.tools(scope, names);
-    if names.iter().any(|t| t == "search_knowledge") {
-        let search = crate::knowledge::SearchTool {
+) -> Result<Vec<Arc<dyn Tool>>> {
+    let has = |tool: &str| names.iter().any(|name| name == tool);
+
+    let connections = TurnConnections {
+        workspace: turn.workspace,
+        acting: turn.acting,
+        parts: turn.parts,
+        result_files: turn.file_run.clone().map(|run| run as Arc<dyn ResultFiles>),
+    };
+    let mut tools = app.connections.tools_for_turn(&connections, names).await?;
+
+    if has(knowledge::NAME) {
+        let search = SearchTool {
             api: app.knowledge.clone(),
-            files: app.platform.files(),
-            token: scope.credential.token().to_owned(),
-            workspace: workspace.to_owned(),
-            catalogs: scope.catalogs.to_vec(),
-            collections: knowledge.to_vec(),
+            volumes: VolumeReader::for_agent(app, turn.workspace, turn.acting, turn.parts),
+            workspace: turn.workspace.to_owned(),
+            collections: turn.collections.to_vec(),
         };
-        tools.push(Arc::new(crate::knowledge::PageTool(search.clone())));
+        tools.push(Arc::new(PageTool(search.clone())));
         tools.push(Arc::new(search));
     }
-    if let Some(code) = &app.code
-        && names.iter().any(|t| t == crate::code::NAME)
-    {
-        tools.push(code.tool_for_run(workspace, session, scope.file_run.clone()));
-    }
-    if names
-        .iter()
-        .any(|name| crate::mcp::qualified_name(name).is_some())
-    {
-        tools.extend(app.mcp.for_run(workspace, names).await?);
+    if let Some(code) = app.code.as_ref().filter(|_| has(code::NAME)) {
+        tools.push(code.tool_for_run(turn.workspace, turn.session, turn.file_run.clone()));
     }
     tools.extend(app.web.for_run(names));
     Ok(tools)
+}
+
+/// The answer as the model gets it: cut, and told that it was.
+pub(crate) fn clip(text: String) -> String {
+    if text.chars().count() <= MAX_ANSWER_CHARS {
+        return text;
+    }
+    let start: String = text.chars().take(MAX_ANSWER_CHARS).collect();
+    format!("{start}\n[the answer was cut here: ask for less]")
 }

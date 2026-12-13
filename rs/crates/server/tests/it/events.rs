@@ -1,62 +1,21 @@
-//! Data's events start the workflows that listen: read as the workspace's identity, each once, and nobody can fake one.
+//! What happens in Loamz Data starts the workflows that listen: read with the connection's secret, each once, and nobody can fake one.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
 use crate::common;
 
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use axum::http::StatusCode;
-use common::{EVENTUAL_TIMEOUT, Mode, eventually, server_with_mcp, token};
-use loamz_agents_mcp::Endpoints;
-use loamz_agents_server::{
-    error::{Error, Result},
-    mcp::SecretStore,
-};
+use common::{DATA_CONNECTION, EVENTUAL_TIMEOUT, Mode, eventually, server_with_vault, token};
 use serde_json::{Value, json};
+
+use crate::fake_data::PRINCIPAL;
 
 const BASE: &str = "/api/v1/workspaces/w1";
 
-#[derive(Default)]
-struct Vault(Mutex<HashMap<String, String>>);
-
-#[async_trait::async_trait]
-impl SecretStore for Vault {
-    async fn write(&self, reference: &str, credential: &str) -> Result<()> {
-        self.0
-            .lock()
-            .expect("vault")
-            .insert(reference.to_owned(), credential.to_owned());
-        Ok(())
-    }
-
-    async fn get(&self, reference: &str) -> Result<String> {
-        self.0
-            .lock()
-            .expect("vault")
-            .get(reference)
-            .cloned()
-            .ok_or(Error::NotFound)
-    }
-
-    async fn destroy(&self, reference: &str) -> Result<()> {
-        self.0.lock().expect("vault").remove(reference);
-        Ok(())
-    }
-}
-
 #[tokio::test]
-async fn a_data_event_starts_the_listening_workflow_once_and_is_read_as_the_workspace_identity() {
-    let unused = "127.0.0.1:1".parse().expect("address");
-    let s = server_with_mcp(
-        None,
-        Mode::Count,
-        Some((Endpoints::for_test(unused), Arc::new(Vault::default()))),
-    )
-    .await;
+async fn an_event_of_a_connection_starts_the_listening_workflow_once_and_is_read_with_its_secret() {
+    let s = server_with_vault(Mode::Count, &Arc::default()).await;
     let (ana, bob) = (token("ana"), token("bob"));
     // A workflow that listens: an approval, so its run stays where it can be looked at.
     let workflow = s
@@ -101,7 +60,7 @@ async fn a_data_event_starts_the_listening_workflow_once_and_is_read_as_the_work
         .await;
     assert_eq!(faked.status, StatusCode::BAD_REQUEST, "{}", faked.body);
 
-    // Without an identity nothing is read.
+    // Without a secret nothing is read: there is nobody to read as.
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(
         s.seen
@@ -111,15 +70,15 @@ async fn a_data_event_starts_the_listening_workflow_once_and_is_read_as_the_work
             .all(|r| r.path != "/events")
     );
 
-    let identity = s
+    let secret = s
         .call(
-            "PUT",
-            &format!("{BASE}/workflow-identity"),
+            "PATCH",
+            &format!("{BASE}/connections/{DATA_CONNECTION}"),
             Some(&ana),
-            Some(json!({"token": "lsp_w1"})),
+            Some(json!({"secret": PRINCIPAL})),
         )
         .await;
-    assert_eq!(identity.status, StatusCode::OK, "{}", identity.body);
+    assert_eq!(secret.status, StatusCode::NO_CONTENT, "{}", secret.body);
 
     // The owner sees the run the event started.
     let runs = async || -> Vec<Value> {
@@ -149,10 +108,10 @@ async fn a_data_event_starts_the_listening_workflow_once_and_is_read_as_the_work
         .map(|r| (r.authorization.clone(), r.catalogs.clone()))
         .collect();
     assert!(events.len() >= 2);
-    // As the identity, and not narrowed to no catalog (which would hide every table).
+    // As the service principal, and not narrowed to no catalog (which would hide every table).
     assert!(
         events
             .iter()
-            .all(|e| *e == ("Bearer lsp_w1".to_owned(), None))
+            .all(|e| *e == (format!("Bearer {PRINCIPAL}"), None))
     );
 }

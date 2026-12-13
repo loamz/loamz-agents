@@ -1,7 +1,5 @@
 //! The HTTP side of knowledge: reads requests, builds responses.
 
-use std::collections::HashMap;
-
 use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
@@ -11,10 +9,10 @@ use loamz_agents_stores::{Collection, Document, Match, Saved};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
-use super::service::{MAX_TEXT, SearchAccess, allowed_files, collection, index, label};
+use super::service::{MAX_TEXT, allowed_files, collection, index, label};
 use crate::{
     error::{Error, Result},
-    files::Access,
+    files::VolumeReader,
     http::Routes,
     member::Member,
     state::Shared,
@@ -244,18 +242,8 @@ async fn documents(
     }
     collection(api, &m, &p.id, false).await?;
     let docs = api.store.documents(&m.ws, &p.id).await?;
-    let allowed = match app.platform.files() {
-        Some(files) if docs.iter().any(|d| !d.volume.is_empty()) => {
-            let credential = app.platform.act_for(&m.caller).await?;
-            let access = Access {
-                workspace: &m.ws,
-                token: credential.token(),
-                catalogs: None,
-            };
-            allowed_files(files.as_ref(), &access, &docs).await?
-        }
-        _ => HashMap::new(),
-    };
+    let volumes = VolumeReader::for_person(&app, &m.ws, &m.caller);
+    let allowed = allowed_files(&volumes, &docs).await?;
     let visible = docs.into_iter().filter(|d| {
         d.volume.is_empty()
             || allowed
@@ -280,22 +268,9 @@ async fn search(
     collection(api, &m, &p.id, false).await?;
     let req = body(req)?;
     let question = label(&req.question, 4096)?;
-    let credential = app.platform.act_for(&m.caller).await?;
-    let files = app.platform.files();
-    let access = SearchAccess {
-        files: files.as_deref(),
-        token: credential.token(),
-        workspace: &m.ws,
-        catalogs: None,
-    };
-    let hits = api
-        .search(
-            &access,
-            &p.id,
-            question,
-            req.limit.unwrap_or(10).clamp(1, 50),
-        )
-        .await?;
+    let volumes = VolumeReader::for_person(&app, &m.ws, &m.caller);
+    let limit = req.limit.unwrap_or(10).clamp(1, 50);
+    let hits = api.search(&m.ws, &volumes, &p.id, question, limit).await?;
     Ok(Json(hits.into_iter().map(Into::into).collect()))
 }
 

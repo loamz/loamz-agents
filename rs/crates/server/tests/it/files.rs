@@ -1,11 +1,11 @@
-//! Files on a server without Data: members write and import them, what is imported is seen while the file is there, one workspace
+//! The files a server keeps itself: members write and import them, what is imported is seen while the file is there, one workspace
 //! never reaches another's, and no path or link leads outside a volume.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
 use crate::common;
 
 use axum::http::StatusCode;
-use common::{Mode, Server, standalone, token};
+use common::{Mode, Server, server_with, token};
 use serde_json::{Value, json};
 
 async fn workspace(s: &Server, name: &str) -> String {
@@ -31,7 +31,7 @@ async fn put(s: &Server, who: &str, path: &str, body: Value) -> StatusCode {
 
 #[tokio::test]
 async fn files_are_written_imported_and_stay_inside_their_workspace() {
-    let s = standalone(Mode::Count).await;
+    let s = server_with(None, Mode::Count).await;
     let (ana, carol) = (token("ana"), token("carol"));
     let one = format!("/api/v1/workspaces/{}", workspace(&s, "One").await);
     let other_id = workspace(&s, "Two").await;
@@ -195,23 +195,8 @@ async fn files_are_written_imported_and_stay_inside_their_workspace() {
 }
 
 #[tokio::test]
-async fn with_data_the_servers_own_files_are_not_there() {
-    let s = common::server(None).await;
-    let status = s
-        .call(
-            "GET",
-            "/api/v1/workspaces/w1/files/docs",
-            Some(&token("ana")),
-            None,
-        )
-        .await
-        .status;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-}
-
-#[tokio::test]
 async fn files_sent_with_a_message_reach_the_model() {
-    let s = standalone(Mode::Count).await;
+    let s = server_with(None, Mode::Count).await;
     let ana = token("ana");
     let base = format!("/api/v1/workspaces/{}", workspace(&s, "One").await);
     let chat = s.chat(&base, &ana, json!({})).await;
@@ -267,7 +252,7 @@ async fn files_sent_with_a_message_reach_the_model() {
 
 #[tokio::test]
 async fn the_model_looks_at_a_picture_of_its_conversation() {
-    let s = standalone(Mode::ViewsFileThenSays).await;
+    let s = server_with(None, Mode::ViewsFileThenSays).await;
     let ana = token("ana");
     let base = format!("/api/v1/workspaces/{}", workspace(&s, "One").await);
     let chat = s.chat(&base, &ana, json!({})).await;

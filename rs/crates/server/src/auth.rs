@@ -10,6 +10,7 @@ use std::{
 
 use axum::{extract::FromRequestParts, http::request::Parts};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
+use loamz_agents_integration::ActingAs;
 use serde::Deserialize;
 
 use crate::{error::Error, state::Shared};
@@ -18,10 +19,18 @@ use crate::{error::Error, state::Shared};
 pub struct Caller {
     pub subject: String,
     pub name: String,
-    /// The bearer token itself, kept to act for the person against Data (C2).
+    /// The bearer token itself, with which a connection can act for the person.
     pub token: String,
     /// When the token is over.
     pub expires: SystemTime,
+}
+
+impl From<&Caller> for ActingAs {
+    fn from(caller: &Caller) -> Self {
+        Self::Person {
+            sign_in: caller.token.clone(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

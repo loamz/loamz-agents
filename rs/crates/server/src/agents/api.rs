@@ -1,12 +1,12 @@
-//! Agents: what a person in a workspace builds (instructions, tools, the catalogs it may read), saved as versions that never change,
-//! one of them published for the rest of the workspace to talk to.
+//! Agents: what a person in a workspace builds (instructions, tools, the parts of connections it may use), saved as versions that never
+//! change, one of them published for the rest of the workspace to talk to.
 
 use axum::{
     Json,
     extract::{Path, State},
     http::StatusCode,
 };
-use loamz_agents_stores::{Agent, AgentVersion};
+use loamz_agents_stores::{Agent, AgentVersion, ConnectionParts};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
@@ -92,8 +92,9 @@ struct VersionView {
     instructions: String,
     /// The tools it may use.
     tools: Vec<String>,
-    /// The catalogs of Loamz Data it may read (ids). With none, it reads nothing.
-    catalogs: Vec<String>,
+    /// The parts of connections it may use, by id: such as the catalogs of `loamz-data`. Of a part that is not named it sees nothing.
+    #[schema(value_type = BTreeMap<String, Vec<String>>)]
+    connections: ConnectionParts,
     knowledge: Vec<String>,
     skills: Vec<String>,
     created_by: String,
@@ -105,7 +106,7 @@ fn version_view(v: AgentVersion) -> VersionView {
         version: v.version,
         instructions: v.instructions,
         tools: v.tools,
-        catalogs: v.catalogs,
+        connections: v.connections,
         knowledge: v.knowledge,
         skills: v.skills.into_iter().map(|skill| skill.name).collect(),
         created_by: v.created_by,
@@ -130,9 +131,10 @@ struct Definition {
     /// The names of the tools it may use (see the tools list).
     #[serde(default)]
     tools: Vec<String>,
-    /// The catalogs of Loamz Data it may read, by id.
+    /// The parts of connections it may use, by id, under what the connection's tools are named after: `{"loamz-data": ["<catalog>"]}`.
     #[serde(default)]
-    catalogs: Vec<String>,
+    #[schema(value_type = BTreeMap<String, Vec<String>>)]
+    connections: ConnectionParts,
     /// The workspace collections the agent may search.
     #[serde(default)]
     knowledge: Vec<String>,
@@ -146,7 +148,7 @@ impl Definition {
         Draft {
             instructions: &self.instructions,
             tools: &self.tools,
-            catalogs: &self.catalogs,
+            connections: &self.connections,
             knowledge: &self.knowledge,
             skills: &self.skills,
         }
@@ -189,36 +191,6 @@ struct ToolList {
 fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body)
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
-}
-
-#[derive(Serialize, ToSchema)]
-struct CatalogView {
-    id: String,
-    name: String,
-}
-
-#[derive(Serialize, ToSchema)]
-struct CatalogList {
-    items: Vec<CatalogView>,
-}
-
-#[utoipa::path(
-    get, path = "/api/v1/workspaces/{ws}/catalogs", operation_id = "catalogs_list", tag = "agents", params(WorkspacePath),
-    summary = "The catalogs of Loamz Data the caller can see, which an agent may be given. None on a server without Data.",
-    responses((status = 200, description = "The catalogs.", body = CatalogList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"), (status = 503, description = "Loamz Data is not reachable.", body = Problem, content_type = "application/problem+json"))
-)]
-async fn catalogs(State(app): State<Shared>, m: Member) -> Result<Json<CatalogList>> {
-    let items = app
-        .platform
-        .catalogs(&m.caller, &m.ws)
-        .await?
-        .into_iter()
-        .map(|c| CatalogView {
-            id: c.id,
-            name: c.name,
-        })
-        .collect();
-    Ok(Json(CatalogList { items }))
 }
 
 #[utoipa::path(
@@ -353,7 +325,6 @@ async fn delete(
 pub fn routes() -> Routes {
     Routes::new()
         .get("/api/v1/workspaces/{ws}/tools", tools)
-        .get("/api/v1/workspaces/{ws}/catalogs", catalogs)
         .get("/api/v1/workspaces/{ws}/agents", list)
         .post("/api/v1/workspaces/{ws}/agents", create)
         .get("/api/v1/workspaces/{ws}/agents/{id}", get)
@@ -365,7 +336,7 @@ pub fn routes() -> Routes {
 /// This area's part of the `OpenAPI` document.
 #[derive(OpenApi)]
 #[openapi(
-    paths(catalogs, tools, list, create, get, save_version, publish, delete),
+    paths(tools, list, create, get, save_version, publish, delete),
     components(schemas(Problem))
 )]
 pub struct Doc;

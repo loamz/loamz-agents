@@ -1,11 +1,11 @@
-//! Outbound HTTP defaults shared by web fetch and MCP. Each connection uses one DNS answer set.
+//! Outbound HTTP defaults shared by web fetch and the add-ons. Each connection uses one DNS answer set, and each answer has a limit.
 
 use std::{
     net::{IpAddr, SocketAddr},
     time::Duration,
 };
 
-use reqwest::{Client, ClientBuilder, Url, redirect::Policy};
+use reqwest::{Client, ClientBuilder, Response, Url, redirect::Policy};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
@@ -46,6 +46,31 @@ pub async fn pinned(url: &Url, timeout: Duration) -> Result<Client, Error> {
         builder
     };
     builder.build().map_err(|_| Error::Unavailable)
+}
+
+/// Why an answer was not read to its end.
+#[derive(Debug, PartialEq, Eq)]
+pub enum BodyError {
+    TooLarge,
+    Unavailable,
+}
+
+/// Reads an answer of at most `max_bytes`. A larger one is refused before it is read, when it says how large it is.
+pub async fn read_body(mut response: Response, max_bytes: usize) -> Result<Vec<u8>, BodyError> {
+    if response
+        .content_length()
+        .is_some_and(|size| size > max_bytes as u64)
+    {
+        return Err(BodyError::TooLarge);
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| BodyError::Unavailable)? {
+        if chunk.len() > max_bytes - body.len() {
+            return Err(BodyError::TooLarge);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
 }
 
 fn vetted(addresses: &[SocketAddr]) -> bool {

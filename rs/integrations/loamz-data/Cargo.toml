@@ -1,0 +1,29 @@
+[package]
+name = "loamz-agents-loamz-data"
+description = "Loamz Data for Loamz Agents: its tables as tools, its volumes as files for knowledge, and its events."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+loamz-agents-integration = { path = "../../crates/integration" }
+loamz-agents-kernel = { path = "../../crates/kernel" }
+loamz-agents-outbound = { path = "../../crates/outbound" }
+async-trait = "0.1"
+clap = { version = "4", features = ["derive", "env"] }
+reqwest = { workspace = true, features = ["form", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["time"] }
+tracing = "0.1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }

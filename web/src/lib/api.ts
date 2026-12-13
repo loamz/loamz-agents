@@ -22,8 +22,10 @@ export type DocumentView = components["schemas"]["DocumentView"];
 export type ImportJob = components["schemas"]["ImportView"];
 export type PassageView = components["schemas"]["PassageView"];
 
-export type McpConnection = components["schemas"]["McpConnection"];
-export type McpTool = components["schemas"]["McpTool"];
+export type Connection = components["schemas"]["Connection"];
+export type ConnectionKind = components["schemas"]["ConnectionKind"];
+export type ConnectionTool = components["schemas"]["ConnectionTool"];
+export type ConnectionPart = components["schemas"]["ConnectionPart"];
 
 export type WorkflowView = components["schemas"]["WorkflowView"];
 export type WorkflowDetail = components["schemas"]["WorkflowDetail"];
@@ -33,12 +35,11 @@ export type RunView = components["schemas"]["RunView"];
 export type StepView = components["schemas"]["StepView"];
 export type ApprovalView = components["schemas"]["Approval"];
 export type TriggerView = components["schemas"]["TriggerView"];
-export type DataAccessView = components["schemas"]["DataAccessView"];
+export type WorkflowToolAccess = components["schemas"]["WorkflowToolAccess"];
 
 export type BudgetView = components["schemas"]["BudgetView"];
 export type EntryView = components["schemas"]["EntryView"];
 export type Verified = components["schemas"]["Verified"];
-export type IdentityView = components["schemas"]["IdentityView"];
 export type EraseReport = components["schemas"]["EraseReport"];
 
 export const AGENTS_API_BASE = (import.meta.env.VITE_AGENTS_API ?? "").replace(/\/$/, "");
@@ -55,7 +56,6 @@ export function createAgentsClient(token: string | (() => string)) {
   return client;
 }
 
-export type CatalogView = components["schemas"]["CatalogView"];
 export type SkillSummary = components["schemas"]["SkillSummary"];
 export type SkillDetail = components["schemas"]["SkillDetail"];
 

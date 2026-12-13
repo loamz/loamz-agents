@@ -1,4 +1,4 @@
-//! Without Loamz Data: its own workspaces and members, agents, chat, knowledge and workflows, and not one call to Data.
+//! The server by itself, without one add-on: workspaces and members, agents, chat and knowledge, and not one call to anybody outside.
 #![allow(clippy::expect_used, clippy::too_many_lines, clippy::similar_names)]
 
 use crate::common;
@@ -8,17 +8,13 @@ use common::{Mode, standalone, token};
 use serde_json::{Value, json};
 
 #[tokio::test]
-async fn a_server_without_data_has_its_own_workspaces_and_never_calls_data() {
+async fn a_server_without_add_ons_does_everything_that_needs_nobody_outside() {
     let s = standalone(Mode::SearchesThenSays).await;
     let (ana, bob, carol) = (token("ana"), token("bob"), token("carol"));
     let me = s.call("GET", "/api/v1/me", Some(&ana), None).await.json();
     assert_eq!(
-        (
-            me["subject"].clone(),
-            me["standalone"].clone(),
-            me["may_create_workspaces"].clone()
-        ),
-        (json!("ana"), json!(true), json!(true))
+        (me["subject"].clone(), me["may_create_workspaces"].clone()),
+        (json!("ana"), json!(true))
     );
 
     // Only the installation's admin makes a workspace; its name is taken once.
@@ -78,15 +74,17 @@ async fn a_server_without_data_has_its_own_workspaces_and_never_calls_data() {
         StatusCode::CONFLICT
     );
 
-    // Data's tools are not there to give.
+    // There is nothing to connect to, and no tools from there to give.
+    let kinds = s.call("GET", "/api/v1/connection-kinds", Some(&bob), None);
+    assert_eq!(kinds.await.json()["items"], json!([]));
     let tools = s
         .call("GET", &format!("{base}/tools"), Some(&bob), None)
         .await;
-    assert!(!tools.body.contains("query"), "{}", tools.body);
+    assert!(!tools.body.contains("loamz-data"), "{}", tools.body);
     assert!(tools.body.contains("search_knowledge"));
     for bad in [
-        json!({"name": "a", "instructions": "x", "tools": ["query"]}),
-        json!({"name": "a", "instructions": "x", "catalogs": ["c1"]}),
+        json!({"name": "a", "instructions": "x", "tools": ["loamz-data.query"]}),
+        json!({"name": "a", "instructions": "x", "connections": {"loamz-data": ["c1"]}}),
     ] {
         let refused = s
             .call("POST", &format!("{base}/agents"), Some(&bob), Some(bad))
@@ -195,23 +193,4 @@ async fn a_server_without_data_has_its_own_workspaces_and_never_calls_data() {
         .collect();
     assert!(asked.is_empty(), "{asked:?}");
     assert!(s.exchanges.lock().expect("exchanges").is_empty());
-}
-
-#[tokio::test]
-async fn with_data_the_servers_own_workspace_routes_are_not_there() {
-    let s = common::server(None).await;
-    let ana = token("ana");
-    let me = s.call("GET", "/api/v1/me", Some(&ana), None).await.json();
-    assert_eq!(me["standalone"], false);
-    assert_eq!(me["may_create_workspaces"], false);
-    for (method, path) in [
-        ("GET", "/api/v1/workspaces"),
-        ("GET", "/api/v1/workspaces/w1/members"),
-    ] {
-        assert_eq!(
-            s.call(method, path, Some(&ana), None).await.status,
-            StatusCode::NOT_FOUND,
-            "{path}"
-        );
-    }
 }

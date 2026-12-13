@@ -1,0 +1,25 @@
+[package]
+name = "loamz-agents-document-reader"
+description = "The Loamz document reader (services/reader) for Loamz Agents: PDF, Office and scans to text."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+loamz-agents-integration = { path = "../../crates/integration" }
+loamz-agents-knowledge = { path = "../../crates/knowledge" }
+async-trait = "0.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive", "env"] }
+reqwest = { workspace = true, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
