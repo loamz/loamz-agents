@@ -7,7 +7,7 @@ use sqlx::{AssertSqlSafe, Row, any::AnyRow};
 
 use crate::{
     Db, DbError, audit,
-    clock::{new_id, now_ms},
+    clock::now_ms,
     sessions::{SessionKind, put_next, turn},
     tasks::queue,
     workflows::Workflow,
@@ -113,7 +113,8 @@ impl Triggers {
                 return Ok(Err(BadSchedule("only an always-on agent can be woken")));
             }
         }
-        let id = new_id();
+        // Ordered by time, so triggers made in the same millisecond are still listed in the order they were made.
+        let id = uuid::Uuid::now_v7().to_string();
         let now = self.db.engine.now();
         sqlx::query(AssertSqlSafe(format!(
             "INSERT INTO triggers (id, workspace, session_id, workflow_id, topic, cron, zone, body, created_by, created_ms) \

@@ -163,13 +163,16 @@ impl Sessions {
     }
 
     /// Writes to a session. `person` is who writes and which server has their sign-in, for a session that works with it.
-    /// Whether a message with the sender's own id was sent here before.
+    /// Whether a message was sent here before: by the sender's own id, or by the id it has in the conversation, which a client that read
+    /// the conversation back sends.
     pub async fn has_message(&self, session: &str, id: &str) -> Result<bool, DbError> {
-        let found = sqlx::query("SELECT 1 FROM wakes WHERE session_id = $1 AND origin = $2")
-            .bind(session)
-            .bind(format!("message/{id}"))
-            .fetch_optional(self.db.pool())
-            .await?;
+        let found =
+            sqlx::query("SELECT 1 FROM wakes WHERE session_id = $1 AND (origin = $2 OR id = $3)")
+                .bind(session)
+                .bind(format!("message/{id}"))
+                .bind(id)
+                .fetch_optional(self.db.pool())
+                .await?;
         Ok(found.is_some())
     }
 
