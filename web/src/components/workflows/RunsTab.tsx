@@ -8,6 +8,7 @@ import { Badge, Button, DataTable, Input, confirmAction, toast, type Column } fr
 import { Markdown } from "@/src/components/Markdown";
 import { formatProblem, formatTime, type RunView, type Step, type WorkflowDetail } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { usePeople } from "@/src/lib/people";
 import { stateTone } from "@/src/lib/state-tone";
 import { WorkflowGraph, type Mark } from "./WorkflowGraph";
 import { runLabel } from "./model";
@@ -50,6 +51,7 @@ export function RunsTab({
 
 function RunList({ workflowId, onSelect }: { workflowId: string; onSelect: (runId: string) => void }) {
   const { workspace } = useAuth();
+  const { nameOf } = usePeople();
   const api = useAgentsApi();
 
   const [runs, setRuns] = useState<RunView[]>([]);
@@ -94,7 +96,7 @@ function RunList({ workflowId, onSelect }: { workflowId: string; onSelect: (runI
     {
       key: "started_by",
       header: "Started by",
-      cell: (r) => <span className="text-muted">{r.started_by}</span>,
+      cell: (r) => <span className="text-muted">{nameOf(r.started_by) ?? "Another member"}</span>,
     },
     {
       key: "state",
@@ -131,6 +133,7 @@ function InlineRunView({
   onBack: () => void;
 }) {
   const { workspace } = useAuth();
+  const { byWhom } = usePeople();
   const api = useAgentsApi();
 
   const { run, loading, load, loadError } = useWorkflowRun(runId);
@@ -244,7 +247,7 @@ function InlineRunView({
           {hasWaiting ? "Waiting for approval" : (runLabel[run.state] ?? run.state)}
         </Badge>
         <span className="text-xs text-muted">
-          Run <span className="font-mono">{short(run.id)}</span> · v{run.version} · Started by {run.started_by}{" "}
+          Run <span className="font-mono">{short(run.id)}</span> · v{run.version} · Started {byWhom(run.started_by)}{" "}
           · {formatTime(run.created_ms)}
         </span>
         <span className="flex-1" />
@@ -282,7 +285,7 @@ function InlineRunView({
               </div>
               <p className="text-xs text-muted">
                 {stateDescription[outcome.state] ?? outcome.state}
-                {outcome.decided_by ? ` · decided by ${outcome.decided_by}` : ""}
+                {outcome.decided_by ? ` · decided ${byWhom(outcome.decided_by)}` : ""}
               </p>
               {outcome.error && (
                 <p

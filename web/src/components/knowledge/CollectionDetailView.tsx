@@ -16,6 +16,7 @@ import {
 } from "@/src/design";
 import { formatTime } from "@/src/lib/api";
 import { useConnections } from "@/src/lib/connections";
+import { usePeople } from "@/src/lib/people";
 import { ImportVolumeDialog } from "./ImportVolumeDialog";
 import { lastIndexed } from "./state";
 import { useCollection } from "./useCollection";
@@ -144,6 +145,7 @@ function CollectionInfo({
   collectionId: string;
 }) {
   const { docs, collection, importResult } = data;
+  const { nameOf } = usePeople();
   const latestIndexedMs = docs.reduce<number | null>(
     (max, d) => (max === null || d.created_ms > max ? d.created_ms : max),
     null,
@@ -158,7 +160,7 @@ function CollectionInfo({
         <DetailRow label="Documents">{docs.length.toLocaleString()}</DetailRow>
         <DetailRow label="Last indexed">{lastIndexed(latestIndexedMs)}</DetailRow>
         <DetailRow label="Created">{formatTime(collection?.created_ms)}</DetailRow>
-        {collection?.owner && <DetailRow label="Owner">{collection.owner}</DetailRow>}
+        {collection?.owner && <DetailRow label="Owner">{nameOf(collection.owner) ?? "Another member"}</DetailRow>}
       </DetailBlock>
 
       {!data.importError && importResult && <ImportDetails job={importResult} />}

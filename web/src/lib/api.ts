@@ -16,6 +16,7 @@ type Problem = components["schemas"]["Problem"];
 export type MeInfo = components["schemas"]["Me"];
 export type SpaceView = components["schemas"]["SpaceView"];
 export type MemberView = components["schemas"]["MemberView"];
+export type InvitationView = components["schemas"]["InvitationView"];
 
 export type CollectionView = components["schemas"]["CollectionView"];
 export type DocumentView = components["schemas"]["DocumentView"];
@@ -68,11 +69,16 @@ export type Trust = components["schemas"]["Trust"];
 export type Installed = components["schemas"]["Installed"];
 export type Transcript = components["schemas"]["Transcript"];
 
+/** The server writes its messages in lower case, as Rust errors are; on a screen they start a sentence. */
+function asSentence(message: string): string {
+  return message.charAt(0).toUpperCase() + message.slice(1);
+}
+
 export function formatProblem(error: unknown, fallback = "Request failed"): string {
   if (error && typeof error === "object") {
     const p = error as Partial<Problem>;
-    if (typeof p.detail === "string" && p.detail) return p.detail;
-    if (typeof p.title === "string" && p.title) return p.title;
+    if (typeof p.detail === "string" && p.detail) return asSentence(p.detail);
+    if (typeof p.title === "string" && p.title) return asSentence(p.title);
   }
   if (error instanceof Error) return error.message;
   return fallback;

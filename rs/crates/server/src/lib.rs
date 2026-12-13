@@ -15,6 +15,7 @@ pub mod error;
 pub mod events;
 pub mod files;
 pub mod http;
+mod invitations;
 pub mod knowledge;
 pub mod marketplace;
 pub mod member;
@@ -49,6 +50,7 @@ pub fn routes() -> Routes {
         .merge(budget::routes())
         .merge(files::routes())
         .merge(spaces::routes())
+        .merge(invitations::routes())
         .merge(skills::routes())
         .merge(erase::routes())
         .merge(topics::routes())

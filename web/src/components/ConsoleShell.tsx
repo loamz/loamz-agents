@@ -2,6 +2,7 @@ import { usePathname } from "@/src/lib/router";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, ConfirmHost, Toaster, TooltipProvider, cn } from "@/src/design";
 import { useAuth } from "@/src/lib/auth";
+import { MembersProvider } from "@/src/lib/people";
 import { useRememberedFlag } from "@/src/lib/rememberedFlag";
 import { LoamzMark } from "./chat/LoamzMark";
 import { ConsoleSidebar } from "./shell/ConsoleSidebar";
@@ -51,7 +52,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             framed && pathname.startsWith("/chat") ? null : "console-body bg-background",
           )}
         >
-          <WorkspaceContent onCreate={createWorkspace}>{children}</WorkspaceContent>
+          <WorkspaceContent onCreate={createWorkspace}>
+            <MembersProvider>{children}</MembersProvider>
+          </WorkspaceContent>
         </main>
       </div>
 

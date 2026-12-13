@@ -21,11 +21,13 @@ import {
 } from "@/src/design";
 import { formatProblem, formatTime, type EntryView, type EraseReport, type Verified } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { usePeople } from "@/src/lib/people";
 import { BudgetPanel } from "./BudgetPanel";
 
 export function SettingsWorkspace() {
   const { workspace, isWorkspaceAdmin } = useAuth();
   const api = useAgentsApi();
+  const { nameOf } = usePeople();
 
   const [entries, setEntries] = useState<EntryView[]>([]);
   const [nextAfter, setNextAfter] = useState<number | null>(null);
@@ -137,13 +139,13 @@ export function SettingsWorkspace() {
     {
       key: "actor",
       header: "Actor",
-      cell: (e) => <span className="text-xs text-muted">{e.actor}</span>,
+      cell: (e) => <span className="text-xs text-muted">{nameOf(e.actor) ?? e.actor}</span>,
     },
     {
       key: "target",
       header: "Target",
       width: "fill",
-      cell: (e) => <span className="font-mono text-2xs text-muted">{e.target}</span>,
+      cell: (e) => <span className="font-mono text-2xs text-muted">{nameOf(e.target) ?? e.target}</span>,
     },
     {
       key: "at",

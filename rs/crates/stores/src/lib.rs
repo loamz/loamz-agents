@@ -17,6 +17,7 @@ mod feed;
 mod imports;
 mod installs;
 mod knowledge;
+mod people;
 mod sessions;
 mod skills;
 mod tasks;
@@ -48,6 +49,7 @@ pub use imports::{
 };
 pub use installs::{Install, Installs};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
+pub use people::{Invitation, Invited, People};
 pub use sessions::{
     AlwaysOn, AlwaysOnChange, Audience, ChatFilter, Deletion, Doing, MAX_REQUEST_DEPTH,
     MAX_WAITING, NewMessage, NewSession, Sent, SessionKind, SessionRow, Sessions, Talk,

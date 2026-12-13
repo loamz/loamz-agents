@@ -6,6 +6,7 @@ import { Activity, GitBranch, MessageSquare, RefreshCw } from "lucide-react";
 import { Badge, Button, DataTable, Page, PageEmpty, type Column } from "@/src/design";
 import { formatTime } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { usePeople } from "@/src/lib/people";
 import { stateTone } from "@/src/lib/state-tone";
 
 interface UnifiedRunRow {
@@ -20,12 +21,14 @@ interface UnifiedRunRow {
 
 export function RunsWorkspace() {
   const router = useRouter();
-  const { workspace, me, serverMe } = useAuth();
+  const { workspace, serverMe } = useAuth();
   const api = useAgentsApi();
 
   const [rows, setRows] = useState<UnifiedRunRow[]>([]);
 
-  const callerLabel = serverMe?.name || me?.name || me?.email || "You";
+  // Conversations are only ever the person's own.
+  const myself = serverMe?.subject ?? "";
+  const { nameOf } = usePeople();
 
   const read = useCallback(
     async (isCurrent: () => boolean) => {
@@ -57,7 +60,7 @@ export function RunsWorkspace() {
           kind: "chat",
           title: t.title || "Conversation",
           state: "conversation",
-          who: callerLabel,
+          who: myself,
           timeMs: t.updated_ms || t.created_ms,
           href: `/chat?thread=${encodeURIComponent(t.id)}`,
         });
@@ -65,7 +68,7 @@ export function RunsWorkspace() {
       combined.sort((a, b) => b.timeMs - a.timeMs);
       if (isCurrent()) setRows(combined);
     },
-    [api, workspace, callerLabel],
+    [api, workspace, myself],
   );
   const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
   const columns: Column<UnifiedRunRow>[] = useMemo(
@@ -94,7 +97,7 @@ export function RunsWorkspace() {
       {
         key: "who",
         header: "Who",
-        cell: (r) => <span className="text-xs text-muted">{r.who}</span>,
+        cell: (r) => <span className="text-xs text-muted">{nameOf(r.who) ?? "Another member"}</span>,
       },
       {
         key: "time",
@@ -102,7 +105,7 @@ export function RunsWorkspace() {
         cell: (r) => <span className="text-xs text-muted">{formatTime(r.timeMs)}</span>,
       },
     ],
-    [],
+    [nameOf],
   );
 
   return (

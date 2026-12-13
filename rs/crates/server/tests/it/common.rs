@@ -55,8 +55,8 @@ use loamz_agents_server::{
     web::Web,
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Connections, Db, Directory, Eraser, Feed, Knowledge, Sessions, Tasks,
-    ToolApprovals, Workflows,
+    Agents, Audit, Budgets, Connections, Db, Directory, Eraser, Feed, Knowledge, People, Sessions,
+    Tasks, ToolApprovals, Workflows,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -108,6 +108,10 @@ fn keys() -> &'static Keys {
 }
 
 fn sign(pem: &str, sub: &str, aud: &str, exp_in: i64) -> String {
+    sign_claims(pem, sub, aud, exp_in, &json!({"name": sub}))
+}
+
+fn sign_claims(pem: &str, sub: &str, aud: &str, exp_in: i64, also: &Value) -> String {
     let now = i64::try_from(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -115,11 +119,15 @@ fn sign(pem: &str, sub: &str, aud: &str, exp_in: i64) -> String {
             .as_secs(),
     )
     .expect("secs");
+    let mut claims = json!({"sub": sub, "iss": ISSUER, "aud": aud, "exp": now + exp_in});
+    for (name, value) in also.as_object().into_iter().flatten() {
+        claims[name] = value.clone();
+    }
     let mut header = Header::new(Algorithm::RS256);
     header.kid = Some("k1".into());
     encode(
         &header,
-        &json!({"sub": sub, "iss": ISSUER, "aud": aud, "exp": now + exp_in, "name": sub}),
+        &claims,
         &EncodingKey::from_rsa_pem(pem.as_bytes()).expect("pem"),
     )
     .expect("token")
@@ -180,6 +188,10 @@ impl loamz_agents_kernel::Voice for StubVoice {
 /// A token for `sub`, as the realm would sign it.
 pub fn token(sub: &str) -> String {
     sign(&keys().good_pem, sub, AUDIENCE, 3600)
+}
+/// A sign-in that also says what the person is called, as `Keycloak` does.
+pub fn token_saying(sub: &str, also: &Value) -> String {
+    sign_claims(&keys().good_pem, sub, AUDIENCE, 3600, also)
 }
 pub fn token_for_another_audience(sub: &str) -> String {
     sign(&keys().good_pem, sub, "loamz-data", 3600)
@@ -610,6 +622,7 @@ pub async fn build(setup: Setup) -> Server {
         installs: loamz_agents_stores::Installs::new(db.clone()),
         workspaces: Workspaces {
             directory: Directory::new(db.clone()),
+            people: People::new(db.clone()),
             admins: vec!["ana".into()],
         },
         connections: Arc::new(connections),

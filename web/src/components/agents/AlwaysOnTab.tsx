@@ -6,6 +6,7 @@ import { useCallback, useState } from "react";
 import { Badge, Button, Input, Segmented, SettingGroup, SettingRow, confirmAction, toast } from "@/src/design";
 import { formatProblem, type AgentDetail, type SessionView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { usePeople } from "@/src/lib/people";
 import { WakesUpWhen } from "./WakesUpWhen";
 
 type Audience = "owner" | "workspace";
@@ -18,6 +19,7 @@ const AUDIENCE_LABEL: Record<Audience, string> = {
 /** The always-on agents that run this agent: start one, and see and change what wakes it, who reaches it and whether it is on. */
 export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
   const { workspace, isWorkspaceAdmin, serverMe } = useAuth();
+  const { nameOf, byWhom } = usePeople();
   const me = serverMe?.subject;
   const api = useAgentsApi();
 
@@ -125,7 +127,7 @@ export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
           <SettingRow
             key={s.id}
             label={s.title}
-            description={`${AUDIENCE_LABEL[s.always_on?.audience ?? "owner"]} · ${s.always_on?.owner === me ? "yours" : s.always_on?.owner}`}
+            description={`${AUDIENCE_LABEL[s.always_on?.audience ?? "owner"]} · ${nameOf(s.always_on?.owner ?? "") ?? "Another member"}`}
           >
             {s.always_on?.paused && <Badge tone="neutral">Switched off</Badge>}
             <Button
@@ -190,7 +192,7 @@ export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
               label="Tools"
               description={
                 settings.tools_approved_version
-                  ? `Version ${settings.tools_approved_version} uses its tools, approved by ${settings.tools_approved_by}.`
+                  ? `Version ${settings.tools_approved_version} uses its tools, approved ${byWhom(settings.tools_approved_by ?? "")}.`
                   : "Only its own: wake up later, notes, asking other agents. An admin can allow the rest."
               }
             >

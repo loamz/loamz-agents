@@ -3,11 +3,11 @@ import {
   Building2,
   Check,
   ChevronsUpDown,
-  Copy,
   Laptop,
   LogOut,
   Moon,
   Plus,
+  Settings,
   Sun,
   type LucideIcon,
 } from "lucide-react";
@@ -21,25 +21,17 @@ import {
   MenuSubTrigger,
   MenuTrigger,
   cn,
-  toast,
   useSidebarCollapsed,
 } from "@/src/design";
+import { PersonAvatar } from "@/src/components/PersonAvatar";
 import { useAuth } from "@/src/lib/auth";
+import { useRouter } from "@/src/lib/router";
 import { setThemePreference, themePreference, type ThemePreference } from "@/src/lib/theme";
-
-/** Two letters for the person: of their first and last name, or the first two of the only name. */
-export function initials(name: string): string {
-  const words = name.split(/[\s@._-]+/).filter(Boolean);
-  const letters =
-    words.length > 1
-      ? [words[0], words[words.length - 1]].map((word) => word?.charAt(0)).join("")
-      : (words[0] ?? "?").slice(0, 2);
-  return letters.toUpperCase();
-}
 
 /** The person at the foot of the sidebar, as in Loamz Data: who they are and where, and the menu for both. */
 export function ProfileMenu({ onCreate }: { onCreate: () => void }) {
-  const { serverMe, me, workspaces, workspace, signOut } = useAuth();
+  const { serverMe, me, workspaces, workspace, isWorkspaceAdmin, signOut } = useAuth();
+  const router = useRouter();
   const collapsed = useSidebarCollapsed();
   const name = serverMe?.name || me?.name || me?.email || "Account";
   const subject = serverMe?.subject || me?.user || "";
@@ -56,7 +48,7 @@ export function ProfileMenu({ onCreate }: { onCreate: () => void }) {
             collapsed ? "h-control-md justify-center" : "h-12 px-2",
           )}
         >
-          <Avatar name={name} small={collapsed} />
+          <PersonAvatar subject={subject} name={name} className={collapsed ? undefined : "size-8 text-xs"} />
           {!collapsed && (
             <>
               <span className="min-w-0 flex-1">
@@ -68,7 +60,13 @@ export function ProfileMenu({ onCreate }: { onCreate: () => void }) {
           )}
         </button>
       </MenuTrigger>
-      <MenuContent side="top" align="start" sideOffset={8} className="w-56">
+      <MenuContent
+        side="top"
+        align="start"
+        sideOffset={8}
+        collisionPadding={8}
+        className={collapsed ? "w-52" : "w-(--radix-dropdown-menu-trigger-width)"}
+      >
         <div className="px-2.5 py-1.5">
           <p className="truncate text-sm font-semibold text-foreground">{name}</p>
           {me?.email && <p className="truncate text-xs text-muted">{me.email}</p>}
@@ -77,14 +75,9 @@ export function ProfileMenu({ onCreate }: { onCreate: () => void }) {
         <WorkspaceChoice onCreate={onCreate} />
         <ThemeChoice />
         <MenuSeparator />
-        {subject && (
-          <MenuItem
-            onSelect={() => {
-              void navigator.clipboard?.writeText(subject);
-              toast.success("Copied subject ID");
-            }}
-          >
-            <Copy /> Copy subject ID
+        {isWorkspaceAdmin && (
+          <MenuItem onSelect={() => router.push("/settings")}>
+            <Settings /> Settings
           </MenuItem>
         )}
         <MenuItem onSelect={signOut}>
@@ -92,20 +85,6 @@ export function ProfileMenu({ onCreate }: { onCreate: () => void }) {
         </MenuItem>
       </MenuContent>
     </Menu>
-  );
-}
-
-function Avatar({ name, small }: { name: string; small: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-full bg-accent/20 font-semibold text-accent",
-        small ? "size-7 text-2xs" : "size-8 text-xs",
-      )}
-    >
-      {initials(name)}
-    </span>
   );
 }
 

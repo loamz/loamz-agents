@@ -19,6 +19,7 @@ mod files;
 mod knowledge;
 mod marketplace;
 mod mcp;
+mod people;
 mod skills;
 mod standalone;
 mod talk;

@@ -6,16 +6,17 @@ import { Check, CheckSquare, RefreshCw, X } from "lucide-react";
 import { Badge, Button, Input, Page, PageEmpty, toast } from "@/src/design";
 import { formatProblem, formatTime, type ApprovalView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { usePeople } from "@/src/lib/people";
 
 /** Where a question is asked: in a step of a workflow run, or in a conversation. */
-function where(item: ApprovalView) {
+function where(item: ApprovalView, byWhom: (subject: string) => string) {
   const { step, call } = item;
   if (step) {
     return {
       href: `/workflows/run?id=${encodeURIComponent(step.run_id)}`,
       name: step.workflow_name,
       badge: `step “${step.step_id}”`,
-      who: `Started by ${step.started_by} · `,
+      who: `Started ${byWhom(step.started_by)} · `,
       open: "See the run",
     };
   }
@@ -29,6 +30,7 @@ function where(item: ApprovalView) {
 }
 
 export function ApprovalsWorkspace() {
+  const { byWhom } = usePeople();
   const { workspace } = useAuth();
   const api = useAgentsApi();
 
@@ -96,7 +98,7 @@ export function ApprovalsWorkspace() {
           {items.map((item) => {
             const key = item.id;
             const busy = busyKey === key;
-            const place = where(item);
+            const place = where(item, byWhom);
             return (
               <li key={key} className="space-y-3 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">

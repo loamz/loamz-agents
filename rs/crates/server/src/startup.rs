@@ -9,8 +9,8 @@ use loamz_agents_providers::{OpenAi, OpenAiEmbedder, OpenAiVoice, VoiceModels};
 use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
 use loamz_agents_stores::{
     Agents, Approvals, Audit, Budgets, Connections, Db, DbError, Deployments, Directory, Eraser,
-    Events, Feed, Imports, Installs, Knowledge, Sessions, Skills, Tasks, ToolApprovals, Triggers,
-    Workflows,
+    Events, Feed, Imports, Installs, Knowledge, People, Sessions, Skills, Tasks, ToolApprovals,
+    Triggers, Workflows,
 };
 use loamz_sandbox::HttpCodeRunner;
 use tokio::signal::unix::{SignalKind, signal};
@@ -237,6 +237,7 @@ async fn build_app(
     let app = Arc::new(App {
         workspaces: Workspaces {
             directory: Directory::new(db.clone()),
+            people: People::new(db.clone()),
             admins,
         },
         connections: Arc::new(WorkspaceConnections::new(

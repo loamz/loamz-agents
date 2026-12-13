@@ -19,6 +19,8 @@ use crate::{error::Error, state::Shared};
 pub struct Caller {
     pub subject: String,
     pub name: String,
+    /// Their address, in small letters, when the provider says it verified it; otherwise empty.
+    pub email: String,
     /// The bearer token itself, with which a connection can act for the person.
     pub token: String,
     /// When the token is over.
@@ -45,6 +47,14 @@ struct Claims {
     exp: u64,
     name: Option<String>,
     preferred_username: Option<String>,
+    email: Option<String>,
+    #[serde(default)]
+    email_verified: serde_json::Value, // Some providers write it as text
+}
+
+/// An email address in the form it is kept and compared in.
+pub(crate) fn as_address(email: &str) -> String {
+    email.trim().to_lowercase()
 }
 
 #[derive(Deserialize)]
@@ -172,6 +182,11 @@ impl Verifier {
         }
         Ok(Caller {
             name: c.name.or(c.preferred_username).unwrap_or_default(),
+            email: c
+                .email
+                .filter(|_| c.email_verified == true || c.email_verified == "true")
+                .map(|email| as_address(&email))
+                .unwrap_or_default(),
             subject: c.sub,
             token: token.to_owned(),
             expires: UNIX_EPOCH + Duration::from_secs(c.exp),

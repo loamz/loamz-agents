@@ -131,6 +131,7 @@ paths:
       tags:
       - workspaces
       summary: Who the caller is.
+      description: Also lets them into the workspaces their address was invited to, so ask this before listing workspaces.
       operationId: me_get
       responses:
         '200':
@@ -2356,6 +2357,114 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: No such file.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/invitations:
+    get:
+      tags:
+      - workspaces
+      summary: Who was invited and has not signed in yet. Admins.
+      operationId: invitations_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The invitations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Not the caller's to see.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - workspaces
+      summary: Invite a person by email address. Admins.
+      description: They become a member when they sign in with that address and the sign-in provider has verified it. Inviting again changes the role. No email is sent.
+      operationId: invitations_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewInvitation'
+        required: true
+      responses:
+        '204':
+          description: Invited.
+        '400':
+          description: The address or role is not valid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Not the caller's to change.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A member has that address.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/invitations/{email}:
+    delete:
+      tags:
+      - workspaces
+      summary: Take an invitation back. Admins.
+      operationId: invitations_withdraw
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: email
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Done.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: Not the caller's to change, or not invited.
           content:
             application/problem+json:
               schema:
@@ -5225,6 +5334,30 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Installed'
+    InvitationList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/InvitationView'
+    InvitationView:
+      type: object
+      required:
+      - email
+      - role
+      - invited_ms
+      properties:
+        email:
+          type: string
+        invited_ms:
+          type: integer
+          format: int64
+        role:
+          type: string
+          description: '`admin`, `member` or `viewer`.'
     Kind:
       type: string
       enum:
@@ -5360,6 +5493,11 @@ components:
       - name
       - may_create_workspaces
       properties:
+        email:
+          type:
+          - string
+          - 'null'
+          description: 'The address they can be invited by: only one their sign-in provider verified.'
         may_create_workspaces:
           type: boolean
           description: Whether the caller may create workspaces here.
@@ -5389,12 +5527,20 @@ components:
       type: object
       required:
       - subject
+      - name
+      - email
       - role
       - added_ms
       properties:
         added_ms:
           type: integer
           format: int64
+        email:
+          type: string
+          description: Empty when their sign-in provider has verified none.
+        name:
+          type: string
+          description: What their sign-in last said; empty until they have signed in.
         role:
           type: string
         subject:
@@ -5549,6 +5695,17 @@ components:
             - read
             - write
             - delete
+    NewInvitation:
+      type: object
+      required:
+      - email
+      - role
+      properties:
+        email:
+          type: string
+        role:
+          type: string
+          description: '`admin`, `member` or `viewer`.'
     NewMessageBody:
       type: object
       description: What the person says.

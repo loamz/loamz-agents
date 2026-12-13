@@ -5,6 +5,7 @@ import { KeyRound, Plug, RefreshCw, Trash2, Wrench } from "lucide-react";
 import { Button, DataTable, Section, confirmAction, toast, type Column } from "@/src/design";
 import { formatProblem, formatTime, type Connection, type ConnectionTool } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { usePeople } from "@/src/lib/people";
 import { type WorkspaceConnections } from "@/src/lib/connections";
 import { ChangeSecretDialog } from "./ChangeSecretDialog";
 
@@ -14,7 +15,8 @@ export function ConnectionList({
   kinds,
   reload,
 }: Pick<WorkspaceConnections, "connections" | "kinds" | "reload">) {
-  const { workspace, serverMe } = useAuth();
+  const { workspace } = useAuth();
+  const { nameOf } = usePeople();
   const api = useAgentsApi();
   const [toolsByConn, setToolsByConn] = useState<Record<string, ConnectionTool[]>>({});
   const [loadingTools, setLoadingTools] = useState<Record<string, boolean>>({});
@@ -96,7 +98,7 @@ export function ConnectionList({
     {
       key: "owner",
       header: "Added by",
-      cell: (c) => <span className="text-xs text-muted">{c.owner === serverMe?.subject ? "You" : c.owner}</span>,
+      cell: (c) => <span className="text-xs text-muted">{nameOf(c.owner) ?? "Another member"}</span>,
     },
     {
       key: "created",

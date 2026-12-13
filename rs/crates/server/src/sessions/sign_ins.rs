@@ -48,6 +48,7 @@ mod tests {
         Caller {
             subject: "ana".into(),
             name: "Ana".into(),
+            email: String::new(),
             token: token.into(),
             expires: SystemTime::now() + Duration::from_secs(left),
         }

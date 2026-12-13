@@ -6,6 +6,7 @@ use crate::{
     Db, DbError, audit,
     clock::{new_id, now_ms},
     db::Change,
+    people::FORGET,
 };
 
 pub const ADMIN: &str = "admin";
@@ -20,6 +21,9 @@ pub struct Space {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpaceMember {
     pub subject: String,
+    /// What their sign-in last said; both empty until they have signed in.
+    pub name: String,
+    pub email: String,
     pub role: String,
     pub added_ms: i64,
 }
@@ -127,7 +131,7 @@ impl Directory {
 
     pub async fn members(&self, workspace: &str) -> Result<Vec<SpaceMember>, DbError> {
         sqlx::query(
-            "SELECT subject, role, added_ms FROM members WHERE workspace = $1 ORDER BY subject",
+            "SELECT m.subject, COALESCE(p.name, '') AS name, COALESCE(p.email, '') AS email, m.role, m.added_ms FROM members m LEFT JOIN people p ON p.subject = m.subject WHERE m.workspace = $1 ORDER BY m.added_ms, m.subject",
         )
         .bind(workspace)
         .fetch_all(self.db.pool())
@@ -136,6 +140,8 @@ impl Directory {
         .map(|r| {
             Ok(SpaceMember {
                 subject: r.try_get("subject")?,
+                name: r.try_get("name")?,
+                email: r.try_get("email")?,
                 role: r.try_get("role")?,
                 added_ms: r.try_get("added_ms")?,
             })
@@ -192,6 +198,11 @@ impl Directory {
         if gone == 0 {
             return Ok(Membered::Missing);
         }
+        sqlx::query(FORGET)
+            .bind(workspace)
+            .bind(subject)
+            .execute(&mut *tx)
+            .await?;
         audit::record(&mut tx, now, by, "member.remove", subject, "").await?;
         tx.commit().await?;
         Ok(Membered::Done)

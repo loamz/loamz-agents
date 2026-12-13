@@ -7,7 +7,6 @@ import {
   GitBranch,
   MessageSquare,
   PanelLeft,
-  Settings,
   Store,
   Users,
   type LucideIcon,
@@ -32,10 +31,9 @@ interface NavDef {
   href: string;
   label: string;
   icon: LucideIcon;
-  adminOnly?: boolean;
 }
 
-const groups: { label?: string; items: NavDef[] }[] = [
+const groups: { label?: string; adminOnly?: boolean; items: NavDef[] }[] = [
   {
     items: [
       { href: "/chat", label: "Chat", icon: MessageSquare },
@@ -59,10 +57,8 @@ const groups: { label?: string; items: NavDef[] }[] = [
   },
   {
     label: "Manage",
-    items: [
-      { href: "/members", label: "Members", icon: Users, adminOnly: true },
-      { href: "/settings", label: "Settings", icon: Settings },
-    ],
+    adminOnly: true,
+    items: [{ href: "/members", label: "Members", icon: Users }],
   },
 ];
 
@@ -83,7 +79,12 @@ export function ConsoleSidebar({ collapsed, narrow, onToggle, onCreate }: Sideba
           collapsed ? "w-12" : "w-52",
         )}
       >
-        <div className={cn("flex h-12 shrink-0 items-center", collapsed ? "justify-center" : "justify-between pl-4 pr-2")}>
+        <div
+          className={cn(
+            "flex h-12 shrink-0 items-center",
+            collapsed ? "justify-center" : "justify-between pl-4 pr-2",
+          )}
+        >
           {!collapsed && <Brand />}
           {narrow ? (
             <MobileMenu onCreate={onCreate} />
@@ -150,11 +151,11 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname() ?? "/";
   return (
     <nav className="scroll-area flex min-h-0 flex-1 flex-col gap-0.5 px-2 py-1.5" aria-label="Primary">
-      {groups.map((group) => (
-        <SidebarGroup key={group.label ?? "home"} label={group.label}>
-          {group.items
-            .filter((item) => !item.adminOnly || isWorkspaceAdmin)
-            .map(({ href, label, icon }) => (
+      {groups
+        .filter((group) => !group.adminOnly || isWorkspaceAdmin)
+        .map((group) => (
+          <SidebarGroup key={group.label ?? "home"} label={group.label}>
+            {group.items.map(({ href, label, icon }) => (
               <SidebarItem
                 key={href}
                 href={href}
@@ -167,8 +168,8 @@ function Navigation({ onNavigate }: { onNavigate?: () => void }) {
                 {label}
               </SidebarItem>
             ))}
-        </SidebarGroup>
-      ))}
+          </SidebarGroup>
+        ))}
     </nav>
   );
 }
