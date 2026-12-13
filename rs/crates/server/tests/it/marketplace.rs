@@ -42,11 +42,16 @@ async fn the_catalog_is_listed_narrowed_and_read_one_by_one() {
             .starts_with("# API Testing")
     );
 
-    let tools = s
-        .call("GET", &format!("{M}?kind=tool&sort=name"), Some(&bob), None)
+    let connectors = s
+        .call(
+            "GET",
+            &format!("{M}?kind=connector&sort=name"),
+            Some(&bob),
+            None,
+        )
         .await
         .json();
-    let names: Vec<_> = tools["items"]
+    let names: Vec<_> = connectors["items"]
         .as_array()
         .expect("items")
         .iter()
@@ -54,7 +59,7 @@ async fn the_catalog_is_listed_narrowed_and_read_one_by_one() {
         .collect();
     assert!(names.len() > 3 && names.windows(2).all(|w| w[0] <= w[1]));
     let found = s
-        .call("GET", &format!("{M}?q=wikipedia"), Some(&bob), None)
+        .call("GET", &format!("{M}?q=notion"), Some(&bob), None)
         .await
         .json();
     let ids: Vec<_> = found["items"]
@@ -63,7 +68,7 @@ async fn the_catalog_is_listed_narrowed_and_read_one_by_one() {
         .iter()
         .map(|i| i["id"].clone())
         .collect();
-    assert!(ids.contains(&json!("wikipedia")) && ids.len() < 5);
+    assert!(ids.contains(&json!("notion")) && ids.len() < 8);
     assert_eq!(
         s.call("GET", &format!("{M}/nothing"), Some(&bob), None)
             .await
@@ -90,7 +95,7 @@ async fn a_person_adds_changes_and_removes_items_and_nobody_else_sees_them() {
     let put = s
         .call(
             "PUT",
-            &format!("{I}/documents"),
+            &format!("{I}/notion"),
             Some(&ana),
             Some(json!({"permissions": {"delete": "block"}})),
         )
@@ -108,7 +113,7 @@ async fn a_person_adds_changes_and_removes_items_and_nobody_else_sees_them() {
     let patched = s
         .call(
             "PATCH",
-            &format!("{I}/documents"),
+            &format!("{I}/notion"),
             Some(&ana),
             Some(json!({"enabled": false, "permissions": {"write": "allow", "bogus": "x"}})),
         )
@@ -117,7 +122,7 @@ async fn a_person_adds_changes_and_removes_items_and_nobody_else_sees_them() {
     let patched = s
         .call(
             "PATCH",
-            &format!("{I}/documents"),
+            &format!("{I}/notion"),
             Some(&ana),
             Some(json!({"enabled": false, "permissions": {"write": "allow"}})),
         )
@@ -138,7 +143,7 @@ async fn a_person_adds_changes_and_removes_items_and_nobody_else_sees_them() {
             .iter()
             .map(|i| i["id"].clone())
             .collect::<Vec<_>>(),
-        [json!("documents"), json!("web-search")]
+        [json!("notion"), json!("web-search")]
     );
     assert_eq!(
         s.call("GET", I, Some(&bob), None).await.json()["items"],
@@ -147,7 +152,7 @@ async fn a_person_adds_changes_and_removes_items_and_nobody_else_sees_them() {
     assert_eq!(
         s.call(
             "PATCH",
-            &format!("{I}/documents"),
+            &format!("{I}/notion"),
             Some(&bob),
             Some(json!({"enabled": true}))
         )
@@ -251,8 +256,6 @@ async fn what_a_person_switched_on_is_what_the_plain_assistant_has() {
     s.call("PUT", &format!("{I}/api-testing"), Some(&ana), None)
         .await;
     s.call("PUT", &format!("{I}/read-page"), Some(&ana), None)
-        .await;
-    s.call("PUT", &format!("{I}/wikipedia"), Some(&ana), None)
         .await;
     let (tools, system) = first_request(&s, "ana").await;
     let mut tools = tools;

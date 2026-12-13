@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{error::Result, state::Shared};
 
-/// The engine tool a marketplace tool is, where the engine has one. A marketplace tool the engine does not have is not given.
+/// The engine tool each marketplace tool is. The catalog shows only these.
 pub(crate) const ENGINE_TOOLS: [(&str, &str); 2] =
     [("web-search", "web_search"), ("read-page", "web_fetch")];
 
