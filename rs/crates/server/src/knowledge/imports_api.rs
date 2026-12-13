@@ -5,18 +5,18 @@ use axum::{
     extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
 };
-use loamz_agents_integration::clean_path;
-use loamz_agents_stores::{ImportFile, ImportJob, NewImport};
+
+use loamz_agents_stores::ImportJob;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use super::{
     api::{CollectionPath, body},
-    service::{MAX_FILES, collection},
+    service::{self, collection},
 };
 use crate::{
     error::{Error, Result},
-    files::{VolumeName, VolumeReader},
+    files::VolumeName,
     http::Routes,
     member::Member,
     state::Shared,
@@ -118,77 +118,25 @@ impl From<ImportJob> for ImportView {
     description = "At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. Files are read side by side, with the rights of the caller. One that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.",
     responses((status = 202, description = "The import has started.", body = ImportView), (status = 404, description = "Collection or volume not found."), (status = 409, description = "The collection is already being imported into."), (status = 503, description = "The connection is not reachable.")))]
 async fn import(
-    m: Member,
-    Path(p): Path<CollectionPath>,
+    member: Member,
+    Path(path): Path<CollectionPath>,
     State(app): State<Shared>,
-    req: std::result::Result<Json<Import>, JsonRejection>,
+    request: std::result::Result<Json<Import>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ImportView>)> {
-    let api = &app.knowledge;
-    if p.ws != m.ws {
+    if path.ws != member.ws {
         return Err(Error::NotFound);
     }
-    collection(api, &m, &p.id, true).await?;
-    let req = body(req)?;
-    if !clean_path(&req.volume) || req.volume.contains('/') {
-        return Err(Error::Invalid("name a volume id".into()));
-    }
-    let connection = req.connection_id.as_deref();
-    // A conversation's folder is private; a collection is shared with the workspace.
-    if connection.is_none() && req.volume.starts_with(crate::code::CONVERSATION_PREFIX) {
-        return Err(Error::Invalid(
-            "a conversation's files cannot be imported".into(),
-        ));
-    }
-    let prefix = req.path.trim_end_matches('/');
-    if !prefix.is_empty() && !clean_path(prefix) {
-        return Err(Error::Invalid("invalid folder path".into()));
-    }
-    if connection.is_none() && app.files.is_none() {
-        return Err(Error::Invalid(
-            "this server keeps no files to import; add the text of a document instead".into(),
-        ));
-    }
-    let volume = VolumeName {
-        connection,
-        volume: &req.volume,
-    }
-    .to_string();
-    let volumes = VolumeReader::for_person(&app, &m.ws, &m.caller);
-    let listed = match volumes.list(&volume).await {
-        Err(Error::NotFound) => return Err(volumes.not_found(&volume).await),
-        listed => listed?,
-    };
-    let inside = |path: &str| {
-        let rest = path.strip_prefix(prefix);
-        prefix.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-    };
-    let selected: Vec<_> = listed
-        .into_iter()
-        .filter(|f| clean_path(&f.path) && inside(&f.path))
-        .map(|f| ImportFile {
-            path: f.path,
-            size: i64::try_from(f.size).unwrap_or(i64::MAX),
-        })
-        .collect();
-    if selected.len() > MAX_FILES {
-        return Err(Error::Invalid(format!(
-            "import at most {MAX_FILES} files at once: name a smaller folder"
-        )));
-    }
-    // The files are read here, for as long as the caller is signed in.
-    app.sign_ins.keep(&m.caller);
-    let new = NewImport {
-        workspace: &m.ws,
-        collection: &p.id,
-        owner: &m.caller.subject,
-        server: app.runtime.server(),
-        volume: &volume,
-        path: prefix,
-        files: &selected,
-    };
-    let job = api.imports.start(&new).await?;
-    let job =
-        job.ok_or_else(|| Error::Conflict("the collection is already being imported into".into()))?;
+    collection(&app.knowledge, &member, &path.id, true).await?;
+    let request = body(request)?;
+    let job = service::start_import(
+        &app,
+        &member,
+        &path.id,
+        request.connection_id.as_deref(),
+        &request.volume,
+        &request.path,
+    )
+    .await?;
     Ok((StatusCode::ACCEPTED, Json(job.into())))
 }
 
@@ -196,15 +144,15 @@ async fn import(
     summary = "The collection's latest imports, newest first. For its owner.",
     responses((status = 200, description = "The imports.", body = [ImportView]), (status = 404, description = "Collection not found.")))]
 async fn imports(
-    m: Member,
-    Path(p): Path<CollectionPath>,
+    member: Member,
+    Path(path): Path<CollectionPath>,
     State(app): State<Shared>,
 ) -> Result<Json<Vec<ImportView>>> {
-    if p.ws != m.ws {
+    if path.ws != member.ws {
         return Err(Error::NotFound);
     }
-    collection(&app.knowledge, &m, &p.id, true).await?;
-    let jobs = app.knowledge.imports.list(&p.id).await?;
+    collection(&app.knowledge, &member, &path.id, true).await?;
+    let jobs = app.knowledge.imports.list(&path.id).await?;
     Ok(Json(jobs.into_iter().map(Into::into).collect()))
 }
 
@@ -212,22 +160,22 @@ async fn imports(
     summary = "How far one import has got. For the collection's owner.",
     responses((status = 200, description = "The import.", body = ImportView), (status = 404, description = "No such import.")))]
 async fn import_status(
-    m: Member,
-    Path(p): Path<ImportPath>,
+    member: Member,
+    Path(path): Path<ImportPath>,
     State(app): State<Shared>,
 ) -> Result<Json<ImportView>> {
-    if p.ws != m.ws {
+    if path.ws != member.ws {
         return Err(Error::NotFound);
     }
-    collection(&app.knowledge, &m, &p.id, true).await?;
+    collection(&app.knowledge, &member, &path.id, true).await?;
     let imports = &app.knowledge.imports;
-    let job = imports.job(&p.import).await?;
+    let job = imports.job(&path.import).await?;
     let job = job
-        .filter(|job| job.collection == p.id)
+        .filter(|job| job.collection == path.id)
         .ok_or(Error::NotFound)?;
     if job.state == "running" {
         // Whoever looks is here: files that waited for a server that is gone are read by this one.
-        app.sign_ins.keep(&m.caller);
+        app.sign_ins.keep(&member.caller);
         imports
             .move_to_server(&job.id, app.runtime.server())
             .await?;

@@ -7,15 +7,18 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use loamz_agents_stores::{StepRow, Workflow};
 use loamz_agents_workflows::Definition;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
-use super::service::{self, RunDetails};
+use super::{
+    service,
+    views::{
+        RunList, RunView, WorkflowDetail, WorkflowList, WorkflowView, run_view, workflow_view,
+    },
+};
 use crate::{
-    approvals::ApprovalView,
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
     member::Member,
@@ -45,47 +48,6 @@ struct RunPath {
     ws: String,
     /// The run's id.
     run: String,
-}
-
-#[derive(Serialize, ToSchema)]
-struct WorkflowView {
-    id: String,
-    name: String,
-    mine: bool,
-    /// The version people run; 0 when none is published.
-    published_version: i64,
-    latest_version: i64,
-    created_ms: i64,
-    updated_ms: i64,
-}
-
-fn view(w: &Workflow, person: &str) -> WorkflowView {
-    WorkflowView {
-        id: w.id.clone(),
-        name: w.name.clone(),
-        mine: w.owner == person,
-        published_version: w.published_version,
-        latest_version: if w.owner == person {
-            w.latest_version
-        } else {
-            w.published_version
-        },
-        created_ms: w.created_ms,
-        updated_ms: w.updated_ms,
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-struct WorkflowList {
-    items: Vec<WorkflowView>,
-}
-
-#[derive(Serialize, ToSchema)]
-struct WorkflowDetail {
-    #[serde(flatten)]
-    workflow: WorkflowView,
-    /// The definition of the version people run (or of the newest, for the owner).
-    definition: Option<Definition>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -120,65 +82,6 @@ struct StartRun {
     input: Value,
 }
 
-/// How far one step of a run has got.
-#[derive(Serialize, ToSchema)]
-struct StepView {
-    id: String,
-    /// `pending`, `running`, `awaiting_approval`, `succeeded`, `failed` or `skipped`.
-    state: String,
-    output: String,
-    error: String,
-    /// Who decided an approval.
-    decided_by: String,
-}
-
-fn step_view(s: StepRow) -> StepView {
-    StepView {
-        id: s.step_id,
-        state: s.state,
-        output: s.output,
-        error: s.error,
-        decided_by: s.decided_by,
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-struct RunView {
-    id: String,
-    workflow_id: String,
-    workflow_name: String,
-    version: i64,
-    /// `running`, `succeeded`, `failed` or `stopped`.
-    state: String,
-    started_by: String,
-    created_ms: i64,
-    finished_ms: i64,
-    steps: Vec<StepView>,
-    /// What in it waits for the caller to decide.
-    approvals: Vec<ApprovalView>,
-}
-
-fn run_view((r, steps, approvals): RunDetails) -> RunView {
-    RunView {
-        id: r.id,
-        workflow_id: r.workflow_id,
-        workflow_name: r.workflow_name,
-        version: r.version,
-        state: r.state,
-        started_by: r.started_by,
-        created_ms: r.created_ms,
-        finished_ms: r.finished_ms,
-        steps: steps.into_iter().map(step_view).collect(),
-        approvals: approvals.into_iter().map(ApprovalView::from).collect(),
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-struct RunList {
-    /// The person's runs, newest first.
-    items: Vec<RunView>,
-}
-
 fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body)
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
@@ -189,11 +92,11 @@ fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
     summary = "The workflows of the workspace: the ones the caller made and the ones published.",
     responses((status = 200, description = "The workflows, by name.", body = WorkflowList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
-async fn list(State(app): State<Shared>, m: Member) -> Result<Json<WorkflowList>> {
-    let items = service::list(&app, &m)
+async fn list(State(app): State<Shared>, member: Member) -> Result<Json<WorkflowList>> {
+    let items = service::list(&app, &member)
         .await?
         .iter()
-        .map(|w| view(w, &m.caller.subject))
+        .map(|workflow| workflow_view(workflow, &member.caller.subject))
         .collect();
     Ok(Json(WorkflowList { items }))
 }
@@ -211,12 +114,15 @@ async fn list(State(app): State<Shared>, m: Member) -> Result<Json<WorkflowList>
 )]
 async fn create(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     body: Bytes,
 ) -> Result<(StatusCode, Json<WorkflowView>)> {
     let req: NewWorkflow = parse(&body)?;
-    let made = service::create(&app, &m, &req.name, &req.definition).await?;
-    Ok((StatusCode::CREATED, Json(view(&made, &m.caller.subject))))
+    let made = service::create(&app, &member, &req.name, &req.definition).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(workflow_view(&made, &member.caller.subject)),
+    ))
 }
 
 #[utoipa::path(
@@ -226,12 +132,12 @@ async fn create(
 )]
 async fn get(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<WorkflowDetail>> {
-    let (w, definition) = service::get(&app, &m, &id).await?;
+    let (workflow, definition) = service::get(&app, &member, &id).await?;
     Ok(Json(WorkflowDetail {
-        workflow: view(&w, &m.caller.subject),
+        workflow: workflow_view(&workflow, &member.caller.subject),
         definition,
     }))
 }
@@ -248,12 +154,12 @@ async fn get(
 )]
 async fn save_version(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<Json<SavedVersion>> {
     let req: NewVersion = parse(&body)?;
-    let version = service::save_version(&app, &m, &id, &req.definition).await?;
+    let version = service::save_version(&app, &member, &id, &req.definition).await?;
     Ok(Json(SavedVersion { version }))
 }
 
@@ -269,12 +175,12 @@ async fn save_version(
 )]
 async fn publish(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<StatusCode> {
     let req: Publish = parse(&body)?;
-    service::publish(&app, &m, &id, req.version).await?;
+    service::publish(&app, &member, &id, req.version).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -290,10 +196,10 @@ async fn publish(
 )]
 async fn delete(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    service::delete(&app, &m, &id).await?;
+    service::delete(&app, &member, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -310,7 +216,7 @@ async fn delete(
 )]
 async fn start_run(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<(StatusCode, Json<RunView>)> {
@@ -319,7 +225,7 @@ async fn start_run(
     } else {
         parse::<StartRun>(&body)?
     };
-    let started = service::start_run(&app, &m, &id, &req.input).await?;
+    let started = service::start_run(&app, &member, &id, &req.input).await?;
     Ok((StatusCode::CREATED, Json(run_view(started))))
 }
 
@@ -328,8 +234,8 @@ async fn start_run(
     summary = "The caller's runs, newest first.",
     responses((status = 200, description = "The runs.", body = RunList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
-async fn runs(State(app): State<Shared>, m: Member) -> Result<Json<RunList>> {
-    let items = service::runs(&app, &m)
+async fn runs(State(app): State<Shared>, member: Member) -> Result<Json<RunList>> {
+    let items = service::runs(&app, &member)
         .await?
         .into_iter()
         .map(run_view)
@@ -344,10 +250,10 @@ async fn runs(State(app): State<Shared>, m: Member) -> Result<Json<RunList>> {
 )]
 async fn run_get(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<RunView>> {
-    Ok(Json(run_view(service::run(&app, &m, &id).await?)))
+    Ok(Json(run_view(service::run(&app, &member, &id).await?)))
 }
 
 #[utoipa::path(
@@ -362,10 +268,10 @@ async fn run_get(
 )]
 async fn stop(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    service::stop(&app, &m, &id).await?;
+    service::stop(&app, &member, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

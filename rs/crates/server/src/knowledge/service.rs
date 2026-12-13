@@ -6,13 +6,17 @@ use std::{
     time::Duration,
 };
 
+use loamz_agents_integration::clean_path;
 use loamz_agents_knowledge::{Chunker, DocumentReader, Embedder, normalize};
-use loamz_agents_stores::{Document, Imports, IndexedDocument, Knowledge, Match, Search};
+use loamz_agents_stores::{
+    Document, ImportFile, Imports, IndexedDocument, Knowledge, Match, Search,
+};
 
 use crate::{
     error::{Error, Result},
-    files::VolumeReader,
+    files::{VolumeName, VolumeReader},
     member::Member,
+    state::Shared,
 };
 
 pub(crate) const MAX_TEXT: usize = 128 * 1024;
@@ -154,4 +158,97 @@ impl KnowledgeApi {
             )
             .await?)
     }
+}
+
+struct ImportSource<'a> {
+    volume: String,
+    prefix: &'a str,
+    files: Vec<ImportFile>,
+}
+
+/// Select the files once so the job can persist its exact input list.
+async fn select_import_files<'a>(
+    app: &Shared,
+    member: &Member,
+    connection: Option<&str>,
+    volume_id: &str,
+    folder: &'a str,
+) -> Result<ImportSource<'a>> {
+    if !clean_path(volume_id) || volume_id.contains('/') {
+        return Err(Error::Invalid("name a volume id".into()));
+    }
+
+    // A conversation's folder is private; a collection is shared with the workspace.
+    if connection.is_none() && volume_id.starts_with(crate::code::CONVERSATION_PREFIX) {
+        return Err(Error::Invalid(
+            "a conversation's files cannot be imported".into(),
+        ));
+    }
+    let prefix = folder.trim_end_matches('/');
+    if !prefix.is_empty() && !clean_path(prefix) {
+        return Err(Error::Invalid("invalid folder path".into()));
+    }
+    if connection.is_none() && app.files.is_none() {
+        return Err(Error::Invalid(
+            "this server keeps no files to import; add the text of a document instead".into(),
+        ));
+    }
+    let volume = VolumeName {
+        connection,
+        volume: volume_id,
+    }
+    .to_string();
+    let volumes = VolumeReader::for_person(app, &member.ws, &member.caller);
+    let listed = match volumes.list(&volume).await {
+        Err(Error::NotFound) => return Err(volumes.not_found(&volume).await),
+        listed => listed?,
+    };
+    let inside = |path: &str| {
+        let rest = path.strip_prefix(prefix);
+        prefix.is_empty() || rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    let selected: Vec<_> = listed
+        .into_iter()
+        .filter(|file| clean_path(&file.path) && inside(&file.path))
+        .map(|file| ImportFile {
+            path: file.path,
+            size: i64::try_from(file.size).unwrap_or(i64::MAX),
+        })
+        .collect();
+    if selected.len() > MAX_FILES {
+        return Err(Error::Invalid(format!(
+            "import at most {MAX_FILES} files at once: name a smaller folder"
+        )));
+    }
+    Ok(ImportSource {
+        volume,
+        prefix,
+        files: selected,
+    })
+}
+
+pub(super) async fn start_import(
+    app: &Shared,
+    member: &Member,
+    collection: &str,
+    connection: Option<&str>,
+    volume: &str,
+    path: &str,
+) -> Result<loamz_agents_stores::ImportJob> {
+    let source = select_import_files(app, member, connection, volume, path).await?;
+    // The files are read here, for as long as the caller is signed in.
+    app.sign_ins.keep(&member.caller);
+    let new = loamz_agents_stores::NewImport {
+        workspace: &member.ws,
+        collection,
+        owner: &member.caller.subject,
+        server: app.runtime.server(),
+        volume: &source.volume,
+        path: source.prefix,
+        files: &source.files,
+    };
+    let job = app.knowledge.imports.start(&new).await?;
+    let job =
+        job.ok_or_else(|| Error::Conflict("the collection is already being imported into".into()))?;
+    Ok(job)
 }

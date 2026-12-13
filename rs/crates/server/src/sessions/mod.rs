@@ -10,10 +10,13 @@ mod conversations;
 mod elsewhere;
 mod live;
 mod messages;
+mod service;
 mod sign_ins;
 mod view_file;
+mod views;
 
 pub(crate) use access::{Need, always_on_agent};
+
 pub(crate) use agent::AgentTurnExecutor;
 pub use elsewhere::Peers;
 pub(crate) use elsewhere::elsewhere;

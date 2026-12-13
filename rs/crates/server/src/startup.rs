@@ -172,6 +172,54 @@ async fn realm_keys(verifier: &Verifier) -> Result<(), KeysError> {
 /// Runs the server. `add_ons` is everything it knows about the world outside.
 pub async fn serve(settings: &Settings, add_ons: &Registry) -> Result<(), StartError> {
     let issuer = settings.issuer()?;
+    let app = build_app(settings, add_ons, issuer).await?;
+    work::start(&app).await;
+    crate::events::spawn(app.clone(), Duration::from_secs(10));
+
+    let listen = settings.listen();
+    let listener = tokio::net::TcpListener::bind(listen).await?;
+    tracing::info!(%listen, "loamz-agents is ready");
+    let runtime = app.runtime.clone();
+    // It answers requests until its work has come to an end or a saved step: what is sent meanwhile is kept for the next server.
+    axum::serve(listener, with_console(router(app), settings, issuer)?)
+        .with_graceful_shutdown(async move {
+            told_to_stop().await;
+            tracing::info!("shutting down");
+            runtime.close().await;
+        })
+        .await?;
+    Ok(())
+}
+
+async fn knowledge(
+    db: &Db,
+    settings: &Settings,
+    add_ons: &Registry,
+    base: &str,
+    key: &str,
+) -> Result<KnowledgeApi, StartError> {
+    Ok(KnowledgeApi {
+        reader: Arc::new(readers(add_ons)),
+        store: Knowledge::open(db.clone()).await?,
+        imports: Imports::new(db.clone()),
+        embedder: Arc::new(embedder(settings, base, key)?),
+    })
+}
+
+fn turn_limits(settings: &Settings) -> TurnLimits {
+    // Python may run for a minute and says itself when that is over.
+    TurnLimits {
+        tool_timeout: Duration::from_secs(90),
+        context_tokens: settings.model_context(),
+        ..TurnLimits::default()
+    }
+}
+
+async fn build_app(
+    settings: &Settings,
+    add_ons: &Registry,
+    issuer: &str,
+) -> Result<Arc<App>, StartError> {
     let discovery = settings.discovery_url()?;
     let key = settings.openai_key()?;
     let base = settings.openai_base();
@@ -197,24 +245,14 @@ pub async fn serve(settings: &Settings, add_ons: &Registry) -> Result<(), StartE
         )),
         web: web(settings, add_ons),
         skills: Skills::new(db.clone()),
-        knowledge: KnowledgeApi {
-            reader: Arc::new(readers(add_ons)),
-            store: Knowledge::open(db.clone()).await?,
-            imports: Imports::new(db.clone()),
-            embedder: Arc::new(embedder(settings, base, &key)?),
-        },
+        knowledge: knowledge(&db, settings, add_ons, base, &key).await?,
         sessions: Sessions::new(db.clone()),
         runtime: Runtime::new(Arc::new(tasks.clone()), places(settings), Timing::default()),
         tasks,
         lives: Lives::default(),
         sign_ins: SignIns::default(),
         peers: Peers::default(),
-        // Python may run for a minute and says itself when that is over.
-        turns: TurnLimits {
-            tool_timeout: Duration::from_secs(90),
-            context_tokens: settings.model_context(),
-            ..TurnLimits::default()
-        },
+        turns: turn_limits(settings),
         budgets: Budgets::new(db.clone()),
         eraser: Eraser::new(db.clone()),
         events: Events::new(db.clone()),
@@ -233,22 +271,7 @@ pub async fn serve(settings: &Settings, add_ons: &Registry) -> Result<(), StartE
         verifier,
     });
 
-    work::start(&app).await;
-    crate::events::spawn(app.clone(), Duration::from_secs(10));
-
-    let listen = settings.listen();
-    let listener = tokio::net::TcpListener::bind(listen).await?;
-    tracing::info!(%listen, "loamz-agents is ready");
-    let runtime = app.runtime.clone();
-    // It answers requests until its work has come to an end or a saved step: what is sent meanwhile is kept for the next server.
-    axum::serve(listener, with_console(router(app), settings, issuer)?)
-        .with_graceful_shutdown(async move {
-            told_to_stop().await;
-            tracing::info!("shutting down");
-            runtime.close().await;
-        })
-        .await?;
-    Ok(())
+    Ok(app)
 }
 
 /// Waits for what a person (Ctrl-C) or a supervisor (SIGTERM) says.
