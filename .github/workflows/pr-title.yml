@@ -1,44 +1,24 @@
 name: PR title
 
 on:
-  pull_request_target:
-    types: [opened, edited, synchronize, reopened]
+  pull_request:
+    types: [opened, edited, reopened]
 
-permissions:
-  pull-requests: read
+permissions: {}
 
 jobs:
   conventional-title:
     name: Conventional commit title
     runs-on: ubuntu-latest
     steps:
-      # pull_request_target is safe here: nothing from the PR is checked out or executed.
-      - uses: amannn/action-semantic-pull-request@e32d7e603df1aa1ba07e981f2a23455dee596825 # v5
+      - name: type(scope)!: subject, and the subject does not begin with a capital
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          types: |
-            feat
-            fix
-            perf
-            refactor
-            docs
-            test
-            build
-            ci
-            chore
-            revert
-          scopes: |
-            server
-            web
-            reader
-            specs
-            deploy
-            docs
-            adr
-            ci
-            deps
-            repo
-          requireScope: false
-          subjectPattern: ^(?![A-Z]).+$
-          subjectPatternError: The subject "{subject}" must not start with an uppercase letter.
+          # Through the environment, never in the script itself: a title is written by anybody.
+          TITLE: ${{ github.event.pull_request.title }}
+          TYPES: feat|fix|perf|refactor|docs|test|build|ci|chore|revert
+          SCOPES: server|web|reader|specs|deploy|docs|adr|ci|deps|repo
+        run: |
+          if ! printf '%s' "$TITLE" | grep -Eq "^($TYPES)(\(($SCOPES)\))?!?: [^A-Z ]"; then
+            echo "::error::The title must look like 'fix(scope): subject'. Types: $TYPES. Scopes: $SCOPES."
+            exit 1
+          fi
