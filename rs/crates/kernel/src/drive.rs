@@ -317,7 +317,7 @@ impl<'a> Turn<'a> {
             (context::to_shorten(memory, room), first - 1)
         } else {
             let last = older.last().map_or(0, |e| e.seq);
-            (context::to_remember(memory, older, room), last)
+            (context::to_remember(older, room), last)
         };
         let request = ModelRequest {
             conversation: String::new(),
@@ -334,7 +334,7 @@ impl<'a> Turn<'a> {
         let text = if shorten {
             context::shortened(memory, &told, room)
         } else {
-            context::remembered(memory, &told)
+            context::remembered(memory, &told, self.talk.entries.split_at(begin).0)
         };
         Ok(Step::Summary { text, upto, usage })
     }
