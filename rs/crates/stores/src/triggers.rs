@@ -70,6 +70,13 @@ pub struct Triggers {
     db: Db,
 }
 
+fn first_occurrence(cron: &str, zone: &str) -> Result<Option<i64>, BadSchedule> {
+    if cron.is_empty() {
+        return Ok(None);
+    }
+    Schedule::new(cron, zone)?.after(now_ms()).map(Some)
+}
+
 impl Triggers {
     #[must_use]
     pub fn new(db: Db) -> Self {
@@ -89,15 +96,10 @@ impl Triggers {
             }
             When::Schedule { cron, zone } => ("", cron, zone),
         };
-        let first_time = if cron.is_empty() {
-            None
-        } else {
-            match Schedule::new(cron, zone).and_then(|s| s.after(now_ms())) {
-                Ok(due) => Some(due),
-                Err(bad) => return Ok(Err(bad)),
-            }
+        let first_time = match first_occurrence(cron, zone) {
+            Ok(time) => time,
+            Err(error) => return Ok(Err(error)),
         };
-
         let mut tx = self.db.change(new.workspace).await?;
         if let Some(session) = session {
             let kind = sqlx::query("SELECT kind FROM sessions WHERE id = $1 AND workspace = $2")
