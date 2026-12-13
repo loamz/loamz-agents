@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use loamz_agents_integration::ActingAs;
 use loamz_agents_kernel::{Agent, AgentLoop, Entry, Prepare, Session, Tool, WakeMe, WriteNotes};
 use loamz_agents_runtime::{Ended, Executor, Task, TaskError, Work};
-use loamz_agents_stores::AlwaysOn;
+use loamz_agents_stores::{AlwaysOn, OWNER_PREFIX};
 
 use super::{ask_agent::ask_agent_tool, attach, view_file::ViewFile};
 use crate::{
@@ -43,8 +43,9 @@ impl AgentTurnExecutor {
 impl Executor for AgentTurnExecutor {
     async fn run(&self, work: &Work) -> std::result::Result<Ended, TaskError> {
         let ended = self.agents.run(work).await;
-        // Nobody goes on in the interpreter of a step, so it does not stay open until it is given up.
-        if let (true, Some(code)) = (work.task.person.is_empty(), &self.app.code) {
+        // Nobody goes on in the interpreter of a step or of a deployment's customer, so it does not stay open until it is given up.
+        let alone = work.task.person.is_empty() || work.task.person.starts_with(OWNER_PREFIX);
+        if let (true, Some(code)) = (alone, &self.app.code) {
             code.close(&code::Session::Step(work.task.subject.clone()))
                 .await;
         }
@@ -308,7 +309,14 @@ impl AgentPreparer {
 #[async_trait]
 impl Prepare for AgentPreparer {
     async fn prepare(&self, task: &Task, session: &Session) -> std::result::Result<Agent, String> {
-        let ready = if task.person.is_empty() {
+        // A deployment's customer is named by the owner of their conversation; no person signs in under such a name.
+        let customer = session
+            .owner
+            .strip_prefix(OWNER_PREFIX)
+            .and_then(|rest| rest.split_once('/'));
+        let ready = if let Some((deployment, user)) = customer {
+            crate::deployments::agent::prepare_for(&self.0, deployment, user, session).await
+        } else if task.person.is_empty() {
             match self
                 .0
                 .sessions

@@ -163,7 +163,11 @@ impl Verifier {
         let c = decode::<Claims>(token, &key, &rules)
             .map_err(|_| AuthError::Invalid)?
             .claims;
-        if c.sub.is_empty() || c.sub.len() > 128 {
+        // The customers of deployments are named so; no person signs in under such a name.
+        if c.sub.is_empty()
+            || c.sub.len() > 128
+            || c.sub.starts_with(loamz_agents_stores::OWNER_PREFIX)
+        {
             return Err(AuthError::Invalid);
         }
         Ok(Caller {

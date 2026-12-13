@@ -13,11 +13,13 @@ use crate::{error::Result, member::Member, state::Shared};
 
 /// Says that a request was passed on, so it is not passed on again.
 const PASSED: HeaderName = HeaderName::from_static("loamz-passed-on");
-const KEEP: [HeaderName; 4] = [
+const KEEP: [HeaderName; 5] = [
     header::AUTHORIZATION,
     header::CONTENT_TYPE,
     header::ACCEPT,
     HeaderName::from_static("last-event-id"),
+    // Which customer of a deployment asks.
+    HeaderName::from_static("loamz-user"),
 ];
 
 /// How the servers reach each other.
@@ -89,7 +91,22 @@ pub(crate) async fn elsewhere(
     parts: &Parts,
     body: Bytes,
 ) -> Result<Option<Response>> {
-    let (person, here) = (&m.caller.subject, app.runtime.server());
+    let there = elsewhere_for(app, &m.caller.subject, session, parts, body).await?;
+    if there.is_none() {
+        app.sign_ins.keep(&m.caller);
+    }
+    Ok(there)
+}
+
+/// As [`elsewhere`], for whoever the conversation follows without a sign-in: a deployment's customer.
+pub(crate) async fn elsewhere_for(
+    app: &Shared,
+    person: &str,
+    session: &str,
+    parts: &Parts,
+    body: Bytes,
+) -> Result<Option<Response>> {
+    let here = app.runtime.server();
     let passed = parts.headers.contains_key(PASSED);
     let home = app.sessions.home(session, person, here, passed).await?;
     if let Some(address) = home {
@@ -101,6 +118,5 @@ pub(crate) async fn elsewhere(
             }
         }
     }
-    app.sign_ins.keep(&m.caller);
     Ok(None)
 }

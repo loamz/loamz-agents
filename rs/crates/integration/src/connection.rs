@@ -24,8 +24,26 @@ pub struct About {
 /// Identity used to open a connection for one operation.
 #[derive(Clone)]
 pub enum ActingAs {
-    Person { sign_in: String }, // The sign-in token stays in memory
-    Service,                    // Use the connection's configured secret
+    Person {
+        sign_in: String,
+    }, // The sign-in token stays in memory
+    Service, // Use the connection's configured secret
+    /// A deployment's customer: the connection's own secret is used, as for `Service`. A system that can tell its own customers apart is
+    /// told which one this is, by the server and never by the model, and checks what that customer may see itself.
+    Customer {
+        user: String,
+    },
+}
+
+impl ActingAs {
+    /// The customer a deployment answers, when there is one.
+    #[must_use]
+    pub fn customer(&self) -> Option<&str> {
+        match self {
+            Self::Customer { user } => Some(user),
+            Self::Person { .. } | Self::Service => None,
+        }
+    }
 }
 
 /// What a person typed for a connection that is being added or given a new secret.

@@ -80,7 +80,7 @@ async fn queue_turn(
         .await?
         .try_get("kind")?;
     let kind = SessionKind::parse(&kind);
-    let person = if kind == SessionKind::Chat {
+    let person = if kind.follows_its_owner() {
         sqlx::query("SELECT person, bound FROM tasks WHERE line = $1 AND person <> '' ORDER BY created_ms DESC LIMIT 1")
             .bind(session)
             .fetch_optional(&mut *tx)

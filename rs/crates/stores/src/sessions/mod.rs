@@ -36,6 +36,9 @@ pub enum SessionKind {
     AlwaysOn,
     /// An agent that answers one step of a workflow run, as the workflow.
     Step,
+    /// A conversation of a deployment's customer, in the developer's own app. It works as the deployment, and on the server the customer
+    /// talks to, so its text can be streamed to them.
+    App,
 }
 
 impl SessionKind {
@@ -45,20 +48,28 @@ impl SessionKind {
             Self::Chat => "chat",
             Self::AlwaysOn => "always_on",
             Self::Step => "step",
+            Self::App => "app",
         }
+    }
+
+    /// Whether its turns are worked on where whoever talks to it is: a person, or a deployment's customer.
+    #[must_use]
+    pub const fn follows_its_owner(self) -> bool {
+        matches!(self, Self::Chat | Self::App)
     }
 
     pub(crate) fn parse(text: &str) -> Self {
         match text {
             "chat" => Self::Chat,
             "step" => Self::Step,
+            "app" => Self::App,
             _ => Self::AlwaysOn,
         }
     }
 
     pub(crate) const fn lane(self) -> Lane {
         match self {
-            Self::Chat => Lane::Chat,
+            Self::Chat | Self::App => Lane::Chat,
             Self::AlwaysOn | Self::Step => Lane::Background,
         }
     }

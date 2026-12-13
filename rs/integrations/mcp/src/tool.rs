@@ -14,6 +14,8 @@ pub(crate) struct McpTool {
     pub endpoints: Arc<Endpoints>,
     pub link: Arc<dyn Link>,
     pub remote: RemoteTool,
+    /// The deployment's customer this turn answers, if any.
+    pub customer: Option<String>,
 }
 
 /// A picture that cannot be decoded is left out: the text still says what the tool did.
@@ -49,7 +51,12 @@ impl Tool for McpTool {
         let secret = connection.secret.as_deref();
         let reply = self
             .endpoints
-            .call(&connection.address, secret, &self.remote.name, arguments)
+            .call(
+                &connection.address,
+                (secret, self.customer.as_deref()),
+                &self.remote.name,
+                arguments,
+            )
             .await
             .map_err(|error| match error {
                 McpError::NoAnswer => ToolError::NoAnswer, // It may have done what it was asked

@@ -3,8 +3,8 @@ use std::sync::Arc;
 use loamz_agents_kernel::{Model, TurnLimits, Voice};
 use loamz_agents_runtime::{Lives, Runtime};
 use loamz_agents_stores::{
-    Agents, Approvals, Audit, Budgets, Eraser, Events, Feed, Installs, Sessions, Skills, Tasks,
-    ToolApprovals, Triggers, Workflows,
+    Agents, Approvals, Audit, Budgets, Deployments, Eraser, Events, Feed, Installs, Sessions,
+    Skills, Tasks, ToolApprovals, Triggers, Workflows,
 };
 
 use crate::{
@@ -34,6 +34,7 @@ pub struct App {
     /// The bounds of one turn of an agent.
     pub turns: TurnLimits,
     pub agents: Agents,
+    pub deployments: Deployments,
     pub approvals: Approvals,
     pub skills: Skills,
     pub web: crate::web::Web,

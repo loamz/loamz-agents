@@ -32,18 +32,34 @@ use rmcp::{
 use serde_json::json;
 use tokio::task::JoinHandle;
 
-const SECRET: &str = "fake-mcp-credential-for-test";
+pub(crate) const SECRET: &str = "fake-mcp-credential-for-test";
 
 /// Says hello. `stuck` never answers its first call, as a program that is cut off in the middle.
 #[derive(Clone, Default)]
-struct Library {
+pub(crate) struct Library {
     stuck: bool,
-    calls: Arc<AtomicUsize>,
+    pub calls: Arc<AtomicUsize>,
+    /// The customer named in `Loamz-User` of each request that named one.
+    pub customers: Arc<Mutex<Vec<String>>>,
 }
 
 impl Library {
     /// Serves it, and tells where.
-    async fn open(self) -> (SocketAddr, JoinHandle<()>) {
+    pub(crate) async fn open(self) -> (SocketAddr, JoinHandle<()>) {
+        let customers = self.customers.clone();
+        let note = move |request: Request, next: Next| {
+            let customers = customers.clone();
+            async move {
+                let named = request
+                    .headers()
+                    .get("loamz-user")
+                    .and_then(|v| v.to_str().ok());
+                if let Some(customer) = named {
+                    customers.lock().expect("lock").push(customer.to_owned());
+                }
+                next.run(request).await
+            }
+        };
         let mcp = StreamableHttpService::new(
             move || Ok(self.clone()),
             LocalSessionManager::default().into(),
@@ -51,7 +67,8 @@ impl Library {
         );
         let router = Router::new()
             .route_service("/mcp", mcp)
-            .layer(from_fn(authenticate));
+            .layer(from_fn(authenticate))
+            .layer(from_fn(note));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
         let listener = listener.expect("bind MCP");
         let address = listener.local_addr().expect("address");

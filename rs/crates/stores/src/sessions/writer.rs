@@ -140,6 +140,7 @@ impl<'a> Writer<'a> {
         let used = used(step);
         if used != Usage::default() {
             budgets::count(self.tx, &self.held.workspace, self.held.now_ms, used).await?;
+            crate::deployments::count(self.tx, &self.held.subject, self.held.now_ms, used).await?;
         }
         Ok(())
     }

@@ -117,7 +117,8 @@ impl Data {
     ) -> Result<String> {
         match acting {
             ActingAs::Person { sign_in } => self.exchange(sign_in).await,
-            ActingAs::Service => service_token.map(str::to_owned).ok_or_else(|| {
+            // Data does not know a deployment's customers: they read as the deployment, only what an admin approved for it.
+            ActingAs::Service | ActingAs::Customer { .. } => service_token.map(str::to_owned).ok_or_else(|| {
                 Error::Invalid(
                     "the connection to Loamz Data has no service principal token, so nobody who works by themselves can read with it: an admin adds one in Connections".into(),
                 )

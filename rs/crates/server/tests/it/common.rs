@@ -614,6 +614,7 @@ pub async fn build(setup: Setup) -> Server {
         },
         connections: Arc::new(connections),
         agents: Agents::new(db.clone()),
+        deployments: loamz_agents_stores::Deployments::new(db.clone()),
         approvals: loamz_agents_stores::Approvals::new(db.clone()),
         audit: Audit::new(db.clone()),
         triggers: loamz_agents_stores::Triggers::new(db.clone()),

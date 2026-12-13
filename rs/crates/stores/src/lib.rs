@@ -9,6 +9,7 @@ mod budgets;
 mod clock;
 mod connections;
 mod db;
+mod deployments;
 mod directory;
 mod erase;
 mod events;
@@ -25,7 +26,8 @@ mod workflows;
 
 pub use agents::{Agent, AgentVersion, Agents, ConnectionParts, NewVersion, Saved};
 pub use approvals::{
-    ApprovalDecision, Approvals, DecisionResult, PendingApproval, RequestedCall, WaitingStep,
+    Answered, ApprovalDecision, Approvals, DecisionResult, PendingApproval, RequestedCall,
+    WaitingStep,
 };
 pub use audit::{Audit, Entry};
 pub use budgets::{Budgets, Usage as BudgetUsage, Window as BudgetWindow};
@@ -33,6 +35,10 @@ pub use connections::{
     Connection, ConnectionCreated, ConnectionDeleted, Connections, NewConnection,
 };
 pub use db::{Db, DbError};
+pub use deployments::{
+    Access, CustomerErasure, DayUsage, Deployment, DeploymentKey, DeploymentUsage, Deployments,
+    KeyAdded, Limits, NewKey, OWNER_PREFIX, OffReason, SwitchOn, customer, deployment_of,
+};
 pub use directory::{Directory, Membered, Space, SpaceMember};
 pub use erase::{ERASED, Erased, Eraser, Erasure};
 pub use events::{Events, MAX_BODY, NewEvent, PublishResult};
