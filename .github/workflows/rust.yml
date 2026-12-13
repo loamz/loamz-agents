@@ -93,7 +93,7 @@ jobs:
         working-directory: rs
     services:
       postgres:
-        image: postgres:19-alpine
+        image: pgvector/pgvector:pg19 # PostgreSQL with pgvector, for the index of passages
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: agents_test

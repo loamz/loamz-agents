@@ -591,7 +591,7 @@ pub async fn build(setup: Setup) -> Server {
         skills: loamz_agents_stores::Skills::new(db.clone()),
         knowledge: KnowledgeApi {
             reader: Arc::new(Readers(readers)),
-            store: Knowledge::new(db.clone()),
+            store: Knowledge::open(db.clone()).await.expect("knowledge"),
             imports: loamz_agents_stores::Imports::new(db.clone()),
             embedder: Arc::new(TestEmbedder),
         },

@@ -10,7 +10,7 @@ pub mod index;
 pub mod read;
 pub mod vector;
 
-pub use bm25::Bm25;
+pub use bm25::{Bm25, Statistics};
 pub use chunk::{Chunk, Chunker};
 pub use embed::{EmbedError, Embedder};
 pub use fuse::reciprocal_rank_fusion;

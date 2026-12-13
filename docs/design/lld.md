@@ -316,3 +316,21 @@ A new kind of system is one crate, one feature and one line in `rs/app/src/add_o
 - **Who may.** Loamz Data is connected by admins. An MCP server is added by whoever may build, and changed by them or an admin. Everyone in the workspace sees the list; the address only whoever may change it.
 - **Volumes** are written `<volume>` for this server's own and `<connection>/<volume>` for a connection's. Whoever asks for a passage is checked again where its file is.
 - **In a frame of Loamz Data,** the console is given the id of a workspace there and shows the one of ours that is connected to it (`GET /workspaces?connected_kind=loamz-data&connected_address=...`).
+
+## 13. Finding passages
+A question is asked of a collection twice, by its words (BM25) and by its meaning (cosine), and the two rankings become one (`hybrid`). How passages are found is behind `PassageIndex`; `Knowledge::open` picks the way when the server starts.
+
+| | Where | Reads |
+|---|---|---|
+| `Indexed` | PostgreSQL with pgvector 0.7 or newer | only the passages that may be among the best |
+| `Scan` | any database | the whole collection, as a stream |
+
+Both give the same answer (`crates/stores/tests/it/search.rs` compares them).
+
+- **The index is made from `chunks`** and can be made again from it: `passage_words` (a GIN index over the words, cut up by us, so both ways know the same words) and `passage_vectors`. They are not among the migrations, because SQLite cannot have them. Passages kept before there was an index are added at the start, about a minute for 50,000.
+- **Every vector is compared.** An approximate index (HNSW) would miss passages, above all when a person may read only some of the files, and needs several times the memory. The vectors are kept with 16 bits a number, so two passages that differ after the fourth digit may change places.
+- **Words that are almost everywhere** (in more than a quarter of the passages) are left out of a question from 1,000 passages on, unless it has no other word that is found.
+- **Who may read what** is worked out here, from the files the person can see, and goes into the query. Each passage found is checked once more before its text is given.
+- **The planner** must not see the words of a question: it would leave the index, because it does not know what reading the words of every passage costs.
+
+Measured on 2026-12-13 with `crates/stores/examples/search.rs`, 54,000 passages of 1,536 numbers, PostgreSQL 19 on a laptop: half of the searches take under 0.22 s with the index and 1.0 s without.

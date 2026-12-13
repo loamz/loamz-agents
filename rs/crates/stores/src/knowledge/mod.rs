@@ -1,16 +1,16 @@
-//! Workspace collections and their derived text index.
+//! Workspace collections, their documents, and the passages the documents were cut into.
 
-use std::collections::{HashMap, HashSet};
+mod indexed;
+mod passage_index;
+mod scan;
+mod search;
 
-use async_trait::async_trait;
-use futures_util::TryStreamExt;
-use loamz_agents_knowledge::{
-    Bm25, Chunk, Hit, IndexError, Nearest, PassageIndex, hybrid,
-    vector::{from_bytes, to_bytes},
-};
+use loamz_agents_knowledge::{Chunk, vector::to_bytes};
 use sha2::{Digest, Sha256};
-use sqlx::{Row, any::AnyRow};
+use sqlx::{AnyConnection, Row, any::AnyRow};
 
+use self::passage_index::NewPassage;
+pub use self::search::{Match, Search};
 use crate::{
     Db, DbError, Saved, audit,
     clock::{new_id, now_ms},
@@ -51,26 +51,11 @@ impl IndexedDocument {
     }
 }
 
-#[derive(Debug)]
-pub struct Match {
-    pub source: String,
-    pub text: String,
-    /// The page of the original the passage starts on, when it has pages.
-    pub page: Option<u32>,
-    pub score: f64,
-}
-
-pub struct Search<'a> {
-    pub model: &'a str,
-    pub question: &'a str,
-    pub embedding: &'a [f32],
-    pub limit: usize,
-    pub files: &'a HashMap<String, HashSet<String>>,
-}
-
 #[derive(Clone)]
 pub struct Knowledge {
     db: Db,
+    /// Whether the database has an index of passages, which then has to know every passage.
+    indexed: bool,
 }
 
 fn collection(row: &AnyRow) -> Result<Collection, DbError> {
@@ -94,9 +79,21 @@ fn document(row: &AnyRow) -> Result<Document, DbError> {
 }
 
 impl Knowledge {
+    /// Searches with an index where the database can have one (`PostgreSQL` with pgvector), and makes it ready first.
+    pub async fn open(db: Db) -> Result<Self, DbError> {
+        let indexed = passage_index::prepare(&db).await?;
+        Ok(Self { db, indexed })
+    }
+
+    /// Searches by reading the whole collection, on any database.
     #[must_use]
-    pub fn new(db: Db) -> Self {
-        Self { db }
+    pub fn without_index(db: Db) -> Self {
+        Self { db, indexed: false }
+    }
+
+    #[must_use]
+    pub fn is_indexed(&self) -> bool {
+        self.indexed
     }
 
     pub async fn list(&self, workspace: &str) -> Result<Vec<Collection>, DbError> {
@@ -226,13 +223,7 @@ impl Knowledge {
             sqlx::query("INSERT INTO documents (id, collection_id, source, content_hash, volume, file_path, created_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)")
                 .bind(&doc_id).bind(id).bind(&doc.source).bind(&doc.content_hash).bind(&doc.volume).bind(&doc.file_path).bind(now)
                 .execute(&mut *tx).await?;
-            for (chunk, embedding) in &doc.chunks {
-                sqlx::query("INSERT INTO chunks (document_id, position, text, embedding, model, page) VALUES ($1, $2, $3, $4, $5, $6)")
-                    .bind(&doc_id)
-                    .bind(i64::try_from(chunk.position).map_err(|error| sqlx::Error::Encode(Box::new(error)))?)
-                    .bind(&chunk.text).bind(to_bytes(embedding)).bind(&doc.model).bind(i64::from(chunk.page.unwrap_or(0)))
-                    .execute(&mut *tx).await?;
-            }
+            self.add_passages(&mut tx, id, &doc_id, doc).await?;
             audit::record(&mut tx, now, actor, "document.replace", &doc_id, id).await?;
             saved.push(Document {
                 id: doc_id,
@@ -265,144 +256,38 @@ impl Knowledge {
         Ok(true)
     }
 
-    /// The best passages of a collection for a question, by words and by meaning together.
-    pub async fn search(
+    async fn add_passages(
         &self,
-        workspace: &str,
-        id: &str,
-        query: Search<'_>,
-    ) -> Result<Vec<Match>, DbError> {
-        let index = Stored {
-            db: &self.db,
-            workspace,
-            model: query.model,
-            files: query.files,
-        };
-        let hits = hybrid(&index, id, query.question, query.embedding, query.limit)
-            .await
-            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-        let mut found = Vec::with_capacity(hits.len());
-        for hit in hits {
-            let Some((document, position)) = hit.chunk.split_once(':') else {
-                continue;
-            };
-            let position: i64 = position
-                .parse()
-                .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-            let row = sqlx::query("SELECT d.source, p.text, p.page FROM chunks p JOIN documents d ON d.id = p.document_id WHERE p.document_id = $1 AND p.position = $2")
+        tx: &mut AnyConnection,
+        collection: &str,
+        document: &str,
+        doc: &IndexedDocument,
+    ) -> Result<(), DbError> {
+        for (chunk, embedding) in &doc.chunks {
+            let position = i64::try_from(chunk.position)
+                .map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+            sqlx::query("INSERT INTO chunks (document_id, position, text, embedding, model, page) VALUES ($1, $2, $3, $4, $5, $6)")
                 .bind(document)
                 .bind(position)
-                .fetch_optional(self.db.pool())
+                .bind(&chunk.text)
+                .bind(to_bytes(embedding))
+                .bind(&doc.model)
+                .bind(i64::from(chunk.page.unwrap_or(0)))
+                .execute(&mut *tx)
                 .await?;
-            // A document deleted while it was being searched is no longer there to give.
-            if let Some(row) = row {
-                found.push(Match {
-                    source: row.try_get("source")?,
-                    text: row.try_get("text")?,
-                    page: u32::try_from(row.try_get::<i64, _>("page")?)
-                        .ok()
-                        .filter(|page| *page > 0),
-                    score: hit.score,
-                });
+
+            if self.indexed {
+                let passage = NewPassage {
+                    document,
+                    position,
+                    collection,
+                    model: &doc.model,
+                    text: &chunk.text,
+                    vector: embedding,
+                };
+                passage_index::add(tx, &passage).await?;
             }
         }
-        Ok(found)
-    }
-}
-
-const PASSAGES: &str = "FROM chunks p JOIN documents d ON d.id = p.document_id JOIN collections c ON c.id = d.collection_id WHERE c.workspace = $1 AND c.id = $2 ORDER BY d.id, p.position";
-
-/// The `PassageIndex` over the database: rows are read as a stream and scored as they come, each pass reading only the column it
-/// ranks by, so a large collection is never held in memory. A passage's id is `document:position`.
-struct Stored<'a> {
-    db: &'a Db,
-    workspace: &'a str,
-    model: &'a str,
-    files: &'a HashMap<String, HashSet<String>>,
-}
-
-impl Stored<'_> {
-    /// The id of a row's passage, or nothing when it came from a file the person can no longer see.
-    fn passage(&self, row: &AnyRow) -> Result<Option<String>, sqlx::Error> {
-        let volume: String = row.try_get("volume")?;
-        if !volume.is_empty() {
-            let path: String = row.try_get("file_path")?;
-            if !self
-                .files
-                .get(&volume)
-                .is_some_and(|paths| paths.contains(&path))
-            {
-                return Ok(None);
-            }
-        }
-        Ok(Some(format!(
-            "{}:{}",
-            row.try_get::<String, _>("id")?,
-            row.try_get::<i64, _>("position")?
-        )))
-    }
-}
-
-fn failed(error: &sqlx::Error) -> IndexError {
-    IndexError(error.to_string())
-}
-
-fn hits(found: Vec<(String, f64)>) -> Vec<Hit> {
-    found
-        .into_iter()
-        .map(|(chunk, score)| Hit { chunk, score })
-        .collect()
-}
-
-#[async_trait]
-impl PassageIndex for Stored<'_> {
-    async fn by_words(
-        &self,
-        collection: &str,
-        question: &str,
-        limit: usize,
-    ) -> Result<Vec<Hit>, IndexError> {
-        let sql = format!("SELECT d.id, d.volume, d.file_path, p.position, p.text {PASSAGES}");
-        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(self.workspace)
-            .bind(collection)
-            .fetch(self.db.pool());
-        let mut scorer = Bm25::new(question);
-        while let Some(row) = rows.try_next().await.map_err(|e| failed(&e))? {
-            if let Some(id) = self.passage(&row).map_err(|e| failed(&e))? {
-                let text: String = row.try_get("text").map_err(|e| failed(&e))?;
-                scorer.add(id, &text);
-            }
-        }
-        Ok(hits(scorer.best(limit)))
-    }
-
-    async fn by_meaning(
-        &self,
-        collection: &str,
-        question: &[f32],
-        limit: usize,
-    ) -> Result<Vec<Hit>, IndexError> {
-        let sql = format!(
-            "SELECT d.id, d.volume, d.file_path, p.position, p.embedding, p.model {PASSAGES}"
-        );
-        let mut rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(self.workspace)
-            .bind(collection)
-            .fetch(self.db.pool());
-        let mut nearest = Nearest::new(question, limit);
-        let mut order = 0;
-        while let Some(row) = rows.try_next().await.map_err(|e| failed(&e))? {
-            // A vector of another embedding model is not comparable.
-            if row.try_get::<String, _>("model").map_err(|e| failed(&e))? != self.model {
-                continue;
-            }
-            if let Some(id) = self.passage(&row).map_err(|e| failed(&e))? {
-                let bytes: Vec<u8> = row.try_get("embedding").map_err(|e| failed(&e))?;
-                nearest.add(order, id, &from_bytes(&bytes));
-                order += 1;
-            }
-        }
-        Ok(hits(nearest.best()))
+        Ok(())
     }
 }

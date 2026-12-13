@@ -12,7 +12,8 @@ x-secret-env: &secret-env
 
 services:
   postgres:
-    image: postgres:19
+    # PostgreSQL with pgvector, which lets a search of knowledge use an index.
+    image: pgvector/pgvector:pg19
     environment:
       POSTGRES_USER: loamz
       POSTGRES_DB: agentdb

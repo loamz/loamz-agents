@@ -11,6 +11,7 @@ mod records;
 mod recovery;
 mod runs;
 mod runtime;
+mod search;
 mod sessions;
 mod stage;
 mod tasks;

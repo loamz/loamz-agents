@@ -199,7 +199,7 @@ pub async fn serve(settings: &Settings, add_ons: &Registry) -> Result<(), StartE
         skills: Skills::new(db.clone()),
         knowledge: KnowledgeApi {
             reader: Arc::new(readers(add_ons)),
-            store: Knowledge::new(db.clone()),
+            store: Knowledge::open(db.clone()).await?,
             imports: Imports::new(db.clone()),
             embedder: Arc::new(embedder(settings, base, &key)?),
         },

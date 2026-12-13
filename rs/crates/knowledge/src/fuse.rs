@@ -6,18 +6,23 @@ use std::{collections::HashMap, hash::Hash};
 /// The usual constant: how much the very top of a list is worth over the rest of its first few.
 const K: f64 = 60.0;
 
-/// Fuses ranked lists (each best first) into one list of `(item, score)`, best first.
+/// Fuses ranked lists (each best first) into one list of `(item, score)`, best first. Of items that score the same, the one met first
+/// (in the first list, then in the next) comes first.
 #[must_use]
 pub fn reciprocal_rank_fusion<T: Clone + Eq + Hash>(lists: &[Vec<T>]) -> Vec<(T, f64)> {
-    let mut score: HashMap<T, f64> = HashMap::new();
+    let mut fused: Vec<(T, f64)> = Vec::new();
+    let mut place: HashMap<&T, usize> = HashMap::new();
     for list in lists {
         for (rank, item) in list.iter().enumerate() {
             #[allow(clippy::cast_precision_loss)]
-            let add = 1.0 / (K + rank as f64 + 1.0);
-            *score.entry(item.clone()).or_default() += add;
+            let worth = 1.0 / (K + rank as f64 + 1.0);
+            let at = *place.entry(item).or_insert_with(|| {
+                fused.push((item.clone(), 0.0));
+                fused.len() - 1
+            });
+            fused[at].1 += worth;
         }
     }
-    let mut out: Vec<_> = score.into_iter().collect();
-    out.sort_by(|a, b| b.1.total_cmp(&a.1));
-    out
+    fused.sort_by(|a, b| b.1.total_cmp(&a.1));
+    fused
 }

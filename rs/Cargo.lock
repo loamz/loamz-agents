@@ -1493,6 +1493,7 @@ name = "loamz-agents-knowledge"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "thiserror",
  "tokio",
 ]
@@ -1635,6 +1636,7 @@ dependencies = [
  "sqlx",
  "thiserror",
  "tokio",
+ "tracing",
  "uuid",
 ]
 
