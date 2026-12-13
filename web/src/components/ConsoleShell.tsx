@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Bot } from "lucide-react";
 import { Button, ConfirmHost, Toaster, TooltipProvider, cn } from "@/src/design";
 import { useAuth } from "@/src/lib/auth";
+import { runtimeConfig } from "@/src/lib/config";
 import { effectiveTheme } from "@/src/lib/theme";
 import { ConsoleSidebar } from "./shell/ConsoleSidebar";
 import { WorkspaceContent } from "./shell/WorkspaceContent";
@@ -92,11 +93,39 @@ function SignIn() {
         {framed ? (
           <p className="text-xs text-muted">Waiting for workspace token from host…</p>
         ) : (
-          <Button className="w-full" onClick={signIn}>
-            Sign in with Keycloak
-          </Button>
+          <SignInChoices signIn={signIn} />
         )}
       </div>
+    </div>
+  );
+}
+
+/** How a sign-in provider is called on its button: its usual name, or its own with a capital. */
+export function providerName(id: string): string {
+  const known: Record<string, string> = { google: "Google", microsoft: "Microsoft", github: "GitHub", gitlab: "GitLab", apple: "Apple" };
+  return known[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
+}
+
+/** A button for each provider the server names, and one that leaves the choice to the sign-in page. */
+function SignInChoices({ signIn }: { signIn: (provider?: string) => void }) {
+  const [providers, setProviders] = useState<readonly string[]>([]);
+  useEffect(() => {
+    let current = true;
+    void runtimeConfig().then((config) => current && setProviders(config.signInProviders));
+    return () => {
+      current = false;
+    };
+  }, []);
+  return (
+    <div className="flex flex-col gap-2">
+      {providers.map((provider) => (
+        <Button key={provider} className="w-full" onClick={() => signIn(provider)}>
+          Continue with {providerName(provider)}
+        </Button>
+      ))}
+      <Button className="w-full" variant={providers.length ? "ghost" : "secondary"} onClick={() => signIn()}>
+        {providers.length ? "Other ways to sign in" : "Sign in"}
+      </Button>
     </div>
   );
 }

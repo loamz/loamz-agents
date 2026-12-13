@@ -14,13 +14,25 @@ use axum::{
 use serde::Serialize;
 use tower_http::services::ServeDir;
 
-/// What the console is told. All of it is public: the sign-in provider, its client there, and who may frame it.
+/// What the console is told. All of it is public: the sign-in provider, its client there, who may frame it, and which sign-in choices
+/// get a button of their own.
 #[derive(Clone, Debug, Serialize)]
 pub struct Settings {
     pub authority: String,
     pub client_id: String,
     /// Origins that may frame the console and hand it a token. `*` stands for one whole name.
     pub frame_origins: Vec<String>,
+    /// Identity providers of the sign-in service, such as `google`, that the console offers as buttons of their own.
+    pub sign_in_providers: Vec<String>,
+}
+
+/// A provider's name is short and plain, as Keycloak's aliases are: it goes into the sign-in address.
+#[must_use]
+pub fn is_provider(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
 }
 
 /// A frame origin is `http(s)://host[:port]`, where the host may start with `*.`. Anything else could write into a header.
@@ -46,6 +58,8 @@ pub enum ConsoleError {
     Authority(String),
     #[error("{0} is not an origin such as https://data.example.com")]
     NotAnOrigin(String),
+    #[error("{0} is not the name of a sign-in provider such as google")]
+    NotAProvider(String),
     #[error("the content policy is not a valid header")]
     Policy,
     #[error("{} has no index.html: build the console first", .0.display())]
@@ -60,6 +74,9 @@ fn policy(settings: &Settings) -> Result<HeaderValue, ConsoleError> {
         .ascii_serialization();
     if let Some(bad) = settings.frame_origins.iter().find(|o| !is_origin(o)) {
         return Err(ConsoleError::NotAnOrigin(bad.clone()));
+    }
+    if let Some(bad) = settings.sign_in_providers.iter().find(|p| !is_provider(p)) {
+        return Err(ConsoleError::NotAProvider(bad.clone()));
     }
     let framed_by = settings.frame_origins.join(" ");
     HeaderValue::from_str(&format!(

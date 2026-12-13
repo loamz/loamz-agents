@@ -28,7 +28,8 @@ interface AuthState {
   /** One client for as long as the same person is signed in: screens reload for a new person, not a renewed token. */
   api: ReturnType<typeof createAgentsClient> | null;
   error: string | null;
-  signIn: () => void;
+  /** Signs in, straight through `provider` (such as `google`) when one is named. */
+  signIn: (provider?: string) => void;
   signOut: () => void;
   setWorkspace: (ws: string) => void;
   refreshWorkspaces: () => Promise<void>;
@@ -224,9 +225,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token]);
   const api = useMemo(() => (person === null ? null : createAgentsClient(() => latestToken)), [person]);
 
-  const signIn = useCallback(() => {
+  const signIn = useCallback((provider = "") => {
     setError(null);
-    void beginSignIn();
+    void beginSignIn("", provider);
   }, []);
 
   const signOut = useCallback(() => {
