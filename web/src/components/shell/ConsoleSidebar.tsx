@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, usePathname } from "@/src/lib/router";
 import {
   Activity,
@@ -15,7 +16,17 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { Button, Select, SidebarItem, Tooltip, cn } from "@/src/design";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTrigger,
+  Collapsed,
+  Select,
+  SidebarGroup,
+  Tooltip,
+  cn,
+} from "@/src/design";
 import { useAuth } from "@/src/lib/auth";
 import { SidebarFooter } from "./SidebarFooter";
 
@@ -23,28 +34,50 @@ interface NavDef {
   href: string;
   label: string;
   icon: LucideIcon;
-  match: string;
+  adminOnly?: boolean;
 }
 
-const BASE_NAV: readonly NavDef[] = [
-  { href: "/chat", label: "Chat", icon: MessageSquare, match: "/chat" },
-  { href: "/marketplace", label: "Marketplace", icon: Store, match: "/marketplace" },
-  { href: "/agents", label: "Agents", icon: Bot, match: "/agents" },
-  { href: "/skills", label: "Skills", icon: GraduationCap, match: "/skills" },
-  { href: "/knowledge", label: "Knowledge", icon: BookOpen, match: "/knowledge" },
-  { href: "/connections", label: "Connections", icon: Plug, match: "/connections" },
-  { href: "/workflows", label: "Workflows", icon: GitBranch, match: "/workflows" },
-  { href: "/approvals", label: "Approvals", icon: CheckSquare, match: "/approvals" },
-  { href: "/runs", label: "Runs", icon: Activity, match: "/runs" },
+const groups: { label?: string; items: NavDef[] }[] = [
+  {
+    items: [
+      { href: "/chat", label: "Chat", icon: MessageSquare },
+      { href: "/marketplace", label: "Marketplace", icon: Store },
+    ],
+  },
+  {
+    label: "Build",
+    items: [
+      { href: "/agents", label: "Agents", icon: Bot },
+      { href: "/connections", label: "Connections", icon: Plug },
+      { href: "/skills", label: "Skills", icon: GraduationCap },
+      { href: "/knowledge", label: "Knowledge", icon: BookOpen },
+      { href: "/workflows", label: "Workflows", icon: GitBranch },
+    ],
+  },
+  {
+    label: "Observe",
+    items: [
+      { href: "/runs", label: "Runs", icon: Activity },
+      { href: "/approvals", label: "Approvals", icon: CheckSquare },
+    ],
+  },
+  {
+    label: "Manage",
+    items: [
+      { href: "/members", label: "Members", icon: Users, adminOnly: true },
+      { href: "/settings", label: "Settings", icon: Settings },
+    ],
+  },
 ];
 
 interface SidebarProps {
   collapsed: boolean;
+  narrow: boolean;
   dark: boolean;
   onToggle: () => void;
   onCreate: () => void;
 }
-export function ConsoleSidebar({ collapsed, dark, onToggle, onCreate }: SidebarProps) {
+export function ConsoleSidebar({ collapsed, narrow, dark, onToggle, onCreate }: SidebarProps) {
   return (
     <aside
       className={cn(
@@ -58,16 +91,21 @@ export function ConsoleSidebar({ collapsed, dark, onToggle, onCreate }: SidebarP
         {!collapsed && (
           <span className="truncate px-1.5 text-sm font-semibold tracking-tight text-foreground">Agents</span>
         )}
-        <Tooltip label={collapsed ? "Open sidebar" : "Collapse sidebar"} side="right">
-          <button
-            type="button"
-            onClick={onToggle}
-            aria-label={collapsed ? "Open sidebar" : "Collapse sidebar"}
-            className="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-card-hover hover:text-foreground"
-          >
-            <PanelLeft />
-          </button>
-        </Tooltip>
+        {narrow ? (
+          <MobileMenu dark={dark} onCreate={onCreate} />
+        ) : (
+          <Tooltip label={collapsed ? "Open sidebar" : "Collapse sidebar"} side="right">
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? "Open sidebar" : "Collapse sidebar"}
+              className="flex size-8 cursor-pointer items-center justify-center rounded-md text-muted transition-colors hover:bg-card-hover hover:text-foreground"
+            >
+              <PanelLeft />
+            </button>
+          </Tooltip>
+        )}
       </div>
 
       {!collapsed && <WorkspaceSwitcher onCreate={onCreate} />}
@@ -77,49 +115,71 @@ export function ConsoleSidebar({ collapsed, dark, onToggle, onCreate }: SidebarP
   );
 }
 
-function Navigation({ collapsed }: { collapsed: boolean }) {
+function MobileMenu({ dark, onCreate }: Pick<SidebarProps, "dark" | "onCreate">) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="ghost" size="icon-sm" aria-label="Open sidebar">
+          <PanelLeft />
+        </Button>
+      </DialogTrigger>
+      <DialogContent title="Agents" className="max-w-xs p-4">
+        <WorkspaceSwitcher
+          onCreate={() => {
+            close();
+            onCreate();
+          }}
+        />
+        <Navigation collapsed={false} onNavigate={close} />
+        <SidebarFooter collapsed={false} dark={dark} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Navigation({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const { isWorkspaceAdmin } = useAuth();
   const pathname = usePathname() ?? "/";
-  const navItems: NavDef[] = [
-    ...BASE_NAV,
-    ...(isWorkspaceAdmin ? [{ href: "/members", label: "Members", icon: Users, match: "/members" }] : []),
-    { href: "/settings", label: "Settings", icon: Settings, match: "/settings" },
-  ];
 
   return (
     <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-1.5" aria-label="Primary">
-      {navItems.map((item) => {
-        const Icon = item.icon;
-        const active = pathname.startsWith(item.match);
-
-        if (collapsed) {
-          return (
-            <Tooltip key={item.label} label={item.label} side="right">
-              <Link
-                href={item.href}
-                aria-label={item.label}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex h-8 w-8 items-center justify-center rounded-md transition-colors",
-                  active
-                    ? "bg-card-hover text-foreground font-medium"
-                    : "text-muted hover:bg-card-hover hover:text-foreground",
-                )}
-              >
-                <Icon />
-              </Link>
-            </Tooltip>
-          );
-        }
-
-        return (
-          <Link key={item.label} href={item.href} className="block">
-            <SidebarItem icon={Icon} active={active}>
-              {item.label}
-            </SidebarItem>
-          </Link>
-        );
-      })}
+      <Collapsed.Provider value={collapsed}>
+        {groups.map((group) => (
+          <SidebarGroup key={group.label ?? "home"} label={group.label}>
+            {group.items
+              .filter((item) => !item.adminOnly || isWorkspaceAdmin)
+              .map(({ href, label, icon: Icon }) => {
+                const active = pathname === href || pathname.startsWith(href + "/");
+                const link = (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={onNavigate}
+                    aria-label={label}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex h-control-md items-center gap-2.5 rounded-md text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
+                      collapsed ? "justify-center" : "px-2.5",
+                      active ? "bg-accent/20 text-foreground" : "text-foreground hover:bg-card-hover",
+                    )}
+                  >
+                    <Icon aria-hidden className={active ? "text-accent" : "text-muted"} />
+                    {!collapsed && label}
+                  </Link>
+                );
+                return collapsed ? (
+                  <Tooltip key={href} label={label} side="right">
+                    {link}
+                  </Tooltip>
+                ) : (
+                  link
+                );
+              })}
+          </SidebarGroup>
+        ))}
+      </Collapsed.Provider>
     </nav>
   );
 }
