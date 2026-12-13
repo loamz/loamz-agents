@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { useAuth } from "@/src/lib/auth";
+import { AgentPlayground } from "./AgentPlayground";
 import { Link } from "@/src/lib/router";
 import {
   Body,
@@ -11,7 +14,7 @@ import {
   TabsTrigger,
   WithRail,
 } from "@/src/design";
-import { type VersionView } from "@/src/lib/api";
+import { type AgentDetail, type VersionView } from "@/src/lib/api";
 import { partsText } from "./parts";
 import { AgentForm } from "./AgentForm";
 import { AlwaysOnTab } from "./AlwaysOnTab";
@@ -20,8 +23,9 @@ import { useAgent } from "./useAgent";
 import { AgentMetadata, VersionHistory } from "./AgentVersions";
 
 export function AgentDetailView({ agentId }: { agentId: string }) {
+  const [testing, setTesting] = useState(false);
+  const { workspace } = useAuth();
   const { detail, loading, saving, handleSaveVersion, handlePublish, handleDelete } = useAgent(agentId);
-  const latestVersion: VersionView | undefined = detail?.versions[0];
 
   if (loading && !detail) {
     return <div className="flex h-full items-center justify-center text-sm text-muted">Loading agent…</div>;
@@ -39,48 +43,47 @@ export function AgentDetailView({ agentId }: { agentId: string }) {
   }
 
   return (
-    <Body>
-      <AgentHeader detail={detail} handlePublish={handlePublish} handleDelete={handleDelete} />
-      <WithRail rail={<AgentMetadata detail={detail} handlePublish={handlePublish} />}>
-        <Tabs defaultValue="definition" className="space-y-4">
-          <TabsList variant="line">
-            <TabsTrigger value="definition">Definition</TabsTrigger>
-            <TabsTrigger value="versions">Versions ({detail.versions.length})</TabsTrigger>
-            <TabsTrigger value="always-on">Runs by itself</TabsTrigger>
-          </TabsList>
+    <div className="@container flex h-full min-h-0">
+      <div className={testing ? "hidden min-w-0 flex-1 @4xl:block" : "min-w-0 flex-1"}>
+        <Body>
+          <AgentHeader
+            testing={testing}
+            onTry={() => setTesting(!testing)}
+            detail={detail}
+            handlePublish={handlePublish}
+            handleDelete={handleDelete}
+          />
+          <WithRail rail={!testing && <AgentMetadata detail={detail} handlePublish={handlePublish} />}>
+            <Tabs defaultValue="definition" className="space-y-4">
+              <TabsList variant="line">
+                <TabsTrigger value="definition">Definition</TabsTrigger>
+                <TabsTrigger value="versions">Versions ({detail.versions.length})</TabsTrigger>
+                <TabsTrigger value="always-on">Automation</TabsTrigger>
+              </TabsList>
 
-          <TabsContent value="definition">
-            {detail.mine ? (
-              <AgentForm
-                key={`${detail.id}:${latestVersion?.version}`}
-                initial={{
-                  name: detail.name,
-                  instructions: latestVersion?.instructions ?? "",
-                  tools: latestVersion?.tools ?? [],
-                  connections: latestVersion?.connections ?? {},
-                  knowledge: latestVersion?.knowledge ?? [],
-                  skills: latestVersion?.skills ?? [],
-                }}
-                nameEditable={false}
-                submitLabel="Save new version"
-                submitting={saving}
-                onSubmit={handleSaveVersion}
-              />
-            ) : (
-              <SharedAgentDefinition latestVersion={latestVersion} />
-            )}
-          </TabsContent>
+              <TabsContent value="definition">
+                <Definition detail={detail} saving={saving} handleSaveVersion={handleSaveVersion} />
+              </TabsContent>
+              <TabsContent value="versions">
+                <VersionHistory detail={detail} handlePublish={handlePublish} />
+              </TabsContent>
 
-          <TabsContent value="versions">
-            <VersionHistory detail={detail} handlePublish={handlePublish} />
-          </TabsContent>
-
-          <TabsContent value="always-on">
-            <AlwaysOnTab agent={detail} />
-          </TabsContent>
-        </Tabs>
-      </WithRail>
-    </Body>
+              <TabsContent value="always-on">
+                <AlwaysOnTab agent={detail} />
+              </TabsContent>
+            </Tabs>
+          </WithRail>
+        </Body>
+      </div>
+      {testing && (
+        <AgentPlayground
+          key={[workspace, detail.id, detail.latest_version].join("/")}
+          agentId={detail.id}
+          version={detail.latest_version}
+          close={() => setTesting(false)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -115,5 +118,32 @@ function SharedAgentDefinition({ latestVersion }: { latestVersion: VersionView |
         </SettingRow>
       </SettingGroup>
     </div>
+  );
+}
+
+function Definition({
+  detail,
+  saving,
+  handleSaveVersion,
+}: { detail: AgentDetail } & Pick<ReturnType<typeof useAgent>, "saving" | "handleSaveVersion">) {
+  const latestVersion = detail.versions[0];
+  return detail.mine ? (
+    <AgentForm
+      key={`${detail.id}:${latestVersion?.version}`}
+      initial={{
+        name: detail.name,
+        instructions: latestVersion?.instructions ?? "",
+        tools: latestVersion?.tools ?? [],
+        connections: latestVersion?.connections ?? {},
+        knowledge: latestVersion?.knowledge ?? [],
+        skills: latestVersion?.skills ?? [],
+      }}
+      nameEditable={false}
+      submitLabel="Save new version"
+      submitting={saving}
+      onSubmit={handleSaveVersion}
+    />
+  ) : (
+    <SharedAgentDefinition latestVersion={latestVersion} />
   );
 }
