@@ -120,7 +120,7 @@ impl Tool for ReadSkill {
         _: &str,
         arguments: Value,
     ) -> std::result::Result<loamz_agents_kernel::Answer, ToolError> {
-        let absent = || ToolError("the skill is not attached or is unavailable".into());
+        let absent = || ToolError::Failed("the skill is not attached or is unavailable".into());
         let name = arguments["name"].as_str().ok_or_else(absent)?;
         let reference = self
             .selected

@@ -413,7 +413,7 @@ export function AgentsWorkspace() {
 
   const open = async (a: AgentView) => {
     if (!api) return;
-    const res = await api.POST("/api/v1/workspaces/{ws}/threads", {
+    const res = await api.POST("/api/v1/workspaces/{ws}/sessions", {
       params: { path: { ws: workspace } },
       body: { agent_id: a.id },
     });

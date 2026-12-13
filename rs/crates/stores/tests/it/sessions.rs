@@ -17,7 +17,7 @@ use tokio::{
 };
 
 use crate::{
-    stage::{Doer, Reply, Script, Stage, newest, text},
+    stage::{Doer, Reply, Script, Stage, newest, text, words},
     tasks::run_sql,
 };
 
@@ -36,7 +36,9 @@ async fn a_message_is_answered_shown_as_it_comes_and_counted() {
     }))
     .await;
     let chat = stage.chat().await;
-    let mut watch = stage.lives.of(&chat).watch(0);
+    let live = stage.lives.of(&chat);
+    live.at(0, 0);
+    let mut watch = live.watch(0);
     stage.say(&chat, "m1", "héllo").await;
     assert_eq!(stage.rest(&chat).await.0, State::Done);
     assert_eq!(
@@ -46,22 +48,32 @@ async fn a_message_is_answered_shown_as_it_comes_and_counted() {
     let mut kinds = Vec::new();
     while kinds.last() != Some(&"run.completed") {
         let Seen::Parts(parts) = watch.next().await else {
-            continue;
+            panic!("nothing is gone")
         };
         kinds.extend(parts.iter().map(|p| p.kind));
     }
-    assert_eq!(kinds, ["run.started", "message.delta", "run.completed"]);
+    assert_eq!(
+        kinds,
+        [
+            "message.taken",
+            "run.started",
+            "message.delta",
+            "run.completed"
+        ]
+    );
     let used = Budgets::new(stage.db.clone()).usage("w1").await;
     assert_eq!(used.expect("usage")[0].used, 110);
 
     // The same message again changes nothing, and nobody else can write here.
     let person = Some(("ana", stage.runtime.server()));
-    let again = stage.sessions.send("w1", &chat, "m1", "héllo", person);
-    assert_eq!(again.await.expect("send"), Sent::Already);
+    let message = words("m1", "héllo");
+    let again = stage.sessions.send("w1", &chat, &message, person);
+    let first = stage.said(&chat).await[0].id.clone();
+    assert_eq!(again.await.expect("send"), Sent::Already(first));
     for (workspace, who) in [("w1", "bo"), ("w2", "ana")] {
         let sent = stage
             .sessions
-            .send(workspace, &chat, "m2", "x", Some((who, "s")))
+            .send(workspace, &chat, &words("m2", "x"), Some((who, "s")))
             .await;
         assert_eq!(sent.expect("send"), Sent::NoSession);
     }
@@ -151,7 +163,7 @@ async fn a_person_agrees_to_exactly_what_will_run() {
 
     // The tool is not what it was when the question was asked: the question is asked again.
     pay.rules.lock().expect("lock").recovery = Recovery::Check;
-    let waits = stage.sessions.waiting("w1").await.expect("waiting");
+    let waits = stage.sessions.waiting("w1", None).await.expect("waiting");
     assert_eq!(stage.decide(true).await, "Run pay?");
     assert_eq!(stage.rest(&chat).await.0, State::Waiting);
     assert!(pay.made().is_empty());
@@ -160,7 +172,7 @@ async fn a_person_agrees_to_exactly_what_will_run() {
         .decide("w1", &waits[0].id, "ana", true, "s")
         .await;
     assert_eq!(late.expect("decide"), Decision::Already);
-    let stranger = stage.sessions.waiting("w1").await.expect("waiting");
+    let stranger = stage.sessions.waiting("w1", None).await.expect("waiting");
     let stranger = stage
         .sessions
         .decide("w1", &stranger[0].id, "bo", true, "s")
@@ -280,7 +292,7 @@ async fn a_budget_holds_also_for_what_is_under_way() {
     stage.say(&chat, "m2", "and now").await;
     let (ended, reason) = stage.rest(&chat).await;
     assert_eq!(ended, State::Failed);
-    assert!(reason.contains("7-day budget"), "{reason}");
+    assert!(reason.contains("7-day token limit"), "{reason}");
     assert_eq!(stage.model.asked.lock().expect("lock").len(), 1);
     stage.runtime.close().await;
 }
@@ -342,14 +354,15 @@ async fn an_event_wakes_once_and_the_agent_can_ask_to_be_woken_again() {
     let sessions = &stage.sessions;
     let listens = sessions.add_trigger("w1", &named, When::Topic("orders"), "", "ana");
     listens.await.expect("sql").expect("trigger");
-    for (workspace, topic, event, sent) in [
-        ("w1", "orders", "e1", Sent::Accepted),
-        ("w1", "orders", "e1", Sent::Already),
-        ("w1", "weather", "e2", Sent::Accepted),
-        ("w2", "orders", "e3", Sent::Accepted),
+    for (workspace, topic, event, new) in [
+        ("w1", "orders", "e1", true),
+        ("w1", "orders", "e1", false),
+        ("w1", "weather", "e2", true),
+        ("w2", "orders", "e3", true),
     ] {
         let published = sessions.publish(workspace, topic, event, "stock changed");
-        assert_eq!(published.await.expect("publish"), sent);
+        let sent = published.await.expect("publish");
+        assert_eq!(matches!(sent, Sent::Accepted(_)), new, "{topic} {event}");
     }
     woken(&stage, &named, 1).await;
     // It sleeps until the time it asked for.

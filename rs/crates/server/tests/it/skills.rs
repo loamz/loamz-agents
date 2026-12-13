@@ -36,25 +36,8 @@ async fn add_agent(
 }
 
 async fn send(s: &Server, agent: &Value, subject: &str) -> Reply {
-    let caller = token(subject);
-    let thread = s
-        .call(
-            "POST",
-            &format!("{W1}/threads"),
-            Some(&caller),
-            Some(json!({"title": "Sales evidence", "agent_id": agent["id"]})),
-        )
-        .await;
-    assert_eq!(thread.status, StatusCode::CREATED, "{}", thread.body);
-    let thread = thread.json();
-    let id = thread["id"].as_str().expect("thread id");
-    s.call(
-        "POST",
-        &format!("{W1}/threads/{id}/messages"),
-        Some(&caller),
-        Some(json!({"text": "Check our playbook."})),
-    )
-    .await
+    s.ask(W1, &token(subject), &agent["id"], "Check our playbook.")
+        .await
 }
 
 async fn publish(s: &Server, version: i64) {

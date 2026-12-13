@@ -12,7 +12,7 @@ use crate::{
     model::ToolCall,
     next::Told,
     session::{Answered, Operation, Standing, Step},
-    tool::{Answer, Approval, Outcome, Recovery, Rules, Tool, ToolSpec},
+    tool::{Answer, Approval, Outcome, Recovery, Rules, Tool, ToolError, ToolSpec},
 };
 
 /// Up to this many characters of a tool's answer are kept.
@@ -134,12 +134,11 @@ impl Tools {
         };
         match timeout(limit, ready.tool.call(&operation.id, arguments.clone())).await {
             Ok(Ok(answer)) => Some(answered(operation, answer)),
-            Ok(Err(error)) => Some(failed(operation, error.0)),
-            Err(_) if operation.recovery == Recovery::Retry => Some(failed(
-                operation,
-                "the tool took longer than its time limit".into(),
-            )),
-            Err(_) => None,
+            Ok(Err(ToolError::Failed(why))) => Some(failed(operation, why)),
+            Ok(Err(ToolError::NoAnswer)) | Err(_) if operation.recovery == Recovery::Retry => {
+                Some(failed(operation, "the tool did not answer in time".into()))
+            }
+            Ok(Err(ToolError::NoAnswer)) | Err(_) => None,
         }
     }
 

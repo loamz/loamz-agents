@@ -12,7 +12,7 @@ use reqwest::{
 use rmcp::{
     ServiceExt,
     model::CallToolRequestParams,
-    service::{RoleClient, RunningService},
+    service::{RoleClient, RunningService, ServiceError},
     transport::{
         StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
     },
@@ -35,6 +35,9 @@ pub enum Error {
     Unavailable,
     #[error("the MCP server returned a tool error")]
     Tool,
+    /// The tool was called: it may have done what it was asked.
+    #[error("the MCP server did not answer")]
+    NoAnswer,
 }
 
 /// What a tool answered.
@@ -205,7 +208,10 @@ impl Session {
             .service
             .call_tool(CallToolRequestParams::new(name.to_owned()).with_arguments(args))
             .await
-            .map_err(|_| Error::Unavailable)?;
+            .map_err(|error| match error {
+                ServiceError::McpError(_) => Error::Tool,
+                _ => Error::NoAnswer,
+            })?;
         if response.is_error == Some(true) {
             return Err(Error::Tool);
         }
@@ -294,14 +300,16 @@ impl Endpoints {
         name: &str,
         args: Map<String, Value>,
     ) -> Result<Reply, Error> {
-        tokio::time::timeout(DEADLINE, async {
+        let open = async {
             let url = self.parse(endpoint)?;
             let client = self.client(&url).await?;
-            let session = Session::open(client, url, credential).await?;
-            session.call(name, args, credential).await
-        })
-        .await
-        .map_err(|_| Error::Unavailable)?
+            Session::open(client, url, credential).await
+        };
+        let session = tokio::time::timeout(DEADLINE, open).await;
+        let session = session.map_err(|_| Error::Unavailable)??;
+        let answer = session.call(name, args, credential);
+        let answer = tokio::time::timeout(DEADLINE, answer).await;
+        answer.map_err(|_| Error::NoAnswer)?
     }
 }
 

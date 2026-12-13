@@ -19,7 +19,7 @@ enum Cut {
 
 impl Inner {
     pub(crate) async fn carry_out(&self, work: &Work) {
-        let Some(executor) = self.executors.get(&work.task.kind) else {
+        let Some(executor) = self.executor(work.task.kind) else {
             tracing::error!(
                 kind = work.task.kind.as_str(),
                 "nothing here runs this kind of task"

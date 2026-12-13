@@ -1,7 +1,7 @@
 //! Erasing a person from a workspace: their own right, and an admin's duty when they ask.
 
 use axum::{Json, body::Bytes, extract::State};
-use loamz_agents_stores::{ERASED, Erasure};
+use loamz_agents_stores::{ERASED, Erasure, SessionKind};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
@@ -61,8 +61,9 @@ async fn erase(State(app): State<Shared>, m: Member, body: Bytes) -> Result<Json
         return Err(Error::NotFound);
     }
     // The files of their conversations first: once erased, the conversations no longer say whose they were.
-    for thread in app.threads.list(&m.ws, subject).await? {
-        crate::code::forget(&app, &m.ws, &thread.id).await?;
+    let theirs = app.sessions.list(&m.ws, SessionKind::Chat, Some(subject));
+    for session in theirs.await? {
+        crate::code::forget(&app, &m.ws, &session.id).await?;
     }
     match app.eraser.erase(&m.ws, subject, &m.caller.subject).await? {
         Erasure::Done(done) => Ok(Json(EraseReport {

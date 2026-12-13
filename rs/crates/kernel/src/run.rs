@@ -139,7 +139,7 @@ pub fn run(
                     None => Err(format!("there is no tool named {}", call.name)),
                     Some(tool) => match tokio::time::timeout(limits.tool_timeout, tool.call(&call.id, call.arguments.clone())).await {
                         Err(_) => Err("the tool took longer than its time limit".to_owned()),
-                        Ok(Err(e)) => Err(e.0),
+                        Ok(Err(e)) => Err(e.to_string()),
                         Ok(Ok(answer)) => Ok(answer.output),
                     },
                 };

@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use crate::model::Usage;
+use crate::{model::Usage, session::Entry};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event<'a> {
@@ -12,6 +12,8 @@ pub enum Event<'a> {
     },
     /// Another server goes on from the last saved step: forget the text shown since then.
     Reset,
+    /// Something from outside is now part of the conversation, behind everything that was said before.
+    Taken(&'a Entry),
     Delta {
         text: &'a str,
     },
@@ -43,6 +45,7 @@ impl Event<'_> {
         match self {
             Self::Started { .. } => "run.started",
             Self::Reset => "message.reset",
+            Self::Taken(_) => "message.taken",
             Self::Delta { .. } => "message.delta",
             Self::ToolStarted { .. } => "tool.started",
             Self::ToolFinished { .. } => "tool.finished",
@@ -57,6 +60,10 @@ impl Event<'_> {
         let mut data = match self {
             Self::Started { run, model } => json!({"run_id": run, "model": model}),
             Self::Reset | Self::Waiting => json!({}),
+            Self::Taken(entry) => {
+                let files: Vec<&str> = entry.files.iter().map(|f| f.path.as_str()).collect();
+                json!({"id": entry.id, "cause": entry.cause.as_str(), "text": entry.message.text, "files": files, "created_ms": entry.at_ms})
+            }
             Self::Delta { text } => json!({"text": text}),
             Self::ToolStarted {
                 id,

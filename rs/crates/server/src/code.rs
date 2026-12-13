@@ -70,11 +70,8 @@ impl Code {
     }
 
     pub(crate) fn file_run(&self) -> Option<Arc<FileRun>> {
-        self.query_files.as_ref().map(QueryFiles::run)
-    }
-
-    pub(crate) async fn finish_file_run(&self, run: &FileRun) {
-        run.finish(self.runner.as_ref()).await;
+        let files = self.query_files.as_ref()?;
+        Some(files.run(self.runner.clone()))
     }
 
     pub(crate) fn tool_for_run(
@@ -105,9 +102,9 @@ impl Code {
 pub(crate) async fn forget(
     app: &Shared,
     workspace: &str,
-    thread: &str,
+    conversation: &str,
 ) -> crate::error::Result<()> {
-    let session = Session::Conversation(thread.to_owned());
+    let session = Session::Conversation(conversation.to_owned());
     if let Some(code) = &app.code {
         code.close(&session).await;
     }
@@ -125,7 +122,7 @@ struct RunPython {
 }
 
 fn failure(error: Error) -> ToolError {
-    ToolError(match error {
+    ToolError::Failed(match error {
         Error::Timeout => format!(
             "the code ran longer than {} seconds; the interpreter was stopped and its variables are gone",
             TIMEOUT_MS / 1000
@@ -149,7 +146,7 @@ impl RunPython {
             files
                 .prepare(&self.workspace, &volume)
                 .await
-                .map_err(|e| ToolError(e.to_string()))?;
+                .map_err(|e| ToolError::Failed(e.to_string()))?;
             mounts.push(Mount {
                 target: "/workspace".into(),
                 source: format!("{}/{volume}", self.workspace),
@@ -229,7 +226,7 @@ impl Tool for RunPython {
     ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let code = arguments["code"]
             .as_str()
-            .ok_or_else(|| ToolError("code is needed".into()))?
+            .ok_or_else(|| ToolError::Failed("code is needed".into()))?
             .to_owned();
         let request = ExecRequest {
             code,
@@ -243,7 +240,7 @@ impl Tool for RunPython {
             && files.has_files()
         {
             return run
-                .python(files, self.code.runner.as_ref(), request)
+                .python(files, request)
                 .await
                 .map(|done| answer(done).into());
         }

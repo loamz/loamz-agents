@@ -3,7 +3,7 @@
 
 use async_trait::async_trait;
 use loamz_agents_kernel::{
-    Conversation, Message, Next, Saved, SessionStore, Step, Then, Todo, Unread,
+    Closed, Conversation, Message, Next, Saved, SessionStore, Step, Then, Todo, Unread,
 };
 use loamz_agents_runtime::{End, Owned, State, TaskError};
 use sqlx::{Any, Row, Transaction};
@@ -126,10 +126,7 @@ impl SessionStore for Sessions {
                     change.commit().await.map_err(failed)?;
                     return Ok(saved(Then::Go(todo)));
                 };
-                End::Failed(format!(
-                    "the workspace has used its {} budget",
-                    window.label()
-                ))
+                End::Failed(window.used_up())
             }
         };
         let state = over(&self.db, &mut change, &held, owned, &end).await?;
@@ -159,7 +156,7 @@ impl SessionStore for Sessions {
         Ok(true)
     }
 
-    async fn close(&self, owned: &Owned, end: &End, said: &str) -> Result<State, TaskError> {
+    async fn close(&self, owned: &Owned, end: &End, said: &str) -> Result<Closed, TaskError> {
         let progress = Progress {
             made: true,
             ..Progress::default()
@@ -174,9 +171,10 @@ impl SessionStore for Sessions {
             writer.say(message).await.map_err(failed)?;
         }
         writer.unread(Unread::Nothing).await.map_err(failed)?;
+        let position = writer.seq;
         let mut change = Db::lock(tx, &held.workspace).await.map_err(failed)?;
         let state = over(&self.db, &mut change, &held, owned, end).await?;
         change.commit().await.map_err(failed)?;
-        Ok(state)
+        Ok(Closed { state, position })
     }
 }

@@ -61,10 +61,15 @@ pub(super) async fn ask(
 }
 
 impl Sessions {
-    /// Every question that waits in the workspace, the oldest first.
-    pub async fn waiting(&self, workspace: &str) -> Result<Vec<Waits>, DbError> {
-        sqlx::query("SELECT a.id, a.question, a.created_ms, o.session_id, o.tool, o.arguments, s.agent, s.kind, s.owner FROM approvals a JOIN operations o ON o.id = a.operation_id JOIN sessions s ON s.id = o.session_id WHERE a.workspace = $1 AND a.state = 'waiting' ORDER BY a.created_ms, a.id")
+    /// Every question that waits in the workspace, or in one session of it, the oldest first.
+    pub async fn waiting(
+        &self,
+        workspace: &str,
+        session: Option<&str>,
+    ) -> Result<Vec<Waits>, DbError> {
+        sqlx::query("SELECT a.id, a.question, a.created_ms, o.session_id, o.tool, o.arguments, s.agent, s.kind, s.owner FROM approvals a JOIN operations o ON o.id = a.operation_id JOIN sessions s ON s.id = o.session_id WHERE a.workspace = $1 AND a.state = 'waiting' AND ($2 = '' OR o.session_id = $2) ORDER BY a.created_ms, a.id")
             .bind(workspace)
+            .bind(session.unwrap_or_default())
             .fetch_all(self.db.pool())
             .await?
             .iter()
@@ -82,6 +87,24 @@ impl Sessions {
                 })
             })
             .collect()
+    }
+
+    /// The conversation of this person in which a question was asked.
+    pub async fn asks_in(
+        &self,
+        workspace: &str,
+        owner: &str,
+        approval: &str,
+    ) -> Result<Option<String>, DbError> {
+        sqlx::query("SELECT s.id FROM approvals a JOIN operations o ON o.id = a.operation_id JOIN sessions s ON s.id = o.session_id WHERE a.id = $1 AND a.workspace = $2 AND s.owner = $3 AND s.kind = $4")
+            .bind(approval)
+            .bind(workspace)
+            .bind(owner)
+            .bind(SessionKind::Chat.as_str())
+            .fetch_optional(self.db.pool())
+            .await?
+            .map(|row| Ok(row.try_get("id")?))
+            .transpose()
     }
 
     /// Decides, once. Whether `by` may decide for an agent that works by itself is the caller's to check. `server` has the sign-in of

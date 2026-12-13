@@ -26,8 +26,8 @@ pub use next::{Next, Todo, Told, next};
 pub use own::{WakeMe, WriteNotes};
 pub use run::{Limits, RunEvent, run};
 pub use session::{
-    Answered, Cause, Conversation, Entry, ExecState, Operation, Saved, Session, SessionStore,
-    Standing, Step, Then, Unread,
+    Answered, Cause, Closed, Conversation, Entry, ExecState, Operation, Saved, SentFile, Session,
+    SessionStore, Standing, Step, Then, Unread,
 };
 pub use tool::{
     Answer, Approval, Later, Outcome, Recovery, Rules, Tool, ToolError, ToolOutput, ToolSpec,

@@ -59,15 +59,19 @@ const TIMING: Timing = Timing {
     grace: Duration::from_millis(100),
 };
 
-fn server(db: &Db, script: &Script, places: usize, time: Duration) -> Runtime {
+async fn server(db: &Db, script: &Script, places: usize, time: Duration) -> Runtime {
     let limits = Limits { places, time };
     let runtime = Runtime::new(
         Arc::new(Tasks::new(db.clone())),
-        HashMap::from([(Kind::Step, Arc::new(script.clone()) as Arc<dyn Executor>)]),
         Places::new(limits, limits, limits),
         TIMING,
     );
-    runtime.start();
+    runtime
+        .start(HashMap::from([(
+            Kind::Step,
+            Arc::new(script.clone()) as Arc<dyn Executor>,
+        )]))
+        .await;
     runtime
 }
 
@@ -109,7 +113,7 @@ async fn a_small_workspace_does_not_wait_behind_a_big_one() {
         small.push(queue(&tasks, "small", "quick").await);
     }
     let script = Script::default();
-    let runtime = server(&database, &script, 8, LONG);
+    let runtime = server(&database, &script, 8, LONG).await;
     for id in &small {
         until(&tasks, id, State::Done).await;
     }
@@ -124,7 +128,7 @@ async fn another_server_goes_on_when_one_shuts_down_or_vanishes() {
     let database = db().await;
     let tasks = Tasks::new(database.clone());
     let script = Script::default();
-    let first = server(&database, &script, 4, LONG);
+    let first = server(&database, &script, 4, LONG).await;
     let id = queue(&tasks, "w1", "polite").await;
     until(&tasks, &id, State::Running).await;
     while script.started().is_empty() {
@@ -136,7 +140,7 @@ async fn another_server_goes_on_when_one_shuts_down_or_vanishes() {
         State::Running
     );
 
-    let second = server(&database, &script, 4, LONG);
+    let second = server(&database, &script, 4, LONG).await;
     while script.started().len() < 2 {
         sleep(Duration::from_millis(5)).await;
     }
@@ -163,7 +167,7 @@ async fn no_task_runs_for_ever() {
     let database = db().await;
     let tasks = Tasks::new(database.clone());
     let script = Script::default();
-    let runtime = server(&database, &script, 8, Duration::from_millis(300));
+    let runtime = server(&database, &script, 8, Duration::from_millis(300)).await;
 
     let deaf = queue(&tasks, "w1", "deaf").await;
     let reason = until(&tasks, &deaf, State::Failed).await;
@@ -197,11 +201,15 @@ async fn work_starts_when_it_is_queued_not_at_the_next_look() {
     };
     let runtime = Runtime::new(
         Arc::new(Tasks::new(database.clone())),
-        HashMap::from([(Kind::Step, Arc::new(script.clone()) as Arc<dyn Executor>)]),
         Places::new(limits, limits, limits),
         Timing::default(),
     );
-    runtime.start();
+    runtime
+        .start(HashMap::from([(
+            Kind::Step,
+            Arc::new(script.clone()) as Arc<dyn Executor>,
+        )]))
+        .await;
     // Long enough for the first look and for PostgreSQL to have our ear.
     sleep(Duration::from_millis(500)).await;
     let begun = Instant::now();

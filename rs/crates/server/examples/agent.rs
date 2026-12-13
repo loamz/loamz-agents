@@ -13,14 +13,14 @@ use std::{collections::HashMap, io::Write as _, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use loamz_agents_kernel::{
-    Agent, AgentLoop, Answer, Approval, Conversation, Prepare, Recovery, Rules, Tool, ToolError,
+    Agent, AgentLoop, Answer, Approval, Prepare, Recovery, Rules, Session, Tool, ToolError,
     ToolSpec, TurnLimits, WakeMe, WriteNotes,
 };
 use loamz_agents_providers::OpenAi;
 use loamz_agents_runtime::{
     Executor, Kind, Limits, Lives, Places, Runtime, Seen, Task, Timing, saved_id,
 };
-use loamz_agents_stores::{Db, NewSession, SessionKind, Sessions, Tasks, When};
+use loamz_agents_stores::{Db, NewMessage, NewSession, SessionKind, Sessions, Tasks, When};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
@@ -84,7 +84,7 @@ struct Shop(Arc<OpenAi>);
 
 #[async_trait]
 impl Prepare for Shop {
-    async fn prepare(&self, _: &Task, _: &mut Conversation) -> Result<Agent, String> {
+    async fn prepare(&self, _: &Task, _: &Session) -> Result<Agent, String> {
         Ok(Agent {
             version: "1".into(),
             instructions: INSTRUCTIONS.into(),
@@ -135,7 +135,7 @@ async fn obey(
 ) -> Result<(), Failure> {
     match line {
         "/yes" | "/no" => {
-            for waits in sessions.waiting(WORKSPACE).await? {
+            for waits in sessions.waiting(WORKSPACE, None).await? {
                 println!("  [{} {} {}]", waits.question, waits.arguments, &line[1..]);
                 let yes = line == "/yes";
                 sessions
@@ -154,15 +154,21 @@ async fn obey(
                 .await??;
         }
         "/stop" => {
-            if let Some(id) = tasks.running(session).await? {
+            if let Some(id) = tasks.current(session).await? {
                 runtime.stop(WORKSPACE, &id).await?;
             }
         }
         line => {
             let id = count.to_string();
-            let sent = match line.strip_prefix("/event ") {
-                Some(event) => sessions.publish(WORKSPACE, "stock", &id, event).await?,
-                None => sessions.send(WORKSPACE, session, &id, line, None).await?,
+            let sent = if let Some(event) = line.strip_prefix("/event ") {
+                sessions.publish(WORKSPACE, "stock", &id, event).await?
+            } else {
+                let new = NewMessage {
+                    id: &id,
+                    text: line,
+                    files: &[],
+                };
+                sessions.send(WORKSPACE, session, &new, None).await?
             };
             println!("  [{sent:?}]");
         }
@@ -196,7 +202,6 @@ async fn main() -> Result<(), Failure> {
     };
     let runtime = Runtime::new(
         Arc::new(tasks.clone()),
-        HashMap::from([(Kind::Agent, Arc::new(agents) as Arc<dyn Executor>)]),
         Places::new(limits, limits, limits),
         Timing::default(),
     );
@@ -221,7 +226,8 @@ async fn main() -> Result<(), Failure> {
     }
     let from = saved_id(said.last().map_or(0, |e| e.seq));
     tokio::spawn(show(lives, session.clone(), from));
-    runtime.start();
+    let agents: Arc<dyn Executor> = Arc::new(agents);
+    runtime.start(HashMap::from([(Kind::Agent, agents)])).await;
 
     let mut typed = BufReader::new(tokio::io::stdin()).lines();
     while let Some(line) = typed.next_line().await? {

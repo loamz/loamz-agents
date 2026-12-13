@@ -79,7 +79,7 @@ impl Base {
                 &self.catalogs,
             )
             .await
-            .map_err(|e| ToolError(e.to_string()))?;
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
         Ok(v["items"].as_array().cloned().unwrap_or_default())
     }
 
@@ -87,7 +87,9 @@ impl Base {
     async fn table_id(&self, full: &str) -> Result<String, ToolError> {
         let parts: Vec<&str> = full.split('.').collect();
         if parts.len() != 3 {
-            return Err(ToolError("name a table as catalog.schema.table".into()));
+            return Err(ToolError::Failed(
+                "name a table as catalog.schema.table".into(),
+            ));
         }
         let mut parent = String::new();
         for part in parts {
@@ -99,7 +101,7 @@ impl Base {
             parent = found
                 .and_then(|c| c["id"].as_str().map(str::to_owned))
                 .ok_or_else(|| {
-                    ToolError(format!("{full} was not found, or you may not read it"))
+                    ToolError::Failed(format!("{full} was not found, or you may not read it"))
                 })?;
         }
         Ok(parent)
@@ -172,7 +174,7 @@ impl Tool for DescribeTable {
     ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let table = arguments["table"]
             .as_str()
-            .ok_or_else(|| ToolError("table is needed: catalog.schema.table".into()))?;
+            .ok_or_else(|| ToolError::Failed("table is needed: catalog.schema.table".into()))?;
         let id = self.0.table_id(table).await?;
         let v = self
             .0
@@ -183,7 +185,7 @@ impl Tool for DescribeTable {
                 &self.0.catalogs,
             )
             .await
-            .map_err(|e| ToolError(e.to_string()))?;
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
         Ok(clip(json!({"table": table, "columns": v["columns"]}).to_string()).into())
     }
 }
@@ -215,13 +217,13 @@ impl Tool for Query {
     ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let sql = arguments["sql"]
             .as_str()
-            .ok_or_else(|| ToolError("sql is needed".into()))?;
+            .ok_or_else(|| ToolError::Failed("sql is needed".into()))?;
         let limit = arguments["limit"].as_u64().unwrap_or(50).clamp(1, 200);
         let file = match arguments["output"].as_str() {
             Some("file") if self.1.is_some() => true,
             Some("inline") | None => false,
             _ => {
-                return Err(ToolError(
+                return Err(ToolError::Failed(
                     "file output requires a shared Python workspace".into(),
                 ));
             }
@@ -241,11 +243,13 @@ impl Tool for Query {
                 &body,
             )
             .await
-            .map_err(|e| ToolError(e.to_string()))?;
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
         if status == 202 {
             let id = run["id"]
                 .as_str()
-                .ok_or_else(|| ToolError("the data service gave no run to wait for".into()))?
+                .ok_or_else(|| {
+                    ToolError::Failed("the data service gave no run to wait for".into())
+                })?
                 .to_owned();
             let started = std::time::Instant::now();
             loop {
@@ -259,12 +263,12 @@ impl Tool for Query {
                         &self.0.catalogs,
                     )
                     .await
-                    .map_err(|e| ToolError(e.to_string()))?;
+                    .map_err(|e| ToolError::Failed(e.to_string()))?;
                 if !matches!(run["state"].as_str(), Some("queued" | "running")) {
                     break;
                 }
                 if started.elapsed() > WAIT {
-                    return Err(ToolError(
+                    return Err(ToolError::Failed(
                         "the statement is still running; try a smaller one".into(),
                     ));
                 }
@@ -280,14 +284,14 @@ impl Tool for Query {
                 },
                 str::to_owned,
             );
-            return Err(ToolError(why));
+            return Err(ToolError::Failed(why));
         }
         let result = &run["result"];
         if file && let Some(files) = &self.1 {
             let id = run["id"]
                 .as_str()
                 .and_then(|id| id.parse::<uuid::Uuid>().ok())
-                .ok_or_else(|| ToolError("Data did not return a valid run ID".into()))?;
+                .ok_or_else(|| ToolError::Failed("Data did not return a valid run ID".into()))?;
             let source = Source {
                 data: self.0.data.clone(),
                 token: self.0.token.clone(),

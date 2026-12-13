@@ -91,18 +91,20 @@ impl Tool for Search {
             .filter(|s| {
                 !s.is_empty() && s.chars().count() <= 500 && !s.chars().any(char::is_control)
             })
-            .ok_or_else(|| ToolError("provide a search query of 1 to 500 characters".into()))?;
+            .ok_or_else(|| {
+                ToolError::Failed("provide a search query of 1 to 500 characters".into())
+            })?;
         let limit = arguments
             .get("limit")
             .map_or(Some(5), Value::as_u64)
             .and_then(|n| u8::try_from(n).ok())
             .filter(|n| (1..=10).contains(n))
-            .ok_or_else(|| ToolError("the result limit must be between 1 and 10".into()))?;
+            .ok_or_else(|| ToolError::Failed("the result limit must be between 1 and 10".into()))?;
         let results = self
             .0
             .search(query, limit)
             .await
-            .map_err(|e| ToolError(e.to_string()))?;
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
         Ok(json!({"results": results}).to_string().into())
     }
 }

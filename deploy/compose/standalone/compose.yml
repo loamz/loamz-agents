@@ -110,6 +110,8 @@ services:
       LOAMZ_AGENTS_OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
       LOAMZ_AGENTS_OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
       LOAMZ_AGENTS_MODEL: ${MODEL:-gpt-5.4-mini}
+      # How many tokens the model can be shown. A long conversation is shortened before that.
+      LOAMZ_AGENTS_MODEL_CONTEXT: ${MODEL_CONTEXT:-128000}
       LOAMZ_AGENTS_EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
       LOAMZ_AGENTS_READER_URL: http://reader:8080
       LOAMZ_AGENTS_READER_TOKEN_FILE: /run/secrets/reader_token
@@ -124,6 +126,8 @@ services:
       keycloak: { condition: service_healthy }
       postgres: { condition: service_healthy }
       reader: { condition: service_healthy }
+    # It lets answers that are under way end, or reach a step that is saved.
+    stop_grace_period: 30s
     restart: unless-stopped
 
 secrets:

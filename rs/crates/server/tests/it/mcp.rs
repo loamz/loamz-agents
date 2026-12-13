@@ -3,7 +3,11 @@ use crate::common;
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    net::SocketAddr,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use axum::{
@@ -13,7 +17,7 @@ use axum::{
     middleware::{Next, from_fn},
     response::{IntoResponse, Response},
 };
-use common::{Mode, server_with_mcp, token};
+use common::{Mode, Setup, build, database, server_with_mcp, token};
 use loamz_agents_mcp::Endpoints;
 use loamz_agents_server::{
     error::{Error, Result},
@@ -31,6 +35,7 @@ use rmcp::{
     },
 };
 use serde_json::json;
+use tokio::task::JoinHandle;
 
 const SECRET: &str = "fake-mcp-credential-for-test";
 
@@ -62,7 +67,31 @@ impl SecretStore for Vault {
     }
 }
 
-struct Library;
+/// Says hello. `stuck` never answers its first call, as a program that is cut off in the middle.
+#[derive(Clone, Default)]
+struct Library {
+    stuck: bool,
+    calls: Arc<AtomicUsize>,
+}
+
+impl Library {
+    /// Serves it, and tells where.
+    async fn open(self) -> (SocketAddr, JoinHandle<()>) {
+        let mcp = StreamableHttpService::new(
+            move || Ok(self.clone()),
+            LocalSessionManager::default().into(),
+            StreamableHttpServerConfig::default(),
+        );
+        let router = Router::new()
+            .route_service("/mcp", mcp)
+            .layer(from_fn(authenticate));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+        let listener = listener.expect("bind MCP");
+        let address = listener.local_addr().expect("address");
+        let serving = async move { axum::serve(listener, router).await.expect("serve MCP") };
+        (address, tokio::spawn(serving))
+    }
+}
 
 impl ServerHandler for Library {
     fn get_info(&self) -> ServerConfig {
@@ -87,6 +116,9 @@ impl ServerHandler for Library {
         args: CallToolRequestParams,
         _: RequestContext<RoleServer>,
     ) -> std::result::Result<CallToolResponse, ErrorData> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) == 0 && self.stuck {
+            std::future::pending::<()>().await;
+        }
         let name = args
             .arguments
             .as_ref()
@@ -123,19 +155,7 @@ async fn the_agent_discovers_and_calls_a_workspace_mcp_tool_without_revealing_cr
         .with_max_level(tracing::Level::INFO)
         .finish();
     let _logging = tracing::subscriber::set_default(subscriber);
-    let mcp = StreamableHttpService::new(
-        || Ok(Library),
-        LocalSessionManager::default().into(),
-        StreamableHttpServerConfig::default(),
-    );
-    let router = Router::new()
-        .route_service("/mcp", mcp)
-        .layer(from_fn(authenticate));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("bind MCP");
-    let address = listener.local_addr().expect("address");
-    let task = tokio::spawn(async move { axum::serve(listener, router).await.expect("serve MCP") });
+    let (address, task) = Library::default().open().await;
     let vault = Arc::new(Vault::default());
     let s = server_with_mcp(
         None,
@@ -232,27 +252,7 @@ async fn the_agent_discovers_and_calls_a_workspace_mcp_tool_without_revealing_cr
         )
         .await;
     assert_eq!(agent.status, StatusCode::CREATED, "{}", agent.body);
-    let thread = s
-        .call(
-            "POST",
-            &format!("{base}/threads"),
-            Some(&ana),
-            Some(json!({
-                "title":"Reading","agent_id":agent.json()["id"]
-            })),
-        )
-        .await;
-    assert_eq!(thread.status, StatusCode::CREATED, "{}", thread.body);
-    let thread = thread.json();
-    let thread = thread["id"].as_str().expect("thread id");
-    let run = s
-        .call(
-            "POST",
-            &format!("{base}/threads/{thread}/messages"),
-            Some(&ana),
-            Some(json!({"text":"Greet Ada"})),
-        )
-        .await;
+    let run = s.ask(base, &ana, &agent.json()["id"], "Greet Ada").await;
     let captured = String::from_utf8_lossy(&logs.lock().expect("logs")).into_owned();
     assert!(!captured.contains(SECRET), "credential found in logs");
     assert!(
@@ -284,6 +284,78 @@ async fn the_agent_discovers_and_calls_a_workspace_mcp_tool_without_revealing_cr
     assert!(!same_name.body.contains(SECRET));
     assert!(vault.0.lock().expect("vault").is_empty());
     task.abort();
+}
+
+#[tokio::test]
+async fn a_call_that_was_cut_off_is_asked_about_and_runs_again_only_when_its_person_says_so() {
+    let library = Library {
+        stuck: true,
+        ..Library::default()
+    };
+    let calls = library.calls.clone();
+    let (address, _serving) = library.open().await;
+    let (db, vault) = (database().await, Arc::new(Vault::default()));
+    let server = async || {
+        build(Setup {
+            mode: Mode::McpThenSays,
+            mcp: Some((Endpoints::for_test(address), vault.clone())),
+            db: Some(db.clone()),
+            ..Setup::default()
+        })
+        .await
+    };
+    let (one, ana, base) = (server().await, token("ana"), "/api/v1/workspaces/w1");
+    let make = async |path: &str, body| {
+        let path = format!("{base}/{path}");
+        let made = one.call("POST", &path, Some(&ana), Some(body)).await;
+        assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+        made.json()["id"].clone()
+    };
+    let url = format!("http://{address}/mcp");
+    make(
+        "connections",
+        json!({"name": "library", "url": url, "credential": SECRET}),
+    )
+    .await;
+    let agent = make(
+        "agents",
+        json!({"name": "Librarian", "instructions": "Greet readers", "tools": ["mcp.library.hello"]}),
+    )
+    .await;
+    let chat = one.chat(base, &ana, json!({"agent_id": agent})).await;
+    let mut live = one.live(&chat, &ana, 0).await;
+    let messages = format!("{chat}/messages");
+    let greet = Some(json!({"text": "Greet Ada"}));
+    one.call("POST", &messages, Some(&ana), greet).await;
+    live.until(&["tool.started"]).await;
+    while calls.load(Ordering::SeqCst) == 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    one.app.runtime.close().await;
+
+    // Nobody can know whether she was greeted, so the next server asks.
+    let two = server().await;
+    let mut live = two.live(&chat, &ana, 0).await;
+    live.until(&["run.waiting"]).await;
+    let asks = two.read(&chat, &ana).await;
+    assert_eq!(asks["state"], "waiting");
+    let ask = &asks["asks"][0];
+    assert_eq!(ask["tool"], "mcp.library.hello");
+    assert_eq!(ask["arguments"], json!({"name": "Ada"}));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let path = format!("{base}/approvals/{}", ask["id"].as_str().expect("id"));
+    let answer = async |who: &str| {
+        let yes = Some(json!({"approve": true}));
+        two.call("POST", &path, Some(&token(who)), yes).await.status
+    };
+    assert_eq!(answer("bob").await, StatusCode::NOT_FOUND);
+    assert_eq!(answer("ana").await, StatusCode::NO_CONTENT);
+    let done = live.answer().await;
+    assert!(done.body.contains("Hello, Ada"), "{}", done.body);
+    assert!(done.body.contains("run.completed"), "{}", done.body);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert_eq!(answer("ana").await, StatusCode::CONFLICT);
+    assert_eq!(two.read(&chat, &ana).await["asks"], json!([]));
 }
 
 struct TestLog(Arc<Mutex<Vec<u8>>>);

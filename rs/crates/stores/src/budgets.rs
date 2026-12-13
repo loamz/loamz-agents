@@ -1,6 +1,5 @@
-//! What a workspace may spend. Limits are in tokens over rolling windows (5 hours, 7 days, 30 days), each set or not on its own;
-//! what is spent is read from the runs themselves (a run that is going holds back its reservation, a finished one counts what it
-//! used), so there is no counter to drift from the truth.
+//! What a workspace may spend. Limits are in tokens over rolling windows (5 hours, 7 days, 30 days), each set or not on its own. What
+//! a model used is counted in the same transaction that saves its answer, and a call that is under way holds back what it may cost.
 
 use sqlx::Row;
 
@@ -49,6 +48,12 @@ impl Window {
         }
     }
 
+    /// What a person is told when it is all used.
+    #[must_use]
+    pub fn used_up(self) -> String {
+        format!("the workspace has used its {} token limit", self.label())
+    }
+
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|w| w.key() == key)
@@ -70,9 +75,9 @@ async fn spent(
         .try_get("used")?)
 }
 
-/// What sessions used, and what the calls of a model that are under way may cost; conversations' runs (a run that is going holds back its
-/// reservation) and the steps of workflow runs (counted once they have ended).
-const SPENT: &str = "SELECT CAST(COALESCE((SELECT SUM(CASE WHEN r.state = 'running' THEN r.reserved_tokens ELSE r.input_tokens + r.output_tokens END) FROM runs r JOIN threads t ON t.id = r.thread_id WHERE t.workspace = $1 AND r.started_ms >= $2), 0) + COALESCE((SELECT SUM(s.tokens) FROM workflow_steps s JOIN workflow_runs w ON w.id = s.run_id WHERE w.workspace = $1 AND s.updated_ms >= $2), 0) + COALESCE((SELECT SUM(u.input_tokens + u.output_tokens) FROM token_usage u WHERE u.workspace = $1 AND u.slot_ms >= $2), 0) + COALESCE((SELECT SUM(k.reserved) FROM tasks k WHERE k.workspace = $1 AND k.state = 'running'), 0) AS BIGINT) AS used";
+/// What sessions used, what the calls of a model that are under way may cost, and the steps of workflow runs (counted once they have
+/// ended).
+const SPENT: &str = "SELECT CAST(COALESCE((SELECT SUM(s.tokens) FROM workflow_steps s JOIN workflow_runs w ON w.id = s.run_id WHERE w.workspace = $1 AND s.updated_ms >= $2), 0) + COALESCE((SELECT SUM(u.input_tokens + u.output_tokens) FROM token_usage u WHERE u.workspace = $1 AND u.slot_ms >= $2), 0) + COALESCE((SELECT SUM(k.reserved) FROM tasks k WHERE k.workspace = $1 AND k.state = 'running'), 0) AS BIGINT) AS used";
 
 /// The limits a workspace has.
 async fn limits(
@@ -178,7 +183,7 @@ impl Budgets {
         Ok(usage)
     }
 
-    /// The window whose budget is all used, if any (a workflow step asks before it starts).
+    /// The window whose budget is all used, if any (a message and a workflow step are refused then).
     pub async fn exhausted(&self, workspace: &str) -> Result<Option<Window>, DbError> {
         let mut tx = self.db.pool().begin().await?;
         let over = over(&mut tx, workspace, now_ms(), 0).await?;

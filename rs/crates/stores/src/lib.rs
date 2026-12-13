@@ -1,5 +1,5 @@
 //! What Loamz Agents keeps. One implementation for `SQLite` and `PostgreSQL`: the SQL is written once, in the subset both accept.
-//! Every read and write of a person's conversation names the workspace and the person: another person's thread is "not found".
+//! Every read and write of a person's conversation names the workspace and the person: another person's is "not found".
 
 mod agents;
 mod audit;
@@ -18,7 +18,6 @@ mod knowledge;
 mod sessions;
 mod skills;
 mod tasks;
-mod threads;
 mod workflows;
 
 pub use agents::{Agent, AgentVersion, Agents, NewVersion, Saved};
@@ -35,13 +34,9 @@ pub use imports::{ImportJob, Imports, Progress};
 pub use installs::{Install, Installs};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use sessions::{
-    Decision, MAX_WAITING, NewSession, Sent, SessionKind, SessionRow, Sessions, Trigger, Waits,
-    When,
+    Decision, Deletion, Doing, MAX_WAITING, NewMessage, NewSession, Sent, SessionKind, SessionRow,
+    Sessions, Talk, Trigger, Waits, When,
 };
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use tasks::{NewTask, Tasks};
-pub use threads::{
-    Busy, Deletion, Event, Finished, MessageFile, RunAgent, RunStart, Said, StoredMessage,
-    TERMINAL, Thread, Threads,
-};
 pub use workflows::{MAX_ATTEMPTS, Run, StepRow, Waiting, Workflow, WorkflowVersion, Workflows};

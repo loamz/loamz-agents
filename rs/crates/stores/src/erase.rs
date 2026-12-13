@@ -1,15 +1,15 @@
 //! Erasing a person from a workspace. What they said and what was said to them goes; what the workspace needs to keep goes on without
 //! their name. All in one transaction, so a person is either erased or not.
 //!
-//! - Conversations and the runs of workflows they started: messages, run events, titles, inputs, outputs and errors are deleted or
-//!   blanked. The rows of runs stay with their token counts, so erasing cannot give a budget back.
+//! - Their conversations are deleted, and the runs of workflows they started lose their inputs, outputs and errors. What was used stays
+//!   counted, so erasing cannot give a budget back.
 //! - Agents and workflows they never published are deleted; published ones stay for the workspace, owned by "erased".
 //! - Every other place that names them names "erased".
 //! - The audit trail is not rewritten: it is the record of who did what, and rewriting it would break its chain.
 
 use sqlx::{AssertSqlSafe, Row};
 
-use crate::{Db, DbError, audit, clock::now_ms, threads::STALE_MS};
+use crate::{Db, DbError, audit, clock::now_ms};
 
 /// The name left where a person's was.
 pub const ERASED: &str = "erased";
@@ -34,12 +34,11 @@ pub struct Eraser {
     db: Db,
 }
 
-/// A conversation's content. Each statement takes the workspace and the person.
-const CONVERSATIONS: [&str; 4] = [
-    "DELETE FROM run_events WHERE run_id IN (SELECT r.id FROM runs r JOIN threads t ON t.id = r.thread_id WHERE t.workspace = $1 AND t.owner = $2)",
-    "DELETE FROM messages WHERE thread_id IN (SELECT id FROM threads WHERE workspace = $1 AND owner = $2)",
-    "UPDATE runs SET failure = '' WHERE thread_id IN (SELECT id FROM threads WHERE workspace = $1 AND owner = $2)",
-    "UPDATE threads SET title = '', owner = 'erased' WHERE workspace = $1 AND owner = $2",
+/// Their conversations, with everything in them, and their name on the tasks that answered. Each statement takes the workspace and the
+/// person.
+const CONVERSATIONS: [&str; 2] = [
+    "UPDATE tasks SET person = 'erased', reason = '', state = CASE WHEN state = 'queued' THEN 'stopped' ELSE state END WHERE workspace = $1 AND person = $2",
+    "DELETE FROM sessions WHERE workspace = $1 AND owner = $2 AND kind = 'chat'",
 ];
 
 /// What they typed or decided in workflow runs, and their messages on topics.
@@ -59,7 +58,10 @@ const UNPUBLISHED: [&str; 3] = [
 ];
 
 /// Where their name stays on something the workspace keeps.
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 18] = [
+    "UPDATE sessions SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
+    "UPDATE triggers SET created_by = 'erased' WHERE workspace = $1 AND created_by = $2",
+    "UPDATE approvals SET decided_by = 'erased' WHERE workspace = $1 AND decided_by = $2",
     "DELETE FROM installs WHERE workspace = $1 AND owner = $2",
     "DELETE FROM members WHERE workspace = $1 AND subject = $2",
     "UPDATE members SET added_by = 'erased' WHERE workspace = $1 AND added_by = $2",
@@ -87,14 +89,15 @@ impl Eraser {
     pub async fn erase(&self, workspace: &str, person: &str, by: &str) -> Result<Erasure, DbError> {
         let now = now_ms();
         let mut tx = self.db.change(workspace).await?;
-        // A run still going would write after the erase: tell it to stop and come back.
-        let stopping = sqlx::query("UPDATE runs SET cancel_requested = 1 WHERE state = 'running' AND heartbeat_ms >= $3 AND thread_id IN (SELECT id FROM threads WHERE workspace = $1 AND owner = $2)")
-            .bind(workspace)
-            .bind(person)
-            .bind(now - STALE_MS)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+        // A turn still going would write after the erase: tell it to stop and come back.
+        let stopping = sqlx::query(
+            "UPDATE tasks SET stop = 1 WHERE workspace = $1 AND person = $2 AND state = 'running'",
+        )
+        .bind(workspace)
+        .bind(person)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         let workflows_going: i64 = sqlx::query("SELECT CAST(COUNT(*) AS BIGINT) AS n FROM workflow_runs WHERE workspace = $1 AND started_by = $2 AND state = 'running'")
             .bind(workspace)
             .bind(person)
@@ -116,6 +119,7 @@ impl Eraser {
                 .await?;
         }
         if stopping > 0 {
+            self.db.ring_stop(&mut tx).await?;
             audit::record(&mut tx, now, by, "person.erase.stopping", person, "").await?;
             tx.commit().await?;
             return Ok(Erasure::Busy);
@@ -130,7 +134,7 @@ impl Eraser {
                     .try_get("n")?)
             };
         let erased = Erased {
-            conversations: count(&mut tx, "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM threads WHERE workspace = $1 AND owner = $2").await?,
+            conversations: count(&mut tx, "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM sessions WHERE workspace = $1 AND owner = $2 AND kind = 'chat'").await?,
             workflow_runs: count(&mut tx, "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM workflow_runs WHERE workspace = $1 AND started_by = $2").await?,
             agents_deleted: count(&mut tx, "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM agents WHERE workspace = $1 AND owner = $2 AND published_version = 0").await?,
             workflows_deleted: count(&mut tx, "SELECT CAST(COUNT(*) AS BIGINT) AS n FROM workflows WHERE workspace = $1 AND owner = $2 AND published_version = 0").await?,

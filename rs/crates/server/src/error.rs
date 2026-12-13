@@ -37,6 +37,13 @@ impl From<loamz_agents_stores::DbError> for Error {
     }
 }
 
+impl From<loamz_agents_runtime::TaskError> for Error {
+    fn from(e: loamz_agents_runtime::TaskError) -> Self {
+        tracing::error!(error = %e, "tasks");
+        Self::Internal
+    }
+}
+
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let status = match self {

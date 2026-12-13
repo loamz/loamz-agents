@@ -41,11 +41,13 @@ impl Tool for WakeMe {
         let minutes = arguments["in_minutes"]
             .as_i64()
             .filter(|m| (1..=YEAR).contains(m))
-            .ok_or_else(|| ToolError("in_minutes is a whole number from 1 to 527040".into()))?;
+            .ok_or_else(|| {
+                ToolError::Failed("in_minutes is a whole number from 1 to 527040".into())
+            })?;
         let body = arguments["message"]
             .as_str()
             .filter(|m| !m.trim().is_empty() && m.len() <= MAX_WAKE)
-            .ok_or_else(|| ToolError("give a message of up to 2 KB".into()))?;
+            .ok_or_else(|| ToolError::Failed("give a message of up to 2 KB".into()))?;
         let mut answer = Answer::from(format!("You will be woken in {minutes} minutes."));
         answer.wake = Some(Later {
             in_ms: minutes * MINUTE_MS,
@@ -80,7 +82,7 @@ impl Tool for WriteNotes {
         let notes = arguments["notes"]
             .as_str()
             .filter(|n| n.len() <= MAX_NOTES)
-            .ok_or_else(|| ToolError("give your notes as text of up to 8 KB".into()))?;
+            .ok_or_else(|| ToolError::Failed("give your notes as text of up to 8 KB".into()))?;
         let mut answer = Answer::from("Written down.".to_owned());
         answer.notes = Some(notes.to_owned());
         Ok(answer)

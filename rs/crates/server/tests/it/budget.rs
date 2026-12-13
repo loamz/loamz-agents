@@ -8,7 +8,7 @@ use common::{server, token};
 use serde_json::json;
 
 const B: &str = "/api/v1/workspaces/w1/budget";
-const W: &str = "/api/v1/workspaces/w1/threads";
+const W: &str = "/api/v1/workspaces/w1";
 
 #[tokio::test]
 async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
@@ -65,37 +65,30 @@ async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
         set(&ana, "5h", json!(0)).await.status,
         StatusCode::BAD_REQUEST
     );
-    // A little more than one run holds back (the tests' server reserves 1000), so the second is refused once the first has spent.
     // The other windows are wide: the narrow one alone must refuse.
     set(&ana, "5h", json!(100_000)).await;
     set(&ana, "month", json!(100_000)).await;
-    let made = set(&ana, "week", json!(1001)).await;
+    let made = set(&ana, "week", json!(100_000)).await;
     assert_eq!(made.status, StatusCode::OK, "{}", made.body);
-    assert_eq!(made.json()["windows"][1]["limit_tokens"], 1001);
-    assert_eq!(made.json()["windows"][0]["limit_tokens"], 100_000);
+    for window in made.json()["windows"].as_array().expect("windows") {
+        assert_eq!(window["limit_tokens"], 100_000);
+    }
 
-    let thread = async |who: &str| {
-        s.call("POST", W, Some(who), None).await.json()["id"]
-            .as_str()
-            .expect("id")
-            .to_owned()
+    let chat = s.chat(W, &bob, json!({})).await;
+    let say = async || s.say(&chat, &bob, json!({"text": "hello"})).await;
+    let answered = async || {
+        let said = say().await;
+        assert!(said.body.contains("run.completed"), "{}", said.body);
     };
-    let say = async |who: &str, id: &str| {
-        s.call(
-            "POST",
-            &format!("{W}/{id}/messages"),
-            Some(who),
-            Some(json!({"text": "hello"})),
-        )
-        .await
-    };
-    let (a, b) = (thread(&bob).await, thread(&bob).await);
-    assert_eq!(say(&bob, &a).await.status, StatusCode::OK);
+    answered().await;
     let seen = s.call("GET", B, Some(&bob), None).await.json();
     for window in seen["windows"].as_array().expect("windows") {
         assert!(window["used_tokens"].as_i64().expect("used") > 0, "{seen}");
     }
-    let refused = say(&bob, &b).await;
+
+    // All used: a message is not even taken.
+    set(&ana, "week", json!(1)).await;
+    let refused = say().await;
     assert_eq!(
         refused.status,
         StatusCode::TOO_MANY_REQUESTS,
@@ -113,14 +106,20 @@ async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
         "{}",
         refused.body
     );
+    // Something is left, but not enough for an answer: the message is taken, and the stream says why it is not answered.
+    set(&ana, "week", json!(1000)).await;
+    let failed = say().await.events().pop().expect("an event");
+    assert_eq!(failed.0, "run.failed");
+    let reason = failed.1["reason"].as_str().expect("reason");
+    assert!(reason.contains("7-day token limit"), "{reason}");
 
     // Raised, it runs; taken away, there is no limit.
     set(&ana, "week", json!(100_000)).await;
-    assert_eq!(say(&bob, &b).await.status, StatusCode::OK);
+    answered().await;
     let cleared = set(&ana, "week", json!(null)).await;
     assert_eq!(cleared.json()["windows"][1]["limit_tokens"], json!(null));
     assert_eq!(cleared.json()["windows"][2]["limit_tokens"], 100_000);
-    assert_eq!(say(&bob, &a).await.status, StatusCode::OK);
+    answered().await;
 
     // Setting it is in the trail.
     let trail = s
@@ -136,6 +135,8 @@ async fn a_workspace_over_its_budget_is_refused_until_the_limit_is_raised() {
     assert_eq!(
         actions,
         [
+            "budget.set",
+            "budget.set",
             "budget.set",
             "budget.set",
             "budget.set",

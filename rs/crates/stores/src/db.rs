@@ -67,6 +67,10 @@ pub struct Db {
 impl Db {
     /// Connects to `sqlite:path?mode=rwc` or `postgres://...` and applies the migrations.
     pub async fn connect(url: &str) -> Result<Self, DbError> {
+        Self::open(url, 8, false).await
+    }
+
+    async fn open(url: &str, connections: u32, scratch: bool) -> Result<Self, DbError> {
         DRIVERS.call_once(install_default_drivers);
         let sqlite = url.starts_with("sqlite:");
         let postgres = url.starts_with("postgres:") || url.starts_with("postgresql:");
@@ -81,7 +85,7 @@ impl Db {
         // file (a backup, a second start) can still hold it for a moment, so a write waits up to 30 s for it instead of failing at once,
         // and WAL lets readers go on while one writes.
         let pool = AnyPoolOptions::new()
-            .max_connections(if sqlite { 1 } else { 8 })
+            .max_connections(if sqlite { 1 } else { connections })
             .after_connect(move |conn, _| {
                 Box::pin(async move {
                     if sqlite {
@@ -91,6 +95,11 @@ impl Db {
                         sqlx::query("PRAGMA journal_mode = WAL")
                             .execute(&mut *conn)
                             .await?;
+                        if scratch {
+                            sqlx::query("PRAGMA synchronous = OFF")
+                                .execute(&mut *conn)
+                                .await?;
+                        }
                     }
                     Ok(())
                 })
@@ -130,16 +139,23 @@ impl Db {
         Ok(())
     }
 
-    /// For tests against a real `PostgreSQL`: a schema of its own in the database at `url`, so tests side by side do not meet. The
-    /// schema is left behind; point the tests at a throw-away database.
+    /// For tests. On `SQLite`, a file that is not waited for: a test does not outlive a power cut, and after a build the disk can be
+    /// busy for longer than a test waits. On `PostgreSQL`, a schema of its own in the database at `url`, so tests side by side do not
+    /// meet; it is left behind, so point the tests at a throw-away database.
     pub async fn connect_scratch(url: &str) -> Result<Self, DbError> {
+        if url.starts_with("sqlite:") {
+            return Self::open(url, 1, true).await;
+        }
         let schema = format!("t{}", uuid::Uuid::new_v4().simple());
-        let admin = Self::connect(url).await?;
+        let admin = Self::open(url, 1, true).await?;
         sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
             .execute(admin.pool())
             .await?;
+        admin.pool().close().await;
         let sep = if url.contains('?') { '&' } else { '?' };
-        Self::connect(&format!("{url}{sep}options=-csearch_path%3D{schema}")).await
+        // Few, because many tests run at once.
+        let url = format!("{url}{sep}options=-csearch_path%3D{schema}");
+        Self::open(&url, 3, true).await
     }
 
     /// Begins an audited change to a workspace, holding the workspace's lock until it ends.

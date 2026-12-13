@@ -2,14 +2,16 @@
 
 use std::{sync::Arc, time::Duration};
 
-use loamz_agents_kernel::Limits;
+use loamz_agents_kernel::{Limits, TurnLimits};
 use loamz_agents_knowledge::{DocumentReader, PlainText, Readers};
 use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder, OpenAiVoice, VoiceModels};
+use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
 use loamz_agents_stores::{
     Agents, Audit, Budgets, Bus, Connections, Db, DbError, Directory, Eraser, Feed, Identities,
-    Imports, Installs, Knowledge, Skills, Threads, Workflows,
+    Imports, Installs, Knowledge, Sessions, Skills, Tasks, Workflows,
 };
 use loamz_sandbox::HttpCodeRunner;
+use tokio::signal::unix::{SignalKind, signal};
 
 use crate::{
     auth::{KeysError, Verifier},
@@ -22,6 +24,7 @@ use crate::{
         data::{Data, Exchange},
     },
     router,
+    sessions::{self, Peers, SignIns},
     settings::{Settings, SettingsError},
     state::App,
     web::{Exa, Web},
@@ -216,14 +219,13 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
         timeout: Duration::from_mins(2),
         ..Limits::default()
     };
-    // A run holds back the most it could write: every step at the longest answer.
-    let reserve = i64::from(limits.max_output_tokens) * i64::from(limits.max_steps);
     let mcp = Arc::new(Mcp::configured(
         Connections::new(db.clone()),
         settings.mcp_hosts(),
         &settings.openbao(),
     )?);
     let platform = platform(settings, &db, &mcp, discovery)?;
+    let tasks = Tasks::new(db.clone()).at(settings.address().to_owned());
     let app = Arc::new(App {
         web: web(settings)?,
         skills: Skills::new(db.clone()),
@@ -235,7 +237,18 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
             embedder: Arc::new(embedder(settings, base, &key)?),
         },
         mcp,
-        threads: Threads::new(db.clone()).reserving(reserve),
+        sessions: Sessions::new(db.clone()),
+        runtime: Runtime::new(Arc::new(tasks.clone()), places(settings), Timing::default()),
+        tasks,
+        lives: Lives::default(),
+        sign_ins: SignIns::default(),
+        peers: Peers::default(),
+        // Python may run for a minute and says itself when that is over.
+        turns: TurnLimits {
+            tool_timeout: Duration::from_secs(90),
+            context_tokens: settings.model_context(),
+            ..TurnLimits::default()
+        },
         budgets: Budgets::new(db.clone()),
         bus: Bus::new(db.clone()),
         eraser: Eraser::new(db.clone()),
@@ -252,17 +265,51 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
         model: Arc::new(OpenAi::new(base, key, settings.model())),
         verifier,
         limits,
-        wake: tokio::sync::broadcast::channel(256).0,
     });
+    sessions::start(&app).await;
     crate::engine::spawn(app.clone(), Duration::from_millis(500));
     crate::events::spawn(app.clone(), Duration::from_secs(10));
     let listen = settings.listen();
     let listener = tokio::net::TcpListener::bind(listen).await?;
     tracing::info!(%listen, "loamz-agents is ready");
+    let runtime = app.runtime.clone();
+    // It answers requests until its work has come to an end or a saved step: what is sent meanwhile is kept for the next server.
     axum::serve(listener, with_console(router(app), settings, issuer)?)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+        .with_graceful_shutdown(async move {
+            told_to_stop().await;
+            tracing::info!("shutting down");
+            runtime.close().await;
         })
         .await?;
     Ok(())
+}
+
+/// Waits for what a person (Ctrl-C) or a supervisor (SIGTERM) says.
+async fn told_to_stop() {
+    let term = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => drop(term.recv().await),
+            Err(error) => {
+                tracing::warn!(%error, "cannot hear SIGTERM");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        () = term => {}
+    }
+}
+
+/// How much runs at once here. Each kind of work has places of its own, so that nobody who chats waits for work in the background.
+fn places(settings: &Settings) -> Places {
+    let limits = |places, minutes| loamz_agents_runtime::Limits {
+        places,
+        time: Duration::from_mins(minutes),
+    };
+    Places::new(
+        limits(settings.chat_places(), 5),
+        limits(settings.background_places(), 30),
+        limits(2, 30),
+    )
 }

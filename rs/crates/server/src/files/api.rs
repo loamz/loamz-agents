@@ -55,11 +55,11 @@ fn local(app: &Shared) -> Result<&LocalFiles> {
 
 /// A conversation's folder is for the person whose conversation it is; to anyone else it does not exist.
 async fn own(app: &Shared, m: &Member, volume: &str) -> Result<()> {
-    let Some(thread) = volume.strip_prefix(crate::code::CONVERSATION_PREFIX) else {
+    let Some(session) = volume.strip_prefix(crate::code::CONVERSATION_PREFIX) else {
         return Ok(());
     };
-    app.threads
-        .get(&m.ws, &m.caller.subject, thread)
+    app.sessions
+        .chat(&m.ws, &m.caller.subject, session)
         .await?
         .map(drop)
         .ok_or(Error::NotFound)

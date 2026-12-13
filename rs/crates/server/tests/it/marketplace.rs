@@ -6,7 +6,7 @@ use crate::common;
 use axum::http::StatusCode;
 use common::{Mode, Server, server, server_with_web, token};
 use loamz_agents_server::web::Web;
-use serde_json::json;
+use serde_json::{Value, json};
 
 const M: &str = "/api/v1/workspaces/w1/marketplace";
 const I: &str = "/api/v1/workspaces/w1/me/installs";
@@ -227,24 +227,8 @@ async fn an_item_that_needs_an_account_is_refused_and_a_plugin_adds_what_it_bund
 
 /// What the model was given for the person's first message in a new plain conversation.
 async fn first_request(s: &Server, who: &str) -> (Vec<String>, Option<String>) {
-    let caller = token(who);
-    let thread = s
-        .call(
-            "POST",
-            "/api/v1/workspaces/w1/threads",
-            Some(&caller),
-            Some(json!({"title": "t"})),
-        )
-        .await
-        .json();
-    let id = thread["id"].as_str().expect("thread").to_owned();
     let said = s
-        .call(
-            "POST",
-            &format!("/api/v1/workspaces/w1/threads/{id}/messages"),
-            Some(&caller),
-            Some(json!({"text": "hello"})),
-        )
+        .ask("/api/v1/workspaces/w1", &token(who), &Value::Null, "hello")
         .await;
     assert_eq!(said.status, StatusCode::OK, "{}", said.body);
     let requests = s.requests.lock().expect("requests");

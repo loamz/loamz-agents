@@ -95,18 +95,14 @@ async fn a_conversation_has_its_own_interpreter_and_a_folder_that_is_its_owners_
         )
         .await;
     assert_eq!(agent.status, StatusCode::CREATED, "{}", agent.body);
-    let thread = s
-        .call(
-            "POST",
-            &format!("{base}/threads"),
-            Some(&ana),
-            Some(json!({"title": "Sums", "agent_id": agent.json()["id"]})),
+    let chat = s
+        .chat(
+            &base,
+            &ana,
+            json!({"title": "Sums", "agent_id": agent.json()["id"]}),
         )
-        .await
-        .json()["id"]
-        .as_str()
-        .expect("thread")
-        .to_owned();
+        .await;
+    let thread = chat.rsplit('/').next().expect("id").to_owned();
     // Before anything is in it, the folder lists as empty; someone else's conversation does not exist.
     let empty = format!("{base}/files/chat-{thread}");
     let mine = s.call("GET", &empty, Some(&ana), None).await;
@@ -115,14 +111,7 @@ async fn a_conversation_has_its_own_interpreter_and_a_folder_that_is_its_owners_
         s.call("GET", &empty, Some(&bob), None).await.status,
         StatusCode::NOT_FOUND
     );
-    let run = s
-        .call(
-            "POST",
-            &format!("{base}/threads/{thread}/messages"),
-            Some(&ana),
-            Some(json!({"text": "Six sevens?"})),
-        )
-        .await;
+    let run = s.say(&chat, &ana, json!({"text": "Six sevens?"})).await;
     assert!(run.body.contains("run.completed"), "{}", run.body);
     assert!(run.body.contains("answer.csv"), "{}", run.body);
 

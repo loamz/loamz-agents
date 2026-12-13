@@ -4,17 +4,17 @@
 use std::{future::Future, time::Duration};
 
 use futures_util::StreamExt as _;
-use loamz_agents_runtime::{End, Ended, Halt, Live, State, TaskError, Work};
+use loamz_agents_runtime::{End, Ended, Halt, Live, Owned, State, TaskError, Work};
 use tokio::time::{Instant, sleep_until};
 
 use crate::{
     act::{self, Checked, Tools},
-    agent::Agent,
+    agent::{Agent, Prepare},
     context,
     event::Event,
     model::{Message, ModelEvent, ModelRequest, ToolCall, Usage},
     next::Todo,
-    session::{Cause, Conversation, Entry, Operation, SessionStore, Step, Then},
+    session::{Cause, Conversation, Entry, Operation, Saved, SessionStore, Step, Then},
     tool::Recovery,
 };
 
@@ -66,14 +66,35 @@ pub(crate) async fn close(
         Cut::Failed(why) => why,
         Cut::Task(error) => return Err(error),
     };
-    let end = End::Failed(why.clone());
-    store.close(&work.task.owned, &end, said).await?;
+    let (owned, end) = (&work.task.owned, End::Failed(why.clone()));
+    let closed = store.close(owned, &end, said).await?;
+    live.at(closed.position, owned.generation);
     tell(live, &Event::Failed { reason: &why });
     Ok(Ended::Closed)
 }
 
+/// Tells what a save took in from outside. It gets the numbers of the place before it: whoever reads the conversation from now on has it
+/// already, and goes on behind it.
+pub(crate) fn taken(live: &Live, owned: &Owned, saved: &Saved) {
+    live.at(saved.before(), owned.generation);
+    for entry in &saved.taken {
+        tell(live, &Event::Taken(entry));
+    }
+    live.at(saved.position, owned.generation);
+}
+
+/// What people are told when a turn came to its own end.
+pub(crate) fn ended<'a>(state: State, reason: &'a str, text: &'a str, usage: Usage) -> Event<'a> {
+    match state {
+        State::Done => Event::Completed { text, usage },
+        State::Waiting => Event::Waiting,
+        _ => Event::Failed { reason },
+    }
+}
+
 pub(crate) struct Turn<'a> {
     store: &'a dyn SessionStore,
+    prepare: &'a dyn Prepare,
     work: &'a Work,
     live: &'a Live,
     agent: Agent,
@@ -92,6 +113,7 @@ pub(crate) struct Turn<'a> {
 impl<'a> Turn<'a> {
     pub(crate) fn new(
         store: &'a dyn SessionStore,
+        prepare: &'a dyn Prepare,
         work: &'a Work,
         live: &'a Live,
         agent: Agent,
@@ -100,6 +122,7 @@ impl<'a> Turn<'a> {
     ) -> Self {
         Self {
             store,
+            prepare,
             work,
             live,
             tools: Tools::new(&agent),
@@ -131,7 +154,7 @@ impl<'a> Turn<'a> {
                 Then::Go(todo) => todo,
                 Then::Stop => return Err(Cut::Stopped),
                 Then::Over { state, reason } => {
-                    self.tell_end(state, &reason);
+                    tell(self.live, &ended(state, &reason, &self.last, self.usage));
                     return Ok(Ended::Closed);
                 }
             };
@@ -150,18 +173,6 @@ impl<'a> Turn<'a> {
             };
             then = self.save(step).await?;
         }
-    }
-
-    fn tell_end(&self, state: State, reason: &str) {
-        let (text, usage) = (self.last.as_str(), self.usage);
-        tell(
-            self.live,
-            &match state {
-                State::Done => Event::Completed { text, usage },
-                State::Waiting => Event::Waiting,
-                _ => Event::Failed { reason },
-            },
-        );
     }
 
     async fn save(&mut self, step: Step) -> Result<Then, Cut> {
@@ -190,9 +201,14 @@ impl<'a> Turn<'a> {
             self.last = text;
         }
         self.position = saved.position;
-        self.talk.entries.extend(saved.taken);
-        self.live
-            .at(saved.position, self.work.task.owned.generation);
+        taken(self.live, &self.work.task.owned, &saved);
+        let (work, mut taken) = (self.work, saved.taken);
+        if !taken.is_empty() {
+            within(work, self.prepare.attach(&work.task, &mut taken))
+                .await?
+                .map_err(Cut::Failed)?;
+            self.talk.entries.extend(taken);
+        }
         Ok(saved.then)
     }
 
@@ -224,10 +240,12 @@ impl<'a> Turn<'a> {
         for message in messages {
             self.position += 1;
             self.talk.entries.push(Entry {
+                id: String::new(),
                 seq: self.position,
                 cause: Cause::Agent,
                 at_ms: 0,
                 message,
+                files: Vec::new(),
             });
         }
     }
@@ -273,16 +291,19 @@ impl<'a> Turn<'a> {
     async fn summarise(&mut self, begin: usize) -> Result<Step, Cut> {
         let (older, _) = self.talk.entries.split_at(begin);
         let upto = older.last().map_or(0, |e| e.seq);
+        let room = self.agent.limits.context_tokens;
+        let memory = &self.talk.session.summary;
         let request = ModelRequest {
-            messages: context::to_summarise(&self.talk.session.summary, older),
+            messages: context::to_remember(memory, older, room),
             tools: Vec::new(),
             max_output_tokens: self.agent.limits.max_output_tokens,
         };
         let work = self.work;
         let heard = within(work, self.listen(request, false)).await;
         // It is not something the agent said: it must not be kept as such when the turn is cut here.
-        let text = std::mem::take(&mut self.said);
+        let told = std::mem::take(&mut self.said);
         let (_, usage) = heard??;
+        let text = context::remembered(&self.talk.session.summary, &told, room);
         Ok(Step::Summary { text, upto, usage })
     }
 

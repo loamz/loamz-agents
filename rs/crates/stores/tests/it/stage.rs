@@ -12,14 +12,14 @@ use std::{
 use async_trait::async_trait;
 use futures_util::StreamExt as _;
 use loamz_agents_kernel::{
-    Agent, AgentLoop, Answer, Approval, Conversation, Entry, Message, Model, ModelError,
-    ModelEvent, ModelRequest, Outcome, Prepare, Recovery, Role, Rules, Saved, SessionStore, Step,
-    Tool, ToolCall, ToolError, ToolSpec, TurnLimits, Usage, model::ModelStream,
+    Agent, AgentLoop, Answer, Approval, Closed, Conversation, Entry, Message, Model, ModelError,
+    ModelEvent, ModelRequest, Outcome, Prepare, Recovery, Role, Rules, Saved, Session,
+    SessionStore, Step, Tool, ToolCall, ToolError, ToolSpec, TurnLimits, Usage, model::ModelStream,
 };
 use loamz_agents_runtime::{
     End, Executor, Kind, Limits, Lives, Owned, Places, Runtime, State, Task, TaskError, Timing,
 };
-use loamz_agents_stores::{Db, NewSession, SessionKind, Sessions, Tasks};
+use loamz_agents_stores::{Db, NewMessage, NewSession, Sent, SessionKind, Sessions, Tasks};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
@@ -41,6 +41,15 @@ pub enum Reply {
 
 pub fn text(text: impl Into<String>) -> Reply {
     Reply::Text(text.into())
+}
+
+/// A message without files.
+pub const fn words<'a>(id: &'a str, text: &'a str) -> NewMessage<'a> {
+    NewMessage {
+        id,
+        text,
+        files: &[],
+    }
 }
 
 /// The newest thing the model is shown.
@@ -209,7 +218,7 @@ impl SessionStore for Crashes {
         }
     }
 
-    async fn close(&self, owned: &Owned, end: &End, said: &str) -> Result<State, TaskError> {
+    async fn close(&self, owned: &Owned, end: &End, said: &str) -> Result<Closed, TaskError> {
         self.inner.close(owned, end, said).await
     }
 }
@@ -223,7 +232,7 @@ struct Crew {
 
 #[async_trait]
 impl Prepare for Crew {
-    async fn prepare(&self, _: &Task, _: &mut Conversation) -> Result<Agent, String> {
+    async fn prepare(&self, _: &Task, _: &Session) -> Result<Agent, String> {
         Ok(Agent {
             version: "1".into(),
             instructions: "Be brief.".into(),
@@ -276,10 +285,10 @@ pub struct Stage {
 
 impl Stage {
     pub async fn new(script: Script) -> Self {
-        Self::on(db().await, script)
+        Self::on(db().await, script).await
     }
 
-    pub fn on(db: Db, script: Script) -> Self {
+    pub async fn on(db: Db, script: Script) -> Self {
         let sessions = Sessions::new(db.clone());
         let model = Arc::new(Fake {
             brain: script.brain,
@@ -311,7 +320,6 @@ impl Stage {
         };
         let runtime = Runtime::new(
             Arc::new(Tasks::new(db.clone())),
-            HashMap::from([(Kind::Agent, Arc::new(agents) as Arc<dyn Executor>)]),
             Places::new(limits, limits, limits),
             Timing {
                 beat: Duration::from_millis(30),
@@ -319,7 +327,12 @@ impl Stage {
                 grace: Duration::from_secs(2),
             },
         );
-        runtime.start();
+        runtime
+            .start(HashMap::from([(
+                Kind::Agent,
+                Arc::new(agents) as Arc<dyn Executor>,
+            )]))
+            .await;
         Self {
             db,
             sessions,
@@ -348,8 +361,9 @@ impl Stage {
     /// Ana writes.
     pub async fn say(&self, session: &str, id: &str, text: &str) {
         let person = Some(("ana", self.runtime.server()));
-        let sent = self.sessions.send("w1", session, id, text, person).await;
-        assert_eq!(sent.expect("send"), loamz_agents_stores::Sent::Accepted);
+        let message = words(id, text);
+        let sent = self.sessions.send("w1", session, &message, person).await;
+        assert!(matches!(sent.expect("send"), Sent::Accepted(_)));
     }
 
     /// Waits until the session has nothing under way, and tells how its last turn ended.
@@ -391,7 +405,7 @@ impl Stage {
 
     /// Ana decides the only question that waits.
     pub async fn decide(&self, yes: bool) -> String {
-        let waits = self.sessions.waiting("w1").await.expect("waiting");
+        let waits = self.sessions.waiting("w1", None).await.expect("waiting");
         assert_eq!(waits.len(), 1, "{waits:?}");
         let decided = self
             .sessions

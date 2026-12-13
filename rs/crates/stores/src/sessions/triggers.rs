@@ -46,7 +46,7 @@ async fn put_next(
     trigger: &str,
     body: &str,
     due_ms: i64,
-) -> Result<(), sqlx::Error> {
+) -> Result<(), DbError> {
     let origin = format!("schedule/{trigger}/{due_ms}");
     let wake = Wake {
         session,
@@ -55,6 +55,7 @@ async fn put_next(
         trigger,
         event: "",
         body,
+        files: &[],
         due_ms: Some(due_ms),
     };
     put(engine, tx, &wake).await.map(drop)

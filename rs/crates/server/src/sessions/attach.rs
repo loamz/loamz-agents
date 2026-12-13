@@ -3,9 +3,8 @@
 
 use std::sync::Arc;
 
-use loamz_agents_kernel::{Attachment, Message};
+use loamz_agents_kernel::{Attachment, Entry, SentFile};
 use loamz_agents_knowledge::ReadError;
-use loamz_agents_stores::MessageFile;
 
 use crate::{
     error::{Error, Result},
@@ -27,12 +26,12 @@ const MAX_HISTORY_BYTES: usize = 30 * 1024 * 1024;
 /// Characters of one file's text the model is given.
 const MAX_FILE_TEXT: usize = 100_000;
 
-pub(super) async fn bytes(app: &Shared, ws: &str, thread: &str, path: &str) -> Result<Vec<u8>> {
+pub(super) async fn bytes(app: &Shared, ws: &str, session: &str, path: &str) -> Result<Vec<u8>> {
     let files = app
         .platform
         .uploads()
         .ok_or_else(|| Error::Invalid("this server keeps no uploaded files".into()))?;
-    let volume = format!("{}{thread}", crate::code::CONVERSATION_PREFIX);
+    let volume = format!("{}{session}", crate::code::CONVERSATION_PREFIX);
     let (ws, path) = (ws.to_owned(), path.to_owned());
     files
         .off(move |f| f.read_now(&ws, &volume, &path, MAX_FILE_BYTES))
@@ -81,9 +80,9 @@ async fn text(app: &Shared, path: &str, data: Vec<u8>) -> Result<String> {
 pub(super) async fn accept(
     app: &Shared,
     ws: &str,
-    thread: &str,
+    session: &str,
     paths: &[String],
-) -> Result<Vec<MessageFile>> {
+) -> Result<Vec<SentFile>> {
     if paths.len() > MAX_FILES {
         return Err(Error::Invalid(format!(
             "a message has at most {MAX_FILES} files"
@@ -92,7 +91,7 @@ pub(super) async fn accept(
     let mut total = 0;
     let mut files = Vec::with_capacity(paths.len());
     for path in paths {
-        let data = bytes(app, ws, thread, path).await?;
+        let data = bytes(app, ws, session, path).await?;
         total += data.len();
         if total > MAX_BYTES {
             return Err(Error::Invalid(format!(
@@ -110,7 +109,7 @@ pub(super) async fn accept(
             Some(_) => true,
             None => false,
         };
-        files.push(MessageFile {
+        files.push(SentFile {
             path: path.clone(),
             text: if native {
                 None
@@ -122,25 +121,22 @@ pub(super) async fn accept(
     Ok(files)
 }
 
-/// Gives each message of the history the files that came with it.
+/// Gives each message the files that came with it.
 pub(super) async fn show(
     app: &Shared,
     ws: &str,
-    thread: &str,
-    history: &mut [Message],
-    sent: &[(usize, Vec<MessageFile>)],
+    session: &str,
+    entries: &mut [Entry],
 ) -> Result<()> {
     let mut left = MAX_HISTORY_BYTES;
-    for (index, files) in sent.iter().rev() {
-        let Some(message) = history.get_mut(*index) else {
-            continue;
-        };
-        for file in files {
+    for entry in entries.iter_mut().rev() {
+        let message = &mut entry.message;
+        for file in &entry.files {
             let path = &file.path;
             let note = if let Some(text) = &file.text {
                 format!("[Attached file: {path}]\n{text}")
             } else {
-                match bytes(app, ws, thread, path).await {
+                match bytes(app, ws, session, path).await {
                     Ok(data) if data.len() <= left => {
                         left -= data.len();
                         message.attachments.push(Attachment {

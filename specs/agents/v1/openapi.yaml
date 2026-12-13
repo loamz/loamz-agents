@@ -399,6 +399,58 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/approvals/{id}:
+    post:
+      tags:
+      - sessions
+      summary: Answer what an agent asks before it goes on.
+      description: Approving runs exactly the call that was asked about, once. The agent goes on, and its answer comes on the conversation's stream.
+      operationId: approvals_answer
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The question's id, as the conversation says it.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Answer'
+        required: true
+      responses:
+        '204':
+          description: Decided.
+        '400':
+          description: The body is not valid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: There is no such question for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: It was decided before.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/audio/realtime-sessions:
     post:
       tags:
@@ -1817,6 +1869,348 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/sessions:
+    get:
+      tags:
+      - sessions
+      summary: The person's conversations in the workspace.
+      operationId: sessions_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The conversations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - sessions
+      summary: Start a conversation, with the plain assistant or with an agent of the workspace.
+      operationId: sessions_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        description: Optional.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewSessionBody'
+        required: true
+      responses:
+        '201':
+          description: The new, empty conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionView'
+        '400':
+          description: The body is not valid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to, or the agent is not visible to them.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/sessions/{id}:
+    get:
+      tags:
+      - sessions
+      summary: 'A conversation: everything said in it, including what the tools answered, and how it stands.'
+      operationId: sessions_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The conversation's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The conversation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionDetail'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - sessions
+      summary: 'Deletes a conversation: what was said, and the files it made. The tokens it used stay counted.'
+      operationId: sessions_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The conversation's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: It is still being answered; it was told to stop. Ask again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      tags:
+      - sessions
+      summary: Renames a conversation.
+      operationId: sessions_rename
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The conversation's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Rename'
+        required: true
+      responses:
+        '204':
+          description: Renamed.
+        '400':
+          description: The title is empty or too long.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/sessions/{id}/live:
+    get:
+      tags:
+      - sessions
+      summary: What happens in a conversation, as it happens.
+      description: 'Server-sent events (see StreamEvent) for as long as the client listens: open it once with the conversation, and the answers to every message come on it. Each event has an `id`; a client that was cut off goes on with `after` or the `Last-Event-ID` header. It ends when the sign-in it was opened with ends: open it again with a new one.'
+      operationId: sessions_live
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The conversation's id.
+        required: true
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: |-
+          Only events after this number: the `live` of the conversation as it was read, or the `id` of the last event seen. Left out, only
+          what happens from now on.
+        required: false
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: The stream.
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/StreamEvent'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/sessions/{id}/messages:
+    post:
+      tags:
+      - sessions
+      summary: Say something in a conversation; the answer comes on its stream.
+      description: 'The message is saved and will be answered, also when the client goes away. It may be sent while the agent is still answering: it reads the message at its next step. An agent reads data as the person and only in the catalogs it was given.'
+      operationId: sessions_send
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The conversation's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewMessageBody'
+        required: true
+      responses:
+        '202':
+          description: Saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '400':
+          description: The body is not valid.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: The agent is gone or not published, or too many messages wait.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: The workspace has used what its budget allows.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/sessions/{id}/stop:
+    post:
+      tags:
+      - sessions
+      summary: Stop the answer that is being written.
+      description: What was said so far is kept. A message that the agent has not read yet stays, and is answered next or together with the next one.
+      operationId: sessions_stop
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The conversation's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: It stops; the stream says `run.failed` with the reason `stopped`.
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not the person's, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: Nothing is being answered.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/skills:
     get:
       tags:
@@ -2117,351 +2511,6 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: The caller is not in it.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-  /api/v1/workspaces/{ws}/threads:
-    get:
-      tags:
-      - threads
-      summary: The person's conversations in the workspace.
-      operationId: threads_list
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: The threads.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ThreadList'
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: The workspace is not one the person belongs to.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-    post:
-      tags:
-      - threads
-      summary: Start a conversation, with the plain assistant or with an agent of the workspace.
-      operationId: threads_create
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        description: Optional.
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NewThread'
-        required: true
-      responses:
-        '201':
-          description: The new, empty thread.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ThreadView'
-        '400':
-          description: The body is not valid.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: The workspace is not one the person belongs to, or the agent is not visible to them.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-  /api/v1/workspaces/{ws}/threads/{id}:
-    get:
-      tags:
-      - threads
-      summary: A conversation and everything said in it, including what the tools answered.
-      operationId: threads_get
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        description: The thread's id.
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: The thread.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ThreadDetail'
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: It is not the person's, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-    delete:
-      tags:
-      - threads
-      summary: 'Deletes a conversation: what was said, and the files it made. The tokens it used stay counted.'
-      operationId: threads_delete
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        description: The thread's id.
-        required: true
-        schema:
-          type: string
-      responses:
-        '204':
-          description: Deleted.
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: It is not the person's, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: It is still being answered; it was told to stop. Ask again.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-    patch:
-      tags:
-      - threads
-      summary: Renames a conversation.
-      operationId: threads_rename
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        description: The thread's id.
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Rename'
-        required: true
-      responses:
-        '204':
-          description: Renamed.
-        '400':
-          description: The title is empty or too long.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: It is not the person's, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-  /api/v1/workspaces/{ws}/threads/{id}/messages:
-    post:
-      tags:
-      - threads
-      summary: Say something in a conversation; the answer streams back.
-      description: The answer is a server-sent event stream of `run.started`, `message.delta`, `tool.started` and `tool.finished`, and then `run.completed` or `run.failed` (see StreamEvent). The answer and what the tools returned are kept in the thread even if the client disconnects. A thread answers one message at a time. An agent reads data as the person and only in the catalogs it was given.
-      operationId: threads_send_message
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        description: The thread's id.
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NewMessage'
-        required: true
-      responses:
-        '200':
-          description: The stream of the run.
-          content:
-            text/event-stream:
-              schema:
-                $ref: '#/components/schemas/StreamEvent'
-        '400':
-          description: The body is not valid.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: It is not the person's, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: The thread is still answering the last message, or its agent is gone or not published.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '429':
-          description: The workspace has used what its budget allows.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-  /api/v1/workspaces/{ws}/threads/{id}/runs/{run}/events:
-    get:
-      tags:
-      - threads
-      summary: 'A run''s events again, or the rest of them: the stream a message gave, from where a client stopped.'
-      description: The same server-sent events as the stream a message gives, read from what was written down; it ends with the event that ends the run. Pass `after` (or the `Last-Event-ID` header) to carry on from the last event seen.
-      operationId: threads_run_events
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        description: The thread's id.
-        required: true
-        schema:
-          type: string
-      - name: run
-        in: path
-        description: The run's id (the first event of the stream, `run.started`, says it).
-        required: true
-        schema:
-          type: string
-      - name: after
-        in: query
-        description: Only events after this number; each event's `id` is its number. Left out, from the start.
-        required: false
-        schema:
-          type: integer
-          format: int64
-      responses:
-        '200':
-          description: The stream of the run.
-          content:
-            text/event-stream:
-              schema:
-                $ref: '#/components/schemas/StreamEvent'
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: It is not the person's, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-  /api/v1/workspaces/{ws}/threads/{id}/stop:
-    post:
-      tags:
-      - threads
-      summary: Stop the answer that is being written.
-      operationId: threads_stop
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        description: The thread's id.
-        required: true
-        schema:
-          type: string
-      responses:
-        '204':
-          description: Stopped; the run ends as failed with the reason `stopped`.
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: It is not the person's, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: Nothing is being answered.
           content:
             application/problem+json:
               schema:
@@ -3335,6 +3384,19 @@ paths:
                 $ref: '#/components/schemas/Problem'
 components:
   schemas:
+    Accepted:
+      type: object
+      required:
+      - id
+      - live
+      properties:
+        id:
+          type: string
+          description: The message's id in the conversation.
+        live:
+          type: integer
+          format: int64
+          description: Pass this to the stream as `after` to get everything that happens from here on.
     AgentDefinition:
       type: object
       description: The definition of a version.
@@ -3422,6 +3484,34 @@ components:
         updated_ms:
           type: integer
           format: int64
+    Answer:
+      type: object
+      required:
+      - approve
+      properties:
+        approve:
+          type: boolean
+    AskView:
+      type: object
+      description: What the agent asks before it goes on.
+      required:
+      - id
+      - question
+      - tool
+      - arguments
+      - created_ms
+      properties:
+        arguments: {}
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+          description: Answer it with `POST /approvals/{id}`.
+        question:
+          type: string
+        tool:
+          type: string
     Binary:
       type: string
       format: binary
@@ -4012,7 +4102,7 @@ components:
           type: string
     MessageView:
       type: object
-      description: One thing said in a thread, or done in it.
+      description: One thing said in a conversation, or done in it.
       required:
       - id
       - role
@@ -4020,6 +4110,7 @@ components:
       - calls
       - failed
       - files
+      - unread
       - created_ms
       properties:
         call_id:
@@ -4031,7 +4122,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ToolCallView'
-          description: The tools the assistant asked for in this turn.
+          description: The tools the assistant asked for.
         created_ms:
           type: integer
           format: int64
@@ -4050,6 +4141,9 @@ components:
           description: '`user`, `assistant`, or `tool` (a tool''s answer).'
         text:
           type: string
+        unread:
+          type: boolean
+          description: The agent has not read it yet. These come last.
     NewAgent:
       allOf:
       - $ref: '#/components/schemas/AgentDefinition'
@@ -4127,7 +4221,7 @@ components:
         url:
           type: string
       additionalProperties: false
-    NewMessage:
+    NewMessageBody:
       type: object
       description: What the person says.
       required:
@@ -4138,8 +4232,15 @@ components:
           items:
             type: string
           description: |-
-            Files to send with it, by their path in the conversation's folder (volume `chat-{thread}`), uploaded before. At most 8,
+            Files to send with it, by their path in the conversation's folder (volume `chat-{session}`), uploaded before. At most 8,
             20 MiB together. The model sees pictures and small PDFs as they are, and reads the text of other documents.
+        id:
+          type:
+          - string
+          - 'null'
+          description: |-
+            The client's own id for the message, such as a UUID: sent again with the same id, it counts once. Left out, every request is a new
+            message.
         text:
           type: string
           description: What is said; may be empty when files are sent.
@@ -4154,16 +4255,9 @@ components:
           type:
           - string
           - 'null'
-    NewSpace:
+    NewSessionBody:
       type: object
-      required:
-      - name
-      properties:
-        name:
-          type: string
-    NewThread:
-      type: object
-      description: What to make a thread with. Both are optional.
+      description: What to start a conversation with. Both are optional.
       properties:
         agent_id:
           type:
@@ -4174,7 +4268,14 @@ components:
           type:
           - string
           - 'null'
-          description: Left out, the thread is titled by what is first said in it.
+          description: Left out, it is titled by what is first said in it.
+    NewSpace:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
     NewVersion:
       type: object
       required:
@@ -4343,7 +4444,7 @@ components:
           type: string
     Rename:
       type: object
-      description: What to rename a thread to.
+      description: What to rename a conversation to.
       required:
       - title
       properties:
@@ -4419,6 +4520,78 @@ components:
       - version
       properties:
         version:
+          type: integer
+          format: int64
+    SessionDetail:
+      allOf:
+      - $ref: '#/components/schemas/SessionView'
+      - type: object
+        required:
+        - state
+        - asks
+        - messages
+        - live
+        properties:
+          asks:
+            type: array
+            items:
+              $ref: '#/components/schemas/AskView'
+          failure:
+            type:
+            - string
+            - 'null'
+          live:
+            type: integer
+            format: int64
+            description: 'Pass this to the stream as `after`: it goes on where this leaves off, and begins with what is being written now.'
+          messages:
+            type: array
+            items:
+              $ref: '#/components/schemas/MessageView'
+          state:
+            $ref: '#/components/schemas/SessionState'
+      description: A conversation and everything said in it.
+    SessionList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionView'
+          description: The person's conversations in the workspace, the one touched last first.
+    SessionState:
+      type: string
+      description: How a conversation stands.
+      enum:
+      - idle
+      - queued
+      - working
+      - waiting
+      - failed
+    SessionView:
+      type: object
+      description: A conversation with an agent.
+      required:
+      - id
+      - title
+      - agent_id
+      - created_ms
+      - updated_ms
+      properties:
+        agent_id:
+          type: string
+          description: The agent it talks to; empty for the plain assistant.
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        title:
+          type: string
+          description: What was first said in it, until it is renamed.
+        updated_ms:
           type: integer
           format: int64
     SkillDetail:
@@ -4616,6 +4789,34 @@ components:
     StreamEvent:
       oneOf:
       - type: object
+        description: 'The agent has read a message: it is now part of the conversation, behind everything that was said before.'
+        required:
+        - id
+        - cause
+        - text
+        - files
+        - created_ms
+        - type
+        properties:
+          cause:
+            type: string
+            description: '`message`, `schedule`, `timer` or `event`.'
+          created_ms:
+            type: integer
+            format: int64
+          files:
+            type: array
+            items:
+              type: string
+          id:
+            type: string
+          text:
+            type: string
+          type:
+            type: string
+            enum:
+            - message.taken
+      - type: object
         required:
         - run_id
         - model
@@ -4640,6 +4841,15 @@ components:
             type: string
             enum:
             - message.delta
+      - type: object
+        description: 'Another server goes on with the answer, from what was saved: forget what came since `run.started` and read the conversation again.'
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - message.reset
       - type: object
         required:
         - id
@@ -4698,6 +4908,15 @@ components:
             enum:
             - run.completed
       - type: object
+        description: The person has to decide something; the conversation says what.
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - run.waiting
+      - type: object
         required:
         - reason
         - type
@@ -4708,68 +4927,18 @@ components:
             type: string
             enum:
             - run.failed
-      description: 'One event of a stream, in the order sent: `run.started`, any number of `message.delta`, `tool.started` and `tool.finished`, then one of `run.completed` and `run.failed`.'
-    ThreadDetail:
-      type: object
-      description: A thread and everything said in it.
-      required:
-      - id
-      - title
-      - agent_id
-      - created_ms
-      - updated_ms
-      - messages
-      properties:
-        agent_id:
-          type: string
-        created_ms:
-          type: integer
-          format: int64
-        id:
-          type: string
-        messages:
-          type: array
-          items:
-            $ref: '#/components/schemas/MessageView'
-        title:
-          type: string
-        updated_ms:
-          type: integer
-          format: int64
-    ThreadList:
-      type: object
-      required:
-      - items
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/ThreadView'
-          description: The person's threads in the workspace, the one touched last first.
-    ThreadView:
-      type: object
-      description: A conversation with an agent.
-      required:
-      - id
-      - title
-      - agent_id
-      - created_ms
-      - updated_ms
-      properties:
-        agent_id:
-          type: string
-          description: The agent it talks to; empty for the plain assistant.
-        created_ms:
-          type: integer
-          format: int64
-        id:
-          type: string
-        title:
-          type: string
-          description: What was first said in it, until it is renamed.
-        updated_ms:
-          type: integer
-          format: int64
+      - type: object
+        description: 'Some events are gone: read the conversation again. The stream goes on behind them.'
+        required:
+        - type
+        properties:
+          type:
+            type: string
+            enum:
+            - session.changed
+      description: |-
+        One event of the stream. An answer is `run.started`, then any number of `message.delta`, `tool.started` and `tool.finished`, and one of
+        `run.completed`, `run.waiting` and `run.failed`.
     ToolCallView:
       type: object
       description: A tool the assistant asked for.
