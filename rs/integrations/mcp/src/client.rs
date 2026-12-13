@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 
 use reqwest::{
     Url,
-    header::{AUTHORIZATION, HeaderValue},
+    header::{AUTHORIZATION, HeaderName, HeaderValue},
 };
 use rmcp::{
     ServiceExt,
@@ -20,6 +20,8 @@ use rmcp::{
 use serde_json::{Map, Value};
 
 const DEADLINE: Duration = Duration::from_secs(8);
+/// Who a deployment's call is for, as the app that runs the MCP server knows its customers.
+pub const CUSTOMER_HEADER: &str = "loamz-user";
 const MAX_RESPONSE: usize = 512 * 1024;
 const MAX_TOOLS: usize = 100;
 const MAX_ANSWER: usize = 20_000;
@@ -139,8 +141,13 @@ impl Session {
         client: reqwest::Client,
         url: Url,
         credential: Option<&str>,
+        customer: Option<&str>,
     ) -> Result<Self, Error> {
         let mut headers = HashMap::new();
+        if let Some(customer) = customer {
+            let value = HeaderValue::from_str(customer).map_err(|_| Error::Tool)?;
+            headers.insert(HeaderName::from_static(CUSTOMER_HEADER), value);
+        }
         if let Some(credential) = credential {
             let mut value = HeaderValue::from_str(&format!("Bearer {credential}"))
                 .map_err(|_| Error::Unavailable)?;
@@ -289,24 +296,25 @@ impl Endpoints {
         tokio::time::timeout(DEADLINE, async {
             let url = self.parse(endpoint)?;
             let client = self.client(&url).await?;
-            let session = Session::open(client, url, credential).await?;
+            let session = Session::open(client, url, credential, None).await?;
             session.tools(credential).await
         })
         .await
         .map_err(|_| Error::Unavailable)?
     }
 
+    /// Calls a tool. `customer` is the deployment's customer the call is for: the server says so in `Loamz-User`, never the model.
     pub async fn call(
         &self,
         endpoint: &str,
-        credential: Option<&str>,
+        (credential, customer): (Option<&str>, Option<&str>),
         name: &str,
         args: Map<String, Value>,
     ) -> Result<Reply, Error> {
         let open = async {
             let url = self.parse(endpoint)?;
             let client = self.client(&url).await?;
-            Session::open(client, url, credential).await
+            Session::open(client, url, credential, customer).await
         };
         let session = tokio::time::timeout(DEADLINE, open).await;
         let session = session.map_err(|_| Error::Unavailable)??;

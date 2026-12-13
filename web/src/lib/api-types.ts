@@ -4,6 +4,43 @@
  */
 
 export interface paths {
+    "/api/v1/ag-ui/{deployment}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * One AG-UI run, for a customer of the developer's app.
+         * @description Called by the app's server with a key of the deployment (`Authorization: Bearer`) and the customer's id in `Loamz-User`; the key never goes to a browser. Only the newest user message is read. A run without a new message reads the thread again. Answers to the agent's questions go in `resume`. See docs/design/deployments.md.
+         */
+        post: operations["ag_ui_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ag-ui/{deployment}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop the answer being written in a customer's thread. What was said so far is kept; stopping again changes nothing. */
+        post: operations["ag_ui_stop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connection-kinds": {
         parameters: {
             query?: never;
@@ -500,6 +537,150 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/deployments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The deployments the caller may see: of their agents, those they made, and all of them for an admin. */
+        get: operations["deployments_list"];
+        put?: never;
+        /** Deploy an agent: the agent's maker or an admin. It starts switched off, with nothing approved and no keys. */
+        post: operations["deployments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/deployments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One deployment. */
+        get: operations["deployments_get"];
+        put?: never;
+        post?: never;
+        /** Delete a deployment, its keys and every conversation of its customers: its maker or an admin. The tokens used stay counted. */
+        delete: operations["deployments_delete"];
+        options?: never;
+        head?: never;
+        /** Rename a deployment, or switch it on or off: its maker or an admin. */
+        patch: operations["deployments_update"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/deployments/{id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What approving a version would allow: everything in it, with which tools ask the customer first. Its maker or an admin. */
+        get: operations["deployments_propose_access"];
+        /**
+         * Approve what a deployment may use, and so which version runs. Admins only.
+         * @description Every customer of the app can see everything named here. Answers under way finish on the version they started with; publishing the agent never changes a deployment.
+         */
+        put: operations["deployments_approve"];
+        post?: never;
+        /** Take back what a deployment may use. It switches off, and what its customers asked stops. Admins only. */
+        delete: operations["deployments_withdraw"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/deployments/{id}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make a key for the app's server: its maker or an admin. The key is in this answer only. */
+        post: operations["deployments_add_key"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/deployments/{id}/keys/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a key: refused from the next request, and streams opened with it end within 15 seconds. */
+        delete: operations["deployments_revoke_key"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/deployments/{id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set a deployment's own limits; null takes one away. Admins only. */
+        put: operations["deployments_set_limits"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/deployments/{id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What a deployment's customers used. Never what they said. */
+        get: operations["deployments_usage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/deployments/{id}/users/{user}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Erase one customer: every conversation they had with this deployment. Its maker or an admin. */
+        delete: operations["deployments_erase_customer"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1110,6 +1291,17 @@ export interface components {
              */
             live: number;
         };
+        /** @description What approving a version would allow: everything in it. An admin approves all of it or less. */
+        AccessProposal: {
+            connections: {
+                [key: string]: string[];
+            };
+            knowledge: string[];
+            skills: string[];
+            tools: components["schemas"]["ProposedToolView"][];
+            /** Format: int64 */
+            version: number;
+        };
         /** @description The definition of a version. */
         AgentDefinition: {
             /** @description The parts of connections it may use, by id, under what the connection's tools are named after: `{"loamz-data": ["<catalog>"]}`. */
@@ -1198,6 +1390,12 @@ export interface components {
             started_by: string;
             step_id: string;
             workflow_name: string;
+        };
+        /** @description An approved access, with who approved it. */
+        ApprovedAccess: components["schemas"]["DeploymentAccess"] & {
+            approved_by: string;
+            /** Format: int64 */
+            approved_ms: number;
         };
         /** @description What the agent asks before it goes on. */
         AskView: {
@@ -1298,6 +1496,105 @@ export interface components {
         ConnectionToolList: {
             items: components["schemas"]["ConnectionTool"][];
         };
+        DayView: {
+            /**
+             * Format: int64
+             * @description The day's start, UTC.
+             */
+            day_ms: number;
+            /** Format: int64 */
+            tokens: number;
+        };
+        /** @description A version of an agent put in front of a developer's own customers, through AG-UI. */
+        Deployment: {
+            access?: components["schemas"]["ApprovedAccess"] | null;
+            agent_id: string;
+            allowed: components["schemas"]["DeploymentAllowed"];
+            /** Format: int64 */
+            created_ms: number;
+            /** @description Where its customers' app talks to it, on this server's address. */
+            endpoint: string;
+            id: string;
+            keys: components["schemas"]["DeploymentKey"][];
+            limits: components["schemas"]["DeploymentLimits"];
+            made_by: string;
+            name: string;
+            /** @description Why it is off: `switched_off`, `access_withdrawn` or `agent_deleted`; null when on or never switched on. */
+            off_reason?: string | null;
+            /** @description `on` or `off`. */
+            state: string;
+            /** Format: int64 */
+            updated_ms: number;
+        };
+        /** @description What an admin let a deployment use: one version of the agent, and of it only what is named. */
+        DeploymentAccess: {
+            /** @description Parts of connections it may use, such as the catalogs of `loamz-data`, by id. */
+            connections?: {
+                [key: string]: string[];
+            };
+            /** @description Knowledge collections it may search, by id. */
+            knowledge?: string[];
+            /** @description Of `tools`, those that run without asking the customer first. */
+            no_ask?: string[];
+            /** @description Skills it may read, by name. */
+            skills?: string[];
+            /** @description Tools it may use; each must be in the version. */
+            tools?: string[];
+            /**
+             * Format: int64
+             * @description The version that runs.
+             */
+            version: number;
+        };
+        /** @description What the caller may do with this deployment, so a screen shows only that. */
+        DeploymentAllowed: {
+            approve: boolean;
+            change: boolean;
+            delete: boolean;
+            keys: boolean;
+            limits: boolean;
+            usage: boolean;
+        };
+        DeploymentChange: {
+            name?: string | null;
+            /** @description Switch it on (it needs an approved access) or off. Off, its customers are refused and what they asked stops. */
+            on?: boolean | null;
+        };
+        /** @description A key as it is listed: the key itself is shown only when it is made. */
+        DeploymentKey: {
+            created_by: string;
+            /** Format: int64 */
+            created_ms: number;
+            id: string;
+            last4: string;
+            /**
+             * Format: int64
+             * @description 0 when it was never used. Updated at most once a minute.
+             */
+            last_used_ms: number;
+        };
+        DeploymentLimits: {
+            /**
+             * Format: int64
+             * @description Messages one customer may send in an hour; null is no limit.
+             */
+            messages_per_user_per_hour?: number | null;
+            /**
+             * Format: int64
+             * @description Tokens a day (UTC); null is no limit of its own. The workspace's budget applies as well.
+             */
+            tokens_per_day?: number | null;
+        };
+        DeploymentList: {
+            /** @description The newest first. */
+            items: components["schemas"]["Deployment"][];
+        };
+        DeploymentUsage: {
+            /** @description The oldest first; days with nothing are left out. */
+            days: components["schemas"]["DayView"][];
+            /** @description Since midnight UTC. */
+            today: components["schemas"]["TodayView"];
+        };
         DocumentView: {
             content_hash: string;
             /** Format: int64 */
@@ -1352,6 +1649,13 @@ export interface components {
         EraseRequest: {
             /** @description The person (their Keycloak subject). */
             subject: string;
+        };
+        ErasedCustomer: {
+            /**
+             * Format: int64
+             * @description How many of their conversations were deleted.
+             */
+            conversations: number;
         };
         FileEntry: {
             /** @description From the volume's root, with `/` between parts. */
@@ -1544,6 +1848,20 @@ export interface components {
             /** @description Kept in the vault. Nothing ever shows it again. */
             secret?: string | null;
         };
+        NewDeployment: {
+            agent_id: string;
+            /** @description 1 to 80 characters. */
+            name: string;
+        };
+        /** @description A key as it is made: the only time `key` is shown. */
+        NewDeploymentKey: {
+            /** Format: int64 */
+            created_ms: number;
+            id: string;
+            /** @description Keep it on the app's server; it never goes to a browser. */
+            key: string;
+            last4: string;
+        };
         NewDocument: {
             source: string;
             text: string;
@@ -1648,6 +1966,15 @@ export interface components {
             /** @description A URI naming the kind of problem (`about:blank` when the status says it all). */
             type: string;
         };
+        /** @description One tool of the version, as an admin decides on it. */
+        ProposedToolView: {
+            /** @description Whether it asks the customer before it runs, unless an admin puts it in `no_ask`. */
+            asks: boolean;
+            name: string;
+            /** @description Whether this server and workspace can give it now. */
+            offered: boolean;
+            why?: string | null;
+        };
         PublishAgent: {
             /**
              * Format: int64
@@ -1688,6 +2015,28 @@ export interface components {
              */
             expires_at: number;
             model: string;
+        };
+        /** @description An answer to an interrupt. */
+        ResumeEntry: {
+            interruptId: string;
+            /** @description `{"approve": bool, "comment"?: string}`. Resolved without `approve: false` approves. */
+            payload?: Record<string, never> | null;
+            /** @description `resolved` or `cancelled`; cancelled refuses. */
+            status: string;
+        };
+        /** @description A request to run the agent, as AG-UI defines it. */
+        RunInput: {
+            /** @description Accepted and not used yet. */
+            context?: Record<string, never>[] | null;
+            /** @description The conversation as the client has it. Only the newest user message is read: what the agent said comes from the server. */
+            messages?: Record<string, never>[];
+            /** @description Answers to the interrupts that ended the previous run. */
+            resume?: components["schemas"]["ResumeEntry"][];
+            runId: string;
+            /** @description The conversation, separately for each customer. */
+            threadId: string;
+            /** @description Accepted and not used yet. */
+            tools?: Record<string, never>[] | null;
         };
         RunList: {
             /** @description The person's runs, newest first. */
@@ -1866,6 +2215,9 @@ export interface components {
             /** @description `pending`, `running`, `awaiting_approval`, `succeeded`, `failed` or `skipped`. */
             state: string;
         };
+        StopInput: {
+            threadId: string;
+        };
         /**
          * @description One event of the stream. An answer is `run.started`, then any number of `message.delta`, `tool.started` and `tool.finished`, and one of
          *     `run.completed`, `run.waiting` and `run.failed`.
@@ -1928,6 +2280,17 @@ export interface components {
         } | {
             /** @enum {string} */
             type: "session.changed";
+        };
+        TodayView: {
+            /** Format: int64 */
+            messages: number;
+            /** Format: int64 */
+            tokens: number;
+            /**
+             * Format: int64
+             * @description Customers who sent a message.
+             */
+            users: number;
         };
         /** @description Which version may use its tools. */
         ToolAccess: {
@@ -2062,6 +2425,139 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    ag_ui_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The deployment's id. */
+                deployment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunInput"];
+            };
+        };
+        responses: {
+            /** @description AG-UI events (protocol 1.0), each as the data of a server-sent event. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not a RunAgentInput, not text, or no customer named. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The deployment is switched off. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace's budget, the deployment's tokens for the day, or the customer's messages for the hour are used up. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    ag_ui_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The deployment's id. */
+                deployment: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopInput"];
+            };
+        };
+        responses: {
+            /** @description Stopped, or nothing was being answered. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No thread, or no customer named. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The deployment is switched off. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     connection_kinds_list: {
         parameters: {
             query?: never;
@@ -3782,6 +4278,706 @@ export interface operations {
             };
             /** @description The system does not answer. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_list: {
+        parameters: {
+            query?: {
+                /** @description Only those of this agent. */
+                agent_id?: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentList"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDeployment"];
+            };
+        };
+        responses: {
+            /** @description Made. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            /** @description The body is not valid, or the caller may not deploy this agent. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such agent for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deployment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller may not delete it. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A customer's answer is still being written; it was told to stop. Ask again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentChange"];
+            };
+        };
+        responses: {
+            /** @description The deployment now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            /** @description The body is not valid, or the caller may not change it. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It cannot be switched on before an admin approves its access. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_propose_access: {
+        parameters: {
+            query: {
+                /** @description The version to approve. */
+                version: number;
+            };
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The proposal. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessProposal"];
+                };
+            };
+            /** @description No such version, or the caller may not see this. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_approve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentAccess"];
+            };
+        };
+        responses: {
+            /** @description The deployment now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            /** @description Something named is not in the version, or the caller is not an admin. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deployment now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            /** @description The caller is not an admin. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_add_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Made. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewDeploymentKey"];
+                };
+            };
+            /** @description The caller may not make keys here. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It has two keys already: revoke one first. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_revoke_key: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                id: string;
+                /** @description The key's id. */
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller may not revoke keys here. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment or key for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_set_limits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeploymentLimits"];
+            };
+        };
+        responses: {
+            /** @description The deployment now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Deployment"];
+                };
+            };
+            /** @description A limit is not a positive number, or the caller is not an admin. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_usage: {
+        parameters: {
+            query?: {
+                /** @description How many days back, today included: 1 to 90, default 7. */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The deployment's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The usage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentUsage"];
+                };
+            };
+            /** @description `days` is not 1 to 90. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployments_erase_customer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                id: string;
+                /** @description The customer's id in the app, as its server sends it in `Loamz-User`. */
+                user: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Erased. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErasedCustomer"];
+                };
+            };
+            /** @description The caller may not erase customers here. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No such deployment for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description One of their answers is still being written; it was told to stop. Ask again. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

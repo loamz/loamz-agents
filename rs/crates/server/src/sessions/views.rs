@@ -39,7 +39,7 @@ impl SessionView {
     pub(super) fn new(row: SessionRow, always_on: Option<&AlwaysOn>) -> Self {
         let kind = match row.kind {
             SessionKind::AlwaysOn => SessionKindView::AlwaysOn,
-            SessionKind::Chat | SessionKind::Step => SessionKindView::Chat,
+            SessionKind::Chat | SessionKind::Step | SessionKind::App => SessionKindView::Chat,
         };
         Self {
             id: row.id,

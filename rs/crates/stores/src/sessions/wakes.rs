@@ -163,6 +163,16 @@ impl Sessions {
     }
 
     /// Writes to a session. `person` is who writes and which server has their sign-in, for a session that works with it.
+    /// Whether a message with the sender's own id was sent here before.
+    pub async fn has_message(&self, session: &str, id: &str) -> Result<bool, DbError> {
+        let found = sqlx::query("SELECT 1 FROM wakes WHERE session_id = $1 AND origin = $2")
+            .bind(session)
+            .bind(format!("message/{id}"))
+            .fetch_optional(self.db.pool())
+            .await?;
+        Ok(found.is_some())
+    }
+
     pub async fn send(
         &self,
         workspace: &str,
@@ -175,7 +185,7 @@ impl Sessions {
             return Ok(Sent::NoSession);
         };
         let is_owner = person.is_some_and(|(who, _)| who == found.owner);
-        if found.kind == SessionKind::Chat && !is_owner {
+        if found.kind.follows_its_owner() && !is_owner {
             return Ok(Sent::NoSession);
         }
         let waiting: i64 =
@@ -207,7 +217,7 @@ impl Sessions {
         };
         self.update_chat_title(&mut tx, session, message).await?;
         // An agent that works by itself does not borrow the sign-in of whoever writes to it.
-        let person = person.filter(|_| found.kind == SessionKind::Chat);
+        let person = person.filter(|_| found.kind.follows_its_owner());
         let turn = turn(workspace, session, found.kind.lane(), None, person);
         queue(&self.db, &mut tx, &turn).await?;
         tx.commit().await?;

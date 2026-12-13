@@ -8,8 +8,9 @@ use loamz_agents_knowledge::{DocumentReader, PlainText, Readers};
 use loamz_agents_providers::{OpenAi, OpenAiEmbedder, OpenAiVoice, VoiceModels};
 use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
 use loamz_agents_stores::{
-    Agents, Approvals, Audit, Budgets, Connections, Db, DbError, Directory, Eraser, Events, Feed,
-    Imports, Installs, Knowledge, Sessions, Skills, Tasks, ToolApprovals, Triggers, Workflows,
+    Agents, Approvals, Audit, Budgets, Connections, Db, DbError, Deployments, Directory, Eraser,
+    Events, Feed, Imports, Installs, Knowledge, Sessions, Skills, Tasks, ToolApprovals, Triggers,
+    Workflows,
 };
 use loamz_sandbox::HttpCodeRunner;
 use tokio::signal::unix::{SignalKind, signal};
@@ -260,6 +261,7 @@ async fn build_app(
         tool_approvals: ToolApprovals::new(db.clone()),
         installs: Installs::new(db.clone()),
         agents: Agents::new(db.clone()),
+        deployments: Deployments::new(db.clone()),
         approvals: Approvals::new(db.clone()),
         audit: Audit::new(db.clone()),
         triggers: Triggers::new(db.clone()),

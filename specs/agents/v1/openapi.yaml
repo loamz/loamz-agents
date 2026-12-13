@@ -4,6 +4,109 @@ info:
   description: Agents that act for a person. Every call carries a Keycloak bearer token for the audience `loamz-agents`. Errors are RFC 9457 problem documents. A caller who may not see a thing is told it does not exist (404).
   version: 1.0.0
 paths:
+  /api/v1/ag-ui/{deployment}:
+    post:
+      tags:
+      - ag-ui
+      summary: One AG-UI run, for a customer of the developer's app.
+      description: 'Called by the app''s server with a key of the deployment (`Authorization: Bearer`) and the customer''s id in `Loamz-User`; the key never goes to a browser. Only the newest user message is read. A run without a new message reads the thread again. Answers to the agent''s questions go in `resume`. See docs/design/deployments.md.'
+      operationId: ag_ui_run
+      parameters:
+      - name: deployment
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunInput'
+        required: true
+      responses:
+        '200':
+          description: AG-UI events (protocol 1.0), each as the data of a server-sent event.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          description: Not a RunAgentInput, not text, or no customer named.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The deployment is switched off.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '429':
+          description: The workspace's budget, the deployment's tokens for the day, or the customer's messages for the hour are used up.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/ag-ui/{deployment}/stop:
+    post:
+      tags:
+      - ag-ui
+      summary: Stop the answer being written in a customer's thread. What was said so far is kept; stopping again changes nothing.
+      operationId: ag_ui_stop
+      parameters:
+      - name: deployment
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StopInput'
+        required: true
+      responses:
+        '204':
+          description: Stopped, or nothing was being answered.
+        '400':
+          description: No thread, or no customer named.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          description: The deployment is switched off.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
   /api/v1/connection-kinds:
     get:
       tags:
@@ -1425,6 +1528,607 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: The system does not answer.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/deployments:
+    get:
+      tags:
+      - deployments
+      summary: 'The deployments the caller may see: of their agents, those they made, and all of them for an admin.'
+      operationId: deployments_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: agent_id
+        in: query
+        description: Only those of this agent.
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentList'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - deployments
+      summary: 'Deploy an agent: the agent''s maker or an admin. It starts switched off, with nothing approved and no keys.'
+      operationId: deployments_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewDeployment'
+        required: true
+      responses:
+        '201':
+          description: Made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '400':
+          description: The body is not valid, or the caller may not deploy this agent.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such agent for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/deployments/{id}:
+    get:
+      tags:
+      - deployments
+      summary: One deployment.
+      operationId: deployments_get
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The deployment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - deployments
+      summary: 'Delete a deployment, its keys and every conversation of its customers: its maker or an admin. The tokens used stay counted.'
+      operationId: deployments_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted.
+        '400':
+          description: The caller may not delete it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: A customer's answer is still being written; it was told to stop. Ask again.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    patch:
+      tags:
+      - deployments
+      summary: 'Rename a deployment, or switch it on or off: its maker or an admin.'
+      operationId: deployments_update
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentChange'
+        required: true
+      responses:
+        '200':
+          description: The deployment now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '400':
+          description: The body is not valid, or the caller may not change it.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: It cannot be switched on before an admin approves its access.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/deployments/{id}/access:
+    get:
+      tags:
+      - deployments
+      summary: 'What approving a version would allow: everything in it, with which tools ask the customer first. Its maker or an admin.'
+      operationId: deployments_propose_access
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: query
+        description: The version to approve.
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: The proposal.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessProposal'
+        '400':
+          description: No such version, or the caller may not see this.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    put:
+      tags:
+      - deployments
+      summary: Approve what a deployment may use, and so which version runs. Admins only.
+      description: Every customer of the app can see everything named here. Answers under way finish on the version they started with; publishing the agent never changes a deployment.
+      operationId: deployments_approve
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentAccess'
+        required: true
+      responses:
+        '200':
+          description: The deployment now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '400':
+          description: Something named is not in the version, or the caller is not an admin.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - deployments
+      summary: Take back what a deployment may use. It switches off, and what its customers asked stops. Admins only.
+      operationId: deployments_withdraw
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The deployment now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '400':
+          description: The caller is not an admin.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/deployments/{id}/keys:
+    post:
+      tags:
+      - deployments
+      summary: 'Make a key for the app''s server: its maker or an admin. The key is in this answer only.'
+      operationId: deployments_add_key
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '201':
+          description: Made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NewDeploymentKey'
+        '400':
+          description: The caller may not make keys here.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: 'It has two keys already: revoke one first.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/deployments/{id}/keys/{key}:
+    delete:
+      tags:
+      - deployments
+      summary: 'Revoke a key: refused from the next request, and streams opened with it end within 15 seconds.'
+      operationId: deployments_revoke_key
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: key
+        in: path
+        description: The key's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Revoked.
+        '400':
+          description: The caller may not revoke keys here.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment or key for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/deployments/{id}/limits:
+    put:
+      tags:
+      - deployments
+      summary: Set a deployment's own limits; null takes one away. Admins only.
+      operationId: deployments_set_limits
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeploymentLimits'
+        required: true
+      responses:
+        '200':
+          description: The deployment now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Deployment'
+        '400':
+          description: A limit is not a positive number, or the caller is not an admin.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/deployments/{id}/usage:
+    get:
+      tags:
+      - deployments
+      summary: What a deployment's customers used. Never what they said.
+      operationId: deployments_usage
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The deployment's id.
+        required: true
+        schema:
+          type: string
+      - name: days
+        in: query
+        description: 'How many days back, today included: 1 to 90, default 7.'
+        required: false
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: The usage.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeploymentUsage'
+        '400':
+          description: '`days` is not 1 to 90.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/deployments/{id}/users/{user}:
+    delete:
+      tags:
+      - deployments
+      summary: 'Erase one customer: every conversation they had with this deployment. Its maker or an admin.'
+      operationId: deployments_erase_customer
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: user
+        in: path
+        description: The customer's id in the app, as its server sends it in `Loamz-User`.
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Erased.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErasedCustomer'
+        '400':
+          description: The caller may not erase customers here.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: No such deployment for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '409':
+          description: One of their answers is still being written; it was told to stop. Ask again.
           content:
             application/problem+json:
               schema:
@@ -3560,6 +4264,39 @@ components:
           type: integer
           format: int64
           description: Pass this to the stream as `after` to get everything that happens from here on.
+    AccessProposal:
+      type: object
+      description: 'What approving a version would allow: everything in it. An admin approves all of it or less.'
+      required:
+      - version
+      - tools
+      - knowledge
+      - skills
+      - connections
+      properties:
+        connections:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          propertyNames:
+            type: string
+        knowledge:
+          type: array
+          items:
+            type: string
+        skills:
+          type: array
+          items:
+            type: string
+        tools:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProposedToolView'
+        version:
+          type: integer
+          format: int64
     AgentDefinition:
       type: object
       description: The definition of a version.
@@ -3753,6 +4490,20 @@ components:
           type: string
         workflow_name:
           type: string
+    ApprovedAccess:
+      allOf:
+      - $ref: '#/components/schemas/DeploymentAccess'
+      - type: object
+        required:
+        - approved_by
+        - approved_ms
+        properties:
+          approved_by:
+            type: string
+          approved_ms:
+            type: integer
+            format: int64
+      description: An approved access, with who approved it.
     AskView:
       type: object
       description: What the agent asks before it goes on.
@@ -3976,6 +4727,211 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ConnectionTool'
+    DayView:
+      type: object
+      required:
+      - day_ms
+      - tokens
+      properties:
+        day_ms:
+          type: integer
+          format: int64
+          description: The day's start, UTC.
+        tokens:
+          type: integer
+          format: int64
+    Deployment:
+      type: object
+      description: A version of an agent put in front of a developer's own customers, through AG-UI.
+      required:
+      - id
+      - agent_id
+      - name
+      - state
+      - endpoint
+      - limits
+      - keys
+      - made_by
+      - created_ms
+      - updated_ms
+      - allowed
+      properties:
+        access:
+          oneOf:
+          - $ref: '#/components/schemas/ApprovedAccess'
+            description: Null until an admin approves it; it cannot be switched on before.
+          - type: 'null'
+        agent_id:
+          type: string
+        allowed:
+          $ref: '#/components/schemas/DeploymentAllowed'
+        created_ms:
+          type: integer
+          format: int64
+        endpoint:
+          type: string
+          description: Where its customers' app talks to it, on this server's address.
+        id:
+          type: string
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeploymentKey'
+        limits:
+          $ref: '#/components/schemas/DeploymentLimits'
+        made_by:
+          type: string
+        name:
+          type: string
+        off_reason:
+          type:
+          - string
+          - 'null'
+          description: 'Why it is off: `switched_off`, `access_withdrawn` or `agent_deleted`; null when on or never switched on.'
+        state:
+          type: string
+          description: '`on` or `off`.'
+        updated_ms:
+          type: integer
+          format: int64
+    DeploymentAccess:
+      type: object
+      description: 'What an admin let a deployment use: one version of the agent, and of it only what is named.'
+      required:
+      - version
+      properties:
+        connections:
+          type: object
+          description: Parts of connections it may use, such as the catalogs of `loamz-data`, by id.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+          propertyNames:
+            type: string
+        knowledge:
+          type: array
+          items:
+            type: string
+          description: Knowledge collections it may search, by id.
+        no_ask:
+          type: array
+          items:
+            type: string
+          description: Of `tools`, those that run without asking the customer first.
+        skills:
+          type: array
+          items:
+            type: string
+          description: Skills it may read, by name.
+        tools:
+          type: array
+          items:
+            type: string
+          description: Tools it may use; each must be in the version.
+        version:
+          type: integer
+          format: int64
+          description: The version that runs.
+      additionalProperties: false
+    DeploymentAllowed:
+      type: object
+      description: What the caller may do with this deployment, so a screen shows only that.
+      required:
+      - change
+      - approve
+      - limits
+      - keys
+      - usage
+      - delete
+      properties:
+        approve:
+          type: boolean
+        change:
+          type: boolean
+        delete:
+          type: boolean
+        keys:
+          type: boolean
+        limits:
+          type: boolean
+        usage:
+          type: boolean
+    DeploymentChange:
+      type: object
+      properties:
+        name:
+          type:
+          - string
+          - 'null'
+        on:
+          type:
+          - boolean
+          - 'null'
+          description: Switch it on (it needs an approved access) or off. Off, its customers are refused and what they asked stops.
+      additionalProperties: false
+    DeploymentKey:
+      type: object
+      description: 'A key as it is listed: the key itself is shown only when it is made.'
+      required:
+      - id
+      - last4
+      - created_by
+      - created_ms
+      - last_used_ms
+      properties:
+        created_by:
+          type: string
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        last4:
+          type: string
+        last_used_ms:
+          type: integer
+          format: int64
+          description: 0 when it was never used. Updated at most once a minute.
+    DeploymentLimits:
+      type: object
+      properties:
+        messages_per_user_per_hour:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: Messages one customer may send in an hour; null is no limit.
+        tokens_per_day:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: Tokens a day (UTC); null is no limit of its own. The workspace's budget applies as well.
+    DeploymentList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Deployment'
+          description: The newest first.
+    DeploymentUsage:
+      type: object
+      required:
+      - today
+      - days
+      properties:
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/DayView'
+          description: The oldest first; days with nothing are left out.
+        today:
+          $ref: '#/components/schemas/TodayView'
+          description: Since midnight UTC.
     DocumentView:
       type: object
       required:
@@ -4068,6 +5024,15 @@ components:
         subject:
           type: string
           description: The person (their Keycloak subject).
+    ErasedCustomer:
+      type: object
+      required:
+      - conversations
+      properties:
+        conversations:
+          type: integer
+          format: int64
+          description: How many of their conversations were deleted.
     FileEntry:
       type: object
       required:
@@ -4527,6 +5492,37 @@ components:
           description: Kept in the vault. Nothing ever shows it again.
           writeOnly: true
       additionalProperties: false
+    NewDeployment:
+      type: object
+      required:
+      - agent_id
+      - name
+      properties:
+        agent_id:
+          type: string
+        name:
+          type: string
+          description: 1 to 80 characters.
+      additionalProperties: false
+    NewDeploymentKey:
+      type: object
+      description: 'A key as it is made: the only time `key` is shown.'
+      required:
+      - id
+      - key
+      - last4
+      - created_ms
+      properties:
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        key:
+          type: string
+          description: Keep it on the app's server; it never goes to a browser.
+        last4:
+          type: string
     NewDocument:
       type: object
       required:
@@ -4756,6 +5752,26 @@ components:
         type:
           type: string
           description: A URI naming the kind of problem (`about:blank` when the status says it all).
+    ProposedToolView:
+      type: object
+      description: One tool of the version, as an admin decides on it.
+      required:
+      - name
+      - offered
+      - asks
+      properties:
+        asks:
+          type: boolean
+          description: Whether it asks the customer before it runs, unless an admin puts it in `no_ask`.
+        name:
+          type: string
+        offered:
+          type: boolean
+          description: Whether this server and workspace can give it now.
+        why:
+          type:
+          - string
+          - 'null'
     PublishAgent:
       type: object
       required:
@@ -4826,6 +5842,59 @@ components:
           description: When the secret expires, in seconds since 1970.
         model:
           type: string
+    ResumeEntry:
+      type: object
+      description: An answer to an interrupt.
+      required:
+      - interruptId
+      - status
+      properties:
+        interruptId:
+          type: string
+        payload:
+          type:
+          - object
+          - 'null'
+          description: '`{"approve": bool, "comment"?: string}`. Resolved without `approve: false` approves.'
+        status:
+          type: string
+          description: '`resolved` or `cancelled`; cancelled refuses.'
+    RunInput:
+      type: object
+      description: A request to run the agent, as AG-UI defines it.
+      required:
+      - threadId
+      - runId
+      properties:
+        context:
+          type:
+          - array
+          - 'null'
+          items:
+            type: object
+          description: Accepted and not used yet.
+        messages:
+          type: array
+          items:
+            type: object
+          description: 'The conversation as the client has it. Only the newest user message is read: what the agent said comes from the server.'
+        resume:
+          type: array
+          items:
+            $ref: '#/components/schemas/ResumeEntry'
+          description: Answers to the interrupts that ended the previous run.
+        runId:
+          type: string
+        threadId:
+          type: string
+          description: The conversation, separately for each customer.
+        tools:
+          type:
+          - array
+          - 'null'
+          items:
+            type: object
+          description: Accepted and not used yet.
     RunList:
       type: object
       required:
@@ -5222,6 +6291,13 @@ components:
         state:
           type: string
           description: '`pending`, `running`, `awaiting_approval`, `succeeded`, `failed` or `skipped`.'
+    StopInput:
+      type: object
+      required:
+      - threadId
+      properties:
+        threadId:
+          type: string
     StreamEvent:
       oneOf:
       - type: object
@@ -5381,6 +6457,23 @@ components:
       description: |-
         One event of the stream. An answer is `run.started`, then any number of `message.delta`, `tool.started` and `tool.finished`, and one of
         `run.completed`, `run.waiting` and `run.failed`.
+    TodayView:
+      type: object
+      required:
+      - tokens
+      - messages
+      - users
+      properties:
+        messages:
+          type: integer
+          format: int64
+        tokens:
+          type: integer
+          format: int64
+        users:
+          type: integer
+          format: int64
+          description: Customers who sent a message.
     ToolAccess:
       type: object
       description: Which version may use its tools.

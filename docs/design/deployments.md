@@ -1,6 +1,6 @@
 # Test chats and deployments
 
-How a developer tries out a version of an agent, and how a tested version is put in front of their own customers. Test chats exist now. Deployments are this contract: the server will build exactly what is written here, and the console is built against it in the meantime. All routes are under `/api/v1`, and errors are RFC 9457 problem documents.
+How a developer tries out a version of an agent, and how a tested version is put in front of their own customers. Both are built as written here; the OpenAPI document has every field. All routes are under `/api/v1`, and errors are RFC 9457 problem documents.
 
 ## 1. Test chats
 
@@ -73,7 +73,7 @@ All are under `/workspaces/{ws}/deployments`.
 | `PUT /{id}/limits` `{tokens_per_day, messages_per_user_per_hour}` | admin | Sets the limits; `null` takes one away |
 | `POST /{id}/keys` | maker, admin | `{"id", "key", "last4", "created_ms"}`. The key is shown in this answer only. At most 2 keys; a third gets 409 |
 | `DELETE /{id}/keys/{key}` | maker, admin | Revokes a key. 204 |
-| `GET /{id}/usage?days=7` | agent owner, maker, admin | `{"today": {"tokens", "messages", "users"}, "days": [{"date", "tokens"}]}` |
+| `GET /{id}/usage?days=7` | agent owner, maker, admin | `{"today": {"tokens", "messages", "users"}, "days": [{"day_ms", "tokens"}]}`, days by their start in UTC |
 | `DELETE /{id}/users/{user}` | maker, admin | Erases one customer's conversations. `{"conversations": n}`. 409 while one is being answered: ask again |
 | `DELETE /{id}` | maker, admin | Deletes the deployment, its keys and its customers' conversations. Tokens used stay counted. 409 while busy |
 
@@ -124,11 +124,12 @@ The screen starts from this proposal and lets an admin narrow it.
 - Only the newest user message is read. What the agent said before comes from our history, never from the request. Its `id` makes a repeat count once.
 - A run without a new message rejoins: `MESSAGES_SNAPSHOT` of what was saved, then what is live.
 - A lost connection does not stop the answer.
-- **Approval:** the run ends with `RUN_FINISHED` whose `outcome` is `{"type": "interrupt", "interrupts": [{"id", "reason": "tool_approval", "message", "toolCallId"}]}`.
+- **Approval:** the run ends with `RUN_FINISHED` whose `outcome` is `{"type": "interrupt", "interrupts": [{"id", "reason": "tool_approval", "message", "metadata": {"tool", "arguments"}}]}`.
   - The next run answers every interrupt in `resume`: `{"interruptId", "status": "resolved", "payload": {"approve": true or false, "comment"?}}`. `"status": "cancelled"` refuses.
-  - A run on that thread without `resume` gets `RUN_ERROR` with code `interrupt_open`.
-  - Sending the same `resume` again counts once. A different second answer gets `RUN_ERROR` with code `already_decided`.
+  - A new message on that thread without `resume` gets `RUN_ERROR` with code `interrupt_open`. A run with no new message shows the questions again.
+  - Sending the same `resume` again counts once and reads the thread again. A different second answer gets `RUN_ERROR` with code `already_decided`, and an interrupt of another thread or customer `unknown_interrupt`.
 - **Stopped:** the run ends with `RUN_FINISHED` whose `outcome` is `{"type": "cancelled"}`.
+- **Other ends:** `RUN_ERROR` with code `failed` (the agent could not answer; the reason stays in our log), `forbidden` (the key was revoked or the deployment switched off while the stream was open) or `timeout` (followed for 30 minutes; read it again).
 - `tools`, `state` and `context` from the client are accepted and not used yet. Text only.
 
 **Errors before the stream:**

@@ -110,6 +110,7 @@ impl ConnectionKind for Mcp {
                     endpoints: self.0.clone(),
                     link: link.clone(),
                     remote,
+                    customer: connection.acting.customer().map(str::to_owned),
                 })
             })
             .collect())

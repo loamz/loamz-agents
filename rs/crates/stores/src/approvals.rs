@@ -56,6 +56,14 @@ pub struct ApprovalDecision<'a> {
     pub server: &'a str,
 }
 
+/// Where a question stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answered {
+    Waiting,
+    Approved,
+    Refused,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecisionResult {
     Recorded,
@@ -73,7 +81,7 @@ const COLUMNS: &str = "a.id, a.question, a.created_ms, a.step_id, COALESCE(a.run
      COALESCE(o.arguments, 'null') AS arguments, COALESCE(s.agent, '') AS agent";
 
 /// What `$2` may decide: in a conversation or always-on agent of theirs, in a run they started, and in a run of a workflow they made.
-const DECIDABLE_BY_PERSON: &str = "(((s.kind = 'chat' OR s.kind = 'always_on') AND s.owner = $2) OR r.started_by = $2 OR w.owner = $2)";
+const DECIDABLE_BY_PERSON: &str = "(((s.kind = 'chat' OR s.kind = 'always_on' OR s.kind = 'app') AND s.owner = $2) OR r.started_by = $2 OR w.owner = $2)";
 
 fn pending_approval(row: &AnyRow) -> Result<PendingApproval, DbError> {
     let (session, run): (String, String) = (row.try_get("session_id")?, row.try_get("run_id")?);
@@ -208,6 +216,30 @@ impl Approvals {
         self.list(workspace, "o.session_id = $2", session).await
     }
 
+    /// Where a question of this person's stands, and the session it is asked in; nothing when it is not theirs.
+    pub async fn answered(
+        &self,
+        workspace: &str,
+        person: &str,
+        id: &str,
+    ) -> Result<Option<(Answered, String)>, DbError> {
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT a.state, COALESCE(o.session_id, '') AS session_id {SOURCES} WHERE a.workspace = $1 AND {DECIDABLE_BY_PERSON} AND a.id = $3"
+        )))
+        .bind(workspace)
+        .bind(person)
+        .bind(id)
+        .fetch_optional(self.db.pool())
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        let answered = match row.try_get::<String, _>("state")?.as_str() {
+            "waiting" => Answered::Waiting,
+            "approved" => Answered::Approved,
+            _ => Answered::Refused,
+        };
+        Ok(Some((answered, row.try_get("session_id")?)))
+    }
+
     /// A question that this person may decide or could have decided.
     pub async fn find(
         &self,
@@ -303,7 +335,9 @@ impl Approvals {
             .bind(operation)
             .execute(&mut **tx)
             .await?;
-        let person = (kind == SessionKind::Chat).then_some((decision.by, decision.server));
+        let person = kind
+            .follows_its_owner()
+            .then_some((decision.by, decision.server));
         let workspace = tx.workspace().to_owned();
         let turn = turn(&workspace, &call.session, kind.lane(), None, person);
         queue(&self.db, tx, &turn).await?;

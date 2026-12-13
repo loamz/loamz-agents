@@ -234,6 +234,7 @@ impl Agents {
             .bind(&agent.id)
             .execute(&mut *tx)
             .await?;
+        let deployments = crate::deployments::agent_deleted(&mut tx, &agent.id).await?;
         audit::record(
             &mut tx,
             now_ms(),
@@ -244,7 +245,7 @@ impl Agents {
         )
         .await?;
         tx.commit().await?;
-        Ok(())
+        crate::deployments::stop_deployments(&self.db, &deployments).await
     }
 }
 

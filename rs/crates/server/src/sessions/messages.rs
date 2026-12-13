@@ -137,24 +137,30 @@ async fn stop(
     if person_bound && let Some(there) = elsewhere(&app, &m, &id, &parts, Bytes::new()).await? {
         return Ok(there);
     }
-    let stopping = match app.tasks.current(&id).await? {
-        Some(task) => app.runtime.stop(&m.ws, &task).await?,
+    if !stop_answer(&app, &m.ws, &id).await? {
+        return Err(Error::Conflict("nothing is being answered".into()));
+    }
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Stops the answer being written in a session; `false` when nothing is being answered. What was said so far is kept.
+pub(crate) async fn stop_answer(app: &Shared, workspace: &str, id: &str) -> Result<bool> {
+    let stopping = match app.tasks.current(id).await? {
+        Some(task) => app.runtime.stop(workspace, &task).await?,
         None => Stopping::Over,
     };
     match stopping {
-        Stopping::Asked => {}
+        Stopping::Asked => Ok(true),
         Stopping::Stopped => {
             // Nobody works on it, so nobody else tells those who watch.
-            let live = app.lives.of(&id);
-            live.at(app.sessions.position(&id).await?, 0);
+            let live = app.lives.of(id);
+            live.at(app.sessions.position(id).await?, 0);
             let stopped = Event::Failed { reason: "stopped" };
             live.push(stopped.kind(), stopped.data());
+            Ok(true)
         }
-        Stopping::Over | Stopping::Unknown => {
-            return Err(Error::Conflict("nothing is being answered".into()));
-        }
+        Stopping::Over | Stopping::Unknown => Ok(false),
     }
-    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 pub(super) fn routes() -> Routes {

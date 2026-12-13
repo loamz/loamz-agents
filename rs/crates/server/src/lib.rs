@@ -1,5 +1,6 @@
 //! The Loamz Agents REST API.
 
+pub mod ag_ui;
 pub mod agents;
 pub mod approvals;
 pub mod audit;
@@ -8,6 +9,7 @@ pub mod budget;
 pub mod code;
 pub mod connections;
 pub mod console;
+pub mod deployments;
 pub mod erase;
 pub mod error;
 pub mod events;
@@ -55,6 +57,8 @@ pub fn routes() -> Routes {
         .merge(connections::routes())
         .merge(marketplace::routes())
         .merge(voice::routes())
+        .merge(deployments::routes())
+        .merge(ag_ui::routes())
 }
 
 /// The router, with the state it serves.
