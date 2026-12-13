@@ -7,12 +7,12 @@ use tokio::time::{sleep, sleep_until};
 
 use crate::{Ended, Executor, Halt, TaskError, Work, supervisor::Supervisor};
 
-/// Servers lost in a row while they held the same task: after this many it is the task that is at fault.
+/// Stop retrying a task after repeated losses of its host.
 const MAX_LOST: i64 = 3;
 
 /// Why a task did not come to its own end.
 enum Interruption {
-    /// It has to be closed, and this is what people are told.
+    /// Ask the executor to close the task with this public reason.
     GiveUp(&'static str),
     Task(TaskError),
 }
@@ -26,14 +26,14 @@ impl Supervisor {
             );
             return;
         };
-        let ended = if work.task.lost >= MAX_LOST {
+        let attempt = if work.task.lost >= MAX_LOST {
             Err(Interruption::GiveUp(
                 "the server was lost several times while it ran",
             ))
         } else {
             self.attempt(executor.as_ref(), work).await
         };
-        let ended = match ended {
+        let ended = match attempt {
             Ok(ended) => Ok(ended),
             Err(Interruption::GiveUp(why)) => executor.give_up(work, why).await,
             Err(Interruption::Task(error)) => Err(error),
@@ -68,7 +68,7 @@ impl Supervisor {
         }
     }
 
-    /// Closes the task as its executor says, or lets go of it.
+    /// A failed save leaves the task recoverable from its last checkpoint.
     pub(crate) async fn settle(&self, work: &Work, ended: Result<Ended, TaskError>) {
         let owned = &work.task.owned;
         let saved = match ended {

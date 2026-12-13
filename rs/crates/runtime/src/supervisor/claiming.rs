@@ -1,4 +1,5 @@
 //! Recover abandoned leases before distributing available slots among workspaces.
+
 use super::Supervisor;
 use crate::{Lane, Task, TaskError};
 use std::{

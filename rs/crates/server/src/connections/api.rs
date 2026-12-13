@@ -1,9 +1,5 @@
 //! The HTTP side of connections: reads requests, builds responses.
 
-use super::views::{
-    ConnectionList, ConnectionPartList, ConnectionToolList, ConnectionView, KindList,
-    connection_view,
-};
 use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
@@ -16,6 +12,10 @@ use utoipa::{IntoParams, OpenApi, ToSchema};
 use super::{
     LinkedConnection,
     service::{self, Draft},
+    views::{
+        ConnectionList, ConnectionPartList, ConnectionToolList, ConnectionView, KindList,
+        connection_view,
+    },
 };
 use crate::{
     auth::Caller,

@@ -1,5 +1,6 @@
 //! Reading a conversation for the model includes the provider's original
 //! messages. The transcript for people omits that private representation.
+
 use super::Sessions;
 use crate::DbError;
 use loamz_agents_kernel::{
@@ -7,7 +8,8 @@ use loamz_agents_kernel::{
     Standing, ToolCall,
 };
 use sqlx::{AnyConnection, AssertSqlSafe, Row, any::AnyRow};
-/// Adds something to the conversation. Only the server that holds the session's turn does, so no two take the same place.
+
+/// Only the turn owner may allocate a sequence number for this message.
 pub(super) async fn append_message(
     tx: &mut AnyConnection,
     session: &str,

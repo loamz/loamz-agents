@@ -11,6 +11,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+
 const DEFAULT_ROWS: u64 = 50;
 const MAX_ROWS: u64 = 200;
 /// How long Data holds the answer back for a statement that is nearly done.

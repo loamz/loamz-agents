@@ -165,6 +165,7 @@ impl PendingApproval {
         }
     }
 }
+
 impl Approvals {
     #[must_use]
     pub fn new(db: Db) -> Self {

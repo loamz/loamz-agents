@@ -1,5 +1,6 @@
 //! One supervisor per server process. Shutdown stops claims first, keeps leases
 //! alive while tasks save their progress, then hands remaining work back.
+
 mod claiming;
 mod heartbeat;
 

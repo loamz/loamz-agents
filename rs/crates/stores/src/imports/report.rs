@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+
 /// How many files left out, and how many read in part, a job names; the counts are of all of them.
 const MAX_NAMED: usize = 200;
 

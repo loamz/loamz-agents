@@ -1,6 +1,7 @@
 //! A lease can expire even while the executor is running. Stop local work
 //! on loss of ownership so another process can resume the last checkpoint.
-use super::{Supervisor, halt};
+
+use super::{Running, Supervisor, halt};
 use crate::{Halt, LEASE, Owned, TaskError};
 use std::{collections::HashMap, sync::Arc};
 use tokio::time::{Instant, sleep, timeout};
@@ -45,19 +46,7 @@ impl Supervisor {
             let Some(task) = running.get_mut(&id) else {
                 continue;
             };
-            match held.get(&id) {
-                Some((held, stop)) if *held == generation => {
-                    task.missed = 0;
-                    if *stop {
-                        halt(task, Halt::Stopped);
-                    }
-                }
-                // Once may be a task that is just ending.
-                _ => task.missed += 1,
-            }
-            if task.missed > 1 {
-                halt(task, Halt::Lost);
-            }
+            task.check_lease(generation, held.get(&id).copied());
         }
         self.release_failed_tasks().await?;
         self.close_abandoned_tasks().await
@@ -87,5 +76,48 @@ impl Supervisor {
             });
         }
         Ok(())
+    }
+}
+
+impl Running {
+    fn check_lease(&mut self, generation: i64, renewal: Option<(i64, bool)>) {
+        match renewal {
+            Some((renewed_generation, stop)) if renewed_generation == generation => {
+                self.missed = 0;
+                if stop {
+                    halt(self, Halt::Stopped);
+                }
+            }
+            // Once may be a task that is just ending.
+            _ => self.missed += 1,
+        }
+        if self.missed > 1 {
+            halt(self, Halt::Lost);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::watch;
+
+    #[test]
+    fn one_missed_renewal_is_tolerated_and_two_lose_the_lease() {
+        let (halt, signal) = watch::channel(None);
+        let mut task = Running {
+            generation: 1,
+            halt,
+            missed: 0,
+        };
+        task.check_lease(1, None);
+        assert_eq!(*signal.borrow(), None);
+        task.check_lease(1, Some((1, false)));
+        task.check_lease(1, Some((2, false)));
+        assert_eq!(*signal.borrow(), None);
+        task.check_lease(1, None);
+        assert_eq!(*signal.borrow(), Some(Halt::Lost));
+        task.check_lease(1, Some((1, true)));
+        assert_eq!(*signal.borrow(), Some(Halt::Lost));
     }
 }

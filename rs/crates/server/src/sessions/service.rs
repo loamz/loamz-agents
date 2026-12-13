@@ -18,7 +18,7 @@ pub(super) async fn create_chat(
     title: &str,
 ) -> Result<SessionRow> {
     match agent::check(app, member, agent).await {
-        // Whether there is such an agent that is not theirs to see is not told.
+        // Do not disclose whether the caller lacks access or the agent is missing.
         Err(Error::Conflict(_)) => return Err(Error::NotFound),
         checked => checked?,
     }
@@ -46,7 +46,7 @@ pub(super) async fn update(
     let reached = reachable(app, member, id, Need::Manage).await?;
     let person = &member.caller.subject;
     let changed = if let Some(agent) = &reached.always_on {
-        // An admin let its tools read data for the people it had then. Who else may reach it is an admin's decision too.
+        // Tool approval covers the previous audience. A non-admin cannot extend it.
         let audience_changes = audience.is_some_and(|new| new != agent.audience);
         if audience_changes && agent.approved_version > 0 && member.standing != Standing::Admin {
             app.sessions

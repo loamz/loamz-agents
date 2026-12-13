@@ -2,6 +2,8 @@
 //! job is one request and a server-sent event stream.
 
 mod embed;
+mod lines;
+use lines::Lines;
 mod send;
 mod wire;
 
@@ -17,8 +19,6 @@ use serde_json::Value;
 pub use embed::OpenAiEmbedder;
 use send::{FailureBody, Gate};
 
-/// The most that is read without the end of a line: a whole answer is repeated in the last one.
-const MAX_LINE: usize = 16 * 1024 * 1024;
 /// The most tool calls taken from one answer.
 const MAX_CALLS: usize = 32;
 
@@ -126,7 +126,7 @@ impl From<WireUsage> for Usage {
     }
 }
 
-/// An answer that was cut off or held back is not a success: nothing at all, or half a tool call, is no answer.
+/// A partial tool call cannot be dispatched, even if it contains valid JSON.
 fn unanswered(reason: Option<&str>, nothing_whole: bool) -> Option<&'static str> {
     match reason {
         Some("max_output_tokens") if nothing_whole => {
@@ -254,51 +254,6 @@ impl Model for OpenAi {
                 }
             }
         })
-    }
-}
-
-/// Puts the pieces of a stream together again. A piece can end anywhere, also in the middle of a letter, so only whole lines are read
-/// as text.
-#[derive(Default)]
-struct Lines {
-    bytes: Vec<u8>,
-    /// Where the next line begins.
-    line_start: usize,
-    /// How far was looked for its end.
-    search_from: usize,
-}
-
-impl Lines {
-    fn add(&mut self, piece: &[u8]) -> Result<(), ModelError> {
-        self.bytes.drain(..self.line_start);
-        self.search_from -= self.line_start;
-        self.line_start = 0;
-        if self.bytes.len() + piece.len() > MAX_LINE {
-            return Err(unreadable());
-        }
-        self.bytes.extend_from_slice(piece);
-        Ok(())
-    }
-
-    /// The next whole event, if there is one.
-    fn next(&mut self) -> Result<Option<Event>, ModelError> {
-        while let Some(end) = self.bytes[self.search_from..]
-            .iter()
-            .position(|b| *b == b'\n')
-        {
-            let line = &self.bytes[self.line_start..self.search_from + end];
-            let event = line
-                .trim_ascii()
-                .strip_prefix(b"data:")
-                .map(|data| serde_json::from_slice(data).map_err(|_| unreadable()));
-            self.search_from += end + 1;
-            self.line_start = self.search_from;
-            if let Some(event) = event {
-                return event.map(Some);
-            }
-        }
-        self.search_from = self.bytes.len();
-        Ok(None)
     }
 }
 

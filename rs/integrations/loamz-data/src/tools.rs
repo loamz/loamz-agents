@@ -8,6 +8,7 @@ use loamz_agents_kernel::{Answer, Rules, Tool, ToolError, ToolSpec};
 use query::{Query, query_spec};
 use serde_json::{Value, json};
 use std::sync::Arc;
+
 const LIST_TABLES: &str = "list_tables";
 const DESCRIBE_TABLE: &str = "describe_table";
 const QUERY: &str = "query";

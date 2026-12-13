@@ -22,14 +22,30 @@ pub struct Part {
 
 #[derive(Default)]
 struct Buffer {
-    /// Whether anybody has said yet at which place this begins.
-    began: bool,
+    /// The first checkpoint sets the lower bound for replay.
+    initialized: bool,
     parts: VecDeque<Part>,
     bytes: usize,
     /// The id of the newest part.
     last: i64,
-    /// The id of the newest part that is gone.
-    gone: i64,
+    /// Watchers before this position must reload durable history.
+    evicted_through: i64,
+}
+
+impl Buffer {
+    fn append(&mut self, kind: &'static str, data: Arc<str>) {
+        self.last += 1;
+        self.bytes += data.len();
+        let id = self.last;
+        self.parts.push_back(Part { id, kind, data });
+        while self.bytes > MAX_BYTES {
+            let Some(old) = self.parts.pop_front() else {
+                break;
+            };
+            self.bytes -= old.data.len();
+            self.evicted_through = old.id;
+        }
+    }
 }
 
 type Names = Mutex<HashMap<String, Weak<Live>>>;
@@ -47,24 +63,25 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Room for what happens between two saves, and for servers that take over in between.
-const PARTS: i64 = 1 << 16;
-const SERVERS: i64 = 1 << 4;
+const IDS_PER_GENERATION: i64 = 1 << 16;
+const GENERATIONS_PER_CHECKPOINT: i64 = 1 << 4;
 
 /// The last id that belongs to what was saved up to `position`: what is live comes after it.
 #[must_use]
 pub const fn saved_id(position: i64) -> i64 {
-    position * SERVERS * PARTS
+    position * GENERATIONS_PER_CHECKPOINT * IDS_PER_GENERATION
 }
 
 impl Live {
     /// Something was saved up to `position`, by the server that holds the task for the `generation`th time.
     pub fn at(&self, position: i64, generation: i64) {
-        let base = saved_id(position) + generation.clamp(0, SERVERS - 1) * PARTS;
+        let base = saved_id(position)
+            + generation.clamp(0, GENERATIONS_PER_CHECKPOINT - 1) * IDS_PER_GENERATION;
         let mut buffer = lock(&self.buffer);
-        if !buffer.began {
-            buffer.began = true;
+        if !buffer.initialized {
+            buffer.initialized = true;
             // What happened before was never here: whoever has not seen it reads what was saved.
-            buffer.gone = saved_id(position);
+            buffer.evicted_through = saved_id(position);
         }
         buffer.last = buffer.last.max(base);
     }
@@ -72,17 +89,7 @@ impl Live {
     pub fn push(&self, kind: &'static str, data: impl Into<Arc<str>>) {
         let data = data.into();
         let mut buffer = lock(&self.buffer);
-        buffer.last += 1;
-        buffer.bytes += data.len();
-        let id = buffer.last;
-        buffer.parts.push_back(Part { id, kind, data });
-        while buffer.bytes > MAX_BYTES {
-            let Some(old) = buffer.parts.pop_front() else {
-                break;
-            };
-            buffer.bytes -= old.data.len();
-            buffer.gone = old.id;
-        }
+        buffer.append(kind, data);
         drop(buffer);
         self.count.send_modify(|n| *n += 1);
     }
@@ -136,7 +143,7 @@ impl Watch {
     pub async fn next(&mut self) -> Seen {
         loop {
             self.count.borrow_and_update();
-            if let Some(seen) = self.look() {
+            if let Some(seen) = self.read_available() {
                 return seen;
             }
             // The sender is in `live`, which is held here: it cannot be gone.
@@ -144,10 +151,10 @@ impl Watch {
         }
     }
 
-    fn look(&mut self) -> Option<Seen> {
+    fn read_available(&mut self) -> Option<Seen> {
         let buffer = lock(&self.live.buffer);
-        if buffer.gone > self.seen {
-            self.seen = buffer.gone;
+        if buffer.evicted_through > self.seen {
+            self.seen = buffer.evicted_through;
             return Some(Seen::Behind);
         }
         let new: Vec<Part> = buffer
