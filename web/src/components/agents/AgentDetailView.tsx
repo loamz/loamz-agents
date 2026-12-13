@@ -78,6 +78,7 @@ export function AgentDetailView({ agentId }: { agentId: string }) {
       {testing && (
         <AgentPlayground
           key={[workspace, detail.id, detail.latest_version].join("/")}
+          name={detail.name}
           agentId={detail.id}
           version={detail.latest_version}
           close={() => setTesting(false)}
