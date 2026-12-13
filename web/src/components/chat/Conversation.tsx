@@ -73,11 +73,7 @@ export function Conversation({ sessionId, newConversation, title, onChanged, box
       {talk.loadError && <LoadError message={talk.loadError} retry={talk.retry} />}
       {agentError && <LoadError message={agentError} retry={retryAgent} />}
       <div className="min-h-0 flex-1">
-        {sessionId ? (
-          <Messages talk={talk} onOpenFile={(path) => void folder.download(path)} />
-        ) : (
-          newConversation?.welcome
-        )}
+        {sessionId ? <Messages talk={talk} onOpenFile={(path) => void folder.download(path)} /> : newConversation?.welcome}
       </div>
 
       <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">
