@@ -265,6 +265,31 @@ async fn a_stopped_run_stops_its_agents_and_its_questions() {
     flow.stage.runtime.close().await;
 }
 
+#[tokio::test]
+async fn triggers_made_in_the_same_moment_are_listed_in_the_order_they_were_made() {
+    let flow = Flow::new(Script::new(says), json!([agent("a", &[], "go")])).await;
+    let triggers = Triggers::new(flow.stage.db.clone());
+    let names: Vec<String> = (0..12).map(|n| format!("topic-{n}")).collect();
+    for name in &names {
+        let topic = Topic::new(name).expect("topic");
+        let new = NewTrigger {
+            workspace: "w1",
+            target: TriggerTarget::Workflow(&flow.workflow),
+            when: When::Topic(&topic),
+            message: "",
+            by: "ana",
+        };
+        triggers.add(&new).await.expect("sql").expect("trigger");
+    }
+    let listed = triggers
+        .of_workflow("w1", &flow.workflow.id)
+        .await
+        .expect("triggers");
+    let listed: Vec<_> = listed.iter().map(|t| t.topic.clone()).collect();
+    assert_eq!(listed, names);
+    flow.stage.runtime.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_event_is_heard_once_by_every_workflow_that_listens() {
     let steps = json!([agent("a", &[], "order {{ input.n }}")]);
