@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use loamz_agents_kernel::{Approval, ModelRequest, Recovery, Topic};
 use loamz_agents_stores::{
-    Audit, DecisionResult, Events, NewEvent, PublishResult, Run, SessionKind, StepRow, Workflow,
-    Workflows,
+    Audit, DecisionResult, Events, NewEvent, NewTrigger, PublishResult, Run, SessionKind, StepRow,
+    TriggerTarget, Triggers, When, Workflow, Workflows,
 };
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
@@ -271,10 +271,36 @@ async fn an_event_is_heard_once_by_every_workflow_that_listens() {
     let flow = Flow::new(Script::new(says), steps).await;
     let events = Events::new(flow.stage.db.clone());
     let topics = ["orders", "alerts"].map(|t| Topic::new(t).expect("topic"));
-    let set = flow.workflows.listen(&flow.workflow, &topics, "ana").await;
-    set.expect("listen");
-    let heard = flow.workflows.topics(&flow.workflow.id).await;
-    assert_eq!(heard.expect("topics"), ["alerts", "orders"]);
+    let triggers = Triggers::new(flow.stage.db.clone());
+    for topic in &topics {
+        let new = NewTrigger {
+            workspace: "w1",
+            target: TriggerTarget::Workflow(&flow.workflow),
+            when: When::Topic(topic),
+            message: "",
+            by: "ana",
+        };
+        triggers.add(&new).await.expect("sql").expect("trigger");
+    }
+    let heard = triggers
+        .of_workflow("w1", &flow.workflow.id)
+        .await
+        .expect("triggers");
+    let heard: Vec<_> = heard.iter().map(|t| t.topic.as_str()).collect();
+    assert_eq!(heard, ["orders", "alerts"]);
+    // A workflow starts on a topic only.
+    let daily = When::Schedule {
+        cron: "0 9 * * *",
+        zone: "UTC",
+    };
+    let new = NewTrigger {
+        workspace: "w1",
+        target: TriggerTarget::Workflow(&flow.workflow),
+        when: daily,
+        message: "",
+        by: "ana",
+    };
+    assert!(triggers.add(&new).await.expect("sql").is_err());
     let publish = |workspace, topic, id, person| {
         let (events, topic) = (&events, &topics[topic]);
         async move {

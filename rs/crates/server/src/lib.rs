@@ -28,6 +28,7 @@ pub mod startup;
 pub mod state;
 pub mod tools;
 pub mod topics;
+pub mod triggers;
 pub mod voice;
 pub mod web;
 pub mod work;
@@ -52,6 +53,7 @@ pub fn routes() -> Routes {
         .merge(erase::routes())
         .merge(identity::routes())
         .merge(topics::routes())
+        .merge(triggers::routes())
         .merge(knowledge::routes())
         .merge(mcp::routes())
         .merge(marketplace::routes())

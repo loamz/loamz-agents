@@ -1,24 +1,30 @@
-//! The HTTP side of conversations: start one, list them, read one, rename and delete.
+//! The HTTP side of sessions: conversations with a person, and always-on agents. Start one, list them, read one, change and delete.
 
 use axum::{
     Json,
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
 };
 use loamz_agents_kernel::Entry;
 use loamz_agents_runtime::saved_id;
 use loamz_agents_stores::{
-    Deletion, Doing, NewSession, PendingApproval, SessionKind, SessionRow, Talk,
+    AlwaysOn, AlwaysOnChange, Deletion, Doing, NewSession, PendingApproval, SessionKind,
+    SessionRow, Talk,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
-use super::{SessionPath, agent, elsewhere::own};
+use super::{
+    SessionPath,
+    access::{Need, reachable},
+    agent,
+    always_on::{self, AlwaysOnView, AudienceView},
+};
 use crate::{
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
-    member::Member,
+    member::{Member, Standing},
     state::Shared,
 };
 
@@ -32,34 +38,83 @@ struct WorkspacePath {
     ws: String,
 }
 
-/// A conversation with an agent.
+/// Whose a session is.
+#[derive(Clone, Copy, Default, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+enum SessionKindView {
+    #[default]
+    Chat, // A person's conversation
+    AlwaysOn, // An agent that works by itself
+}
+
+/// A conversation with an agent, or an always-on agent.
 #[derive(Serialize, ToSchema)]
 struct SessionView {
     id: String,
-    /// What was first said in it, until it is renamed.
+    kind: SessionKindView,
+    /// A conversation is called by what was first said in it, until it is renamed; an always-on agent by its name.
     title: String,
     /// The agent it talks to; empty for the plain assistant.
     agent_id: String,
+    /// For an always-on agent: how it is set up.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    always_on: Option<AlwaysOnView>,
     created_ms: i64,
     updated_ms: i64,
 }
 
-impl From<SessionRow> for SessionView {
-    fn from(row: SessionRow) -> Self {
+impl SessionView {
+    fn new(row: SessionRow, always_on: Option<&AlwaysOn>) -> Self {
+        let kind = match row.kind {
+            SessionKind::AlwaysOn => SessionKindView::AlwaysOn,
+            SessionKind::Chat | SessionKind::Step => SessionKindView::Chat,
+        };
         Self {
             id: row.id,
+            kind,
             title: row.title,
             agent_id: row.agent,
+            always_on: always_on.map(AlwaysOnView::from),
             created_ms: row.created_ms,
             updated_ms: row.updated_ms,
         }
     }
 }
 
+impl From<SessionRow> for SessionView {
+    fn from(row: SessionRow) -> Self {
+        Self::new(row, None)
+    }
+}
+
+impl From<&AlwaysOn> for SessionView {
+    fn from(agent: &AlwaysOn) -> Self {
+        let row = SessionRow {
+            id: agent.id.clone(),
+            agent: agent.agent.clone(),
+            key: String::new(),
+            kind: SessionKind::AlwaysOn,
+            owner: agent.owner.clone(),
+            title: agent.title.clone(),
+            created_ms: agent.created_ms,
+            updated_ms: agent.updated_ms,
+        };
+        Self::new(row, Some(agent))
+    }
+}
+
 #[derive(Serialize, ToSchema)]
 struct SessionList {
-    /// The person's conversations in the workspace, the one touched last first.
+    /// The person's conversations, the one touched last first; or the always-on agents they may reach, by name.
     items: Vec<SessionView>,
+}
+
+/// Which sessions to list.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct KindFilter {
+    /// `chat` (the default) or `always_on`.
+    kind: Option<SessionKindView>,
 }
 
 /// A tool the assistant asked for.
@@ -165,7 +220,7 @@ struct SessionDetail {
 }
 
 impl SessionDetail {
-    fn new(session: SessionRow, talk: Talk) -> Self {
+    fn new(session: SessionView, talk: Talk) -> Self {
         let Talk {
             said,
             unread,
@@ -183,7 +238,7 @@ impl SessionDetail {
         let said = said.into_iter().map(|e| MessageView::new(e, false));
         let unread = unread.into_iter().map(|e| MessageView::new(e, true));
         Self {
-            session: session.into(),
+            session,
             state,
             failure,
             asks: asks.into_iter().filter_map(AskView::new).collect(),
@@ -193,13 +248,18 @@ impl SessionDetail {
     }
 }
 
-/// What to start a conversation with. Both are optional.
+/// What to start a session with. For a conversation everything is optional; an always-on agent needs an agent and a title.
 #[derive(Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 struct NewSessionBody {
-    /// Left out, it is titled by what is first said in it.
+    /// `chat` (the default) or `always_on`.
+    kind: Option<SessionKindView>,
+    /// A conversation left without one is titled by what is first said in it. An always-on agent is called by it.
     title: Option<String>,
     /// An agent of the workspace to talk to; left out, the plain assistant.
     agent_id: Option<String>,
+    /// For an always-on agent: who may reach it. Left out, its owner and the admins.
+    audience: Option<AudienceView>,
 }
 
 pub(super) fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
@@ -209,7 +269,7 @@ pub(super) fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
 
 #[utoipa::path(
     post, path = "/api/v1/workspaces/{ws}/sessions", operation_id = "sessions_create", tag = "sessions", params(WorkspacePath), request_body(content = NewSessionBody, description = "Optional."),
-    summary = "Start a conversation, with the plain assistant or with an agent of the workspace.",
+    summary = "Start a conversation, with the plain assistant or with an agent of the workspace; or make an always-on agent.",
     responses(
         (status = 201, description = "The new, empty conversation.", body = SessionView),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
@@ -234,6 +294,17 @@ async fn create(
         )));
     }
     let agent = new.agent_id.unwrap_or_default();
+    if matches!(new.kind, Some(SessionKindView::AlwaysOn)) {
+        let id = always_on::create(&app, &m, &title, &agent, new.audience).await?;
+        let made = reachable(&app, &m, &id, Need::Read).await?;
+        let view = SessionView::new(made.session, made.always_on.as_ref());
+        return Ok((StatusCode::CREATED, Json(view)));
+    }
+    if new.audience.is_some() {
+        return Err(Error::Invalid(
+            "only an always-on agent has an audience".into(),
+        ));
+    }
     match agent::check(&app, &m, &agent).await {
         // Whether there is such an agent that is not theirs to see is not told.
         Err(Error::Conflict(_)) => return Err(Error::NotFound),
@@ -248,21 +319,32 @@ async fn create(
         title: &title,
     };
     let id = app.sessions.create(&new).await?;
-    let made = own(&app, &m, &id).await?;
-    Ok((StatusCode::CREATED, Json(made.into())))
+    let made = reachable(&app, &m, &id, Need::Read).await?;
+    Ok((StatusCode::CREATED, Json(made.session.into())))
 }
 
 #[utoipa::path(
-    get, path = "/api/v1/workspaces/{ws}/sessions", operation_id = "sessions_list", tag = "sessions", params(WorkspacePath),
-    summary = "The person's conversations in the workspace.",
+    get, path = "/api/v1/workspaces/{ws}/sessions", operation_id = "sessions_list", tag = "sessions", params(WorkspacePath, KindFilter),
+    summary = "The person's conversations in the workspace, or the always-on agents they may reach.",
     responses((status = 200, description = "The conversations.", body = SessionList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
-async fn list(State(app): State<Shared>, m: Member) -> Result<Json<SessionList>> {
-    let mine = Some(m.caller.subject.as_str());
-    let rows = app.sessions.list(&m.ws, SessionKind::Chat, mine).await?;
-    Ok(Json(SessionList {
-        items: rows.into_iter().map(SessionView::from).collect(),
-    }))
+async fn list(
+    State(app): State<Shared>,
+    m: Member,
+    Query(filter): Query<KindFilter>,
+) -> Result<Json<SessionList>> {
+    let items = match filter.kind.unwrap_or_default() {
+        SessionKindView::Chat => {
+            let mine = Some(m.caller.subject.as_str());
+            let rows = app.sessions.list(&m.ws, SessionKind::Chat, mine).await?;
+            rows.into_iter().map(SessionView::from).collect()
+        }
+        SessionKindView::AlwaysOn => {
+            let agents = always_on::visible(&app, &m).await?;
+            agents.iter().map(SessionView::from).collect()
+        }
+    };
+    Ok(Json(SessionList { items }))
 }
 
 #[utoipa::path(
@@ -275,43 +357,75 @@ async fn get(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<SessionDetail>> {
-    let session = own(&app, &m, &id).await?;
+    let reached = reachable(&app, &m, &id, Need::Read).await?;
+    let view = SessionView::new(reached.session, reached.always_on.as_ref());
     let talk = app.sessions.talk(&m.ws, &id).await?;
-    Ok(Json(SessionDetail::new(session, talk)))
+    Ok(Json(SessionDetail::new(view, talk)))
 }
 
-/// What to rename a conversation to.
+/// What to change; what is left out stays. A conversation has only a title.
 #[derive(Deserialize, ToSchema)]
-struct Rename {
-    /// The new title: not empty, at most 200 characters.
-    title: String,
+#[serde(deny_unknown_fields)]
+struct SessionChange {
+    /// Not empty, at most 200 characters.
+    title: Option<String>,
+    /// Always-on agents only.
+    audience: Option<AudienceView>,
+    /// Always-on agents only: switched off, nothing wakes it and the answer under way stops.
+    paused: Option<bool>,
 }
 
 #[utoipa::path(
-    patch, path = "/api/v1/workspaces/{ws}/sessions/{id}", operation_id = "sessions_rename", tag = "sessions", params(SessionPath), request_body = Rename,
-    summary = "Renames a conversation.",
+    patch, path = "/api/v1/workspaces/{ws}/sessions/{id}", operation_id = "sessions_update", tag = "sessions", params(SessionPath), request_body = SessionChange,
+    summary = "Rename a conversation, or change an always-on agent: its name, audience, and whether it is switched on.",
+    description = "An always-on agent is changed by its owner and the admins. When anyone but an admin changes who may reach it, its tools are taken back until an admin allows them again.",
     responses(
-        (status = 204, description = "Renamed."),
-        (status = 400, description = "The title is empty or too long.", body = Problem, content_type = "application/problem+json"),
+        (status = 204, description = "Changed."),
+        (status = 400, description = "The title is empty or too long, or a conversation was given more than a title.", body = Problem, content_type = "application/problem+json"),
         Unauthorized,
-        (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json")
+        (status = 404, description = "It is not the person's to change, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
 )]
-async fn rename(
+async fn update(
     State(app): State<Shared>,
     m: Member,
     Path((_, id)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<StatusCode> {
-    let title = parse::<Rename>(&body)?.title;
-    let title = title.trim();
-    if title.is_empty() || title.chars().count() > MAX_TITLE {
+    let change = parse::<SessionChange>(&body)?;
+    let title = change.title.as_deref().map(str::trim);
+    if title.is_some_and(|t| t.is_empty() || t.chars().count() > MAX_TITLE) {
         return Err(Error::Invalid(format!(
             "a title is 1 to {MAX_TITLE} characters"
         )));
     }
+    let reached = reachable(&app, &m, &id, Need::Manage).await?;
     let person = &m.caller.subject;
-    if app.sessions.rename(&m.ws, person, &id, title).await? {
+    let changed = if let Some(agent) = &reached.always_on {
+        let audience = change.audience.map(Into::into);
+        // An admin let its tools read data for the people it had then. Who else may reach it is an admin's decision too.
+        let audience_changes = audience.is_some_and(|new| new != agent.audience);
+        if audience_changes && agent.approved_version > 0 && m.standing != Standing::Admin {
+            app.sessions.approve_tools(&m.ws, &id, 0, person).await?;
+        }
+        let settings = AlwaysOnChange {
+            title,
+            audience,
+            paused: change.paused,
+        };
+        app.sessions
+            .change_always_on(&m.ws, &id, &settings, person)
+            .await?
+    } else {
+        if change.audience.is_some() || change.paused.is_some() {
+            return Err(Error::Invalid("a conversation has only a title".into()));
+        }
+        let Some(title) = title else {
+            return Ok(StatusCode::NO_CONTENT);
+        };
+        app.sessions.rename(&m.ws, person, &id, title).await?
+    };
+    if changed {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Error::NotFound)
@@ -320,7 +434,7 @@ async fn rename(
 
 #[utoipa::path(
     delete, path = "/api/v1/workspaces/{ws}/sessions/{id}", operation_id = "sessions_delete", tag = "sessions", params(SessionPath),
-    summary = "Deletes a conversation: what was said, and the files it made. The tokens it used stay counted.",
+    summary = "Deletes a conversation or an always-on agent: what was said, its triggers, and the files it made. The tokens it used stay counted.",
     responses(
         (status = 204, description = "Deleted."),
         Unauthorized,
@@ -333,7 +447,14 @@ async fn delete(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    match app.sessions.delete(&m.ws, &m.caller.subject, &id).await? {
+    let reached = reachable(&app, &m, &id, Need::Manage).await?;
+    let person = &m.caller.subject;
+    let deleted = if reached.always_on.is_some() {
+        app.sessions.delete_always_on(&m.ws, &id, person).await?
+    } else {
+        app.sessions.delete(&m.ws, person, &id).await?
+    };
+    match deleted {
         Deletion::Done => {
             crate::code::forget(&app, &m.ws, &id).await?;
             Ok(StatusCode::NO_CONTENT)
@@ -350,10 +471,10 @@ pub(super) fn routes() -> Routes {
         .get("/api/v1/workspaces/{ws}/sessions", list)
         .post("/api/v1/workspaces/{ws}/sessions", create)
         .get("/api/v1/workspaces/{ws}/sessions/{id}", get)
-        .patch("/api/v1/workspaces/{ws}/sessions/{id}", rename)
+        .patch("/api/v1/workspaces/{ws}/sessions/{id}", update)
         .delete("/api/v1/workspaces/{ws}/sessions/{id}", delete)
 }
 
 #[derive(OpenApi)]
-#[openapi(paths(create, list, get, rename, delete), components(schemas(Problem)))]
+#[openapi(paths(create, list, get, update, delete), components(schemas(Problem)))]
 pub(super) struct Doc;

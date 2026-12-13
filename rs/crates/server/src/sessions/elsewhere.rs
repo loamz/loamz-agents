@@ -9,12 +9,7 @@ use axum::{
     response::Response,
 };
 
-use super::SessionRow;
-use crate::{
-    error::{Error, Result},
-    member::Member,
-    state::Shared,
-};
+use crate::{error::Result, member::Member, state::Shared};
 
 /// Says that a request was passed on, so it is not passed on again.
 const PASSED: HeaderName = HeaderName::from_static("loamz-passed-on");
@@ -108,12 +103,4 @@ pub(crate) async fn elsewhere(
     }
     app.sign_ins.keep(&m.caller);
     Ok(None)
-}
-
-/// The conversation, if it is the person's.
-pub(super) async fn own(app: &Shared, m: &Member, session: &str) -> Result<SessionRow> {
-    app.sessions
-        .chat(&m.ws, &m.caller.subject, session)
-        .await?
-        .ok_or(Error::NotFound)
 }

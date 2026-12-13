@@ -1,11 +1,8 @@
-//! Workflows, their versions and what starts them. What a run does is in `runs` and `steps`.
+//! Workflows and their versions. What a run does is in `runs` and `steps`; what starts one is in `triggers`.
 
 mod runs;
 mod steps;
 
-use std::collections::BTreeSet;
-
-use loamz_agents_kernel::Topic;
 use sqlx::Row;
 
 pub use runs::{Run, StepRow};
@@ -203,43 +200,6 @@ impl Workflows {
             .execute(&mut *tx)
             .await?;
         audit::record(&mut tx, now_ms(), by, "workflow.delete", &w.id, &w.name).await?;
-        tx.commit().await?;
-        Ok(())
-    }
-
-    /// The topics whose events start the workflow, by name.
-    pub async fn topics(&self, workflow: &str) -> Result<Vec<String>, DbError> {
-        sqlx::query("SELECT topic FROM triggers WHERE workflow_id = $1 ORDER BY topic")
-            .bind(workflow)
-            .fetch_all(self.db.pool())
-            .await?
-            .iter()
-            .map(|row| Ok(row.try_get("topic")?))
-            .collect()
-    }
-
-    /// Sets which topics start the workflow, and no others.
-    pub async fn listen(&self, w: &Workflow, topics: &[Topic], by: &str) -> Result<(), DbError> {
-        let now = now_ms();
-        let mut tx = self.db.change(&w.workspace).await?;
-        sqlx::query("DELETE FROM triggers WHERE workflow_id = $1")
-            .bind(&w.id)
-            .execute(&mut *tx)
-            .await?;
-        let topics: BTreeSet<&str> = topics.iter().map(Topic::name).collect();
-        for topic in &topics {
-            sqlx::query("INSERT INTO triggers (id, workspace, workflow_id, topic, cron, zone, body, created_by, created_ms) VALUES ($1, $2, $3, $4, '', '', '', $5, $6)")
-                .bind(new_id())
-                .bind(&w.workspace)
-                .bind(&w.id)
-                .bind(*topic)
-                .bind(by)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-        }
-        let detail = topics.into_iter().collect::<Vec<_>>().join(",");
-        audit::record(&mut tx, now, by, "workflow.listen", &w.id, &detail).await?;
         tx.commit().await?;
         Ok(())
     }

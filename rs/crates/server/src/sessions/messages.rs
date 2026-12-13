@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use super::{
-    SessionPath, agent, attach,
-    elsewhere::{elsewhere, own},
+    SessionPath,
+    access::{Need, reachable},
+    agent, attach,
+    elsewhere::elsewhere,
 };
 use crate::{
     error::{Error, Result},
@@ -84,12 +86,13 @@ async fn send(
     if sent_as.is_empty() || sent_as.len() > MAX_ID {
         return Err(Error::Invalid(format!("an id is 1 to {MAX_ID} bytes")));
     }
-    let session = own(&app, &m, &id).await?;
-    if let Some(there) = elsewhere(&app, &m, &id, &parts, body).await? {
+    let reached = reachable(&app, &m, &id, Need::Read).await?;
+    let person_bound = reached.always_on.is_none();
+    if person_bound && let Some(there) = elsewhere(&app, &m, &id, &parts, body).await? {
         return Ok(there);
     }
     // Better said now than as a failed answer.
-    agent::check(&app, &m, &session.agent).await?;
+    agent::check(&app, &m, &reached.session.agent).await?;
     if let Some(window) = app.budgets.exhausted(&m.ws).await? {
         return Err(Error::Exhausted(window.used_up()));
     }
@@ -129,8 +132,9 @@ async fn stop(
     Path((_, id)): Path<(String, String)>,
     parts: Parts,
 ) -> Result<Response> {
-    own(&app, &m, &id).await?;
-    if let Some(there) = elsewhere(&app, &m, &id, &parts, Bytes::new()).await? {
+    let reached = reachable(&app, &m, &id, Need::Read).await?;
+    let person_bound = reached.always_on.is_none();
+    if person_bound && let Some(there) = elsewhere(&app, &m, &id, &parts, Bytes::new()).await? {
         return Ok(there);
     }
     let stopping = match app.tasks.current(&id).await? {

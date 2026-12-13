@@ -649,10 +649,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The person's conversations in the workspace. */
+        /** The person's conversations in the workspace, or the always-on agents they may reach. */
         get: operations["sessions_list"];
         put?: never;
-        /** Start a conversation, with the plain assistant or with an agent of the workspace. */
+        /** Start a conversation, with the plain assistant or with an agent of the workspace; or make an always-on agent. */
         post: operations["sessions_create"];
         delete?: never;
         options?: never;
@@ -671,12 +671,15 @@ export interface paths {
         get: operations["sessions_get"];
         put?: never;
         post?: never;
-        /** Deletes a conversation: what was said, and the files it made. The tokens it used stay counted. */
+        /** Deletes a conversation or an always-on agent: what was said, its triggers, and the files it made. The tokens it used stay counted. */
         delete: operations["sessions_delete"];
         options?: never;
         head?: never;
-        /** Renames a conversation. */
-        patch: operations["sessions_rename"];
+        /**
+         * Rename a conversation, or change an always-on agent: its name, audience, and whether it is switched on.
+         * @description An always-on agent is changed by its owner and the admins. When anyone but an admin changes who may reach it, its tools are taken back until an admin allows them again.
+         */
+        patch: operations["sessions_update"];
         trace?: never;
     };
     "/api/v1/workspaces/{ws}/sessions/{id}/live": {
@@ -734,6 +737,27 @@ export interface paths {
          */
         post: operations["sessions_stop"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/sessions/{id}/tool-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Let one version of an always-on agent use its tools, reading as the workspace's workflow identity. Admins only.
+         * @description Without this an always-on agent has only the tools for its own session (wake_me, write_notes) and for asking other agents.
+         */
+        put: operations["sessions_approve_tools"];
+        post?: never;
+        /** Take an always-on agent's tools away again. Admins only. */
+        delete: operations["sessions_withdraw_tools"];
         options?: never;
         head?: never;
         patch?: never;
@@ -862,9 +886,47 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish a message to a topic. Every workflow that listens to it starts a run. */
+        /** Publish a message to a topic. Every always-on agent and workflow with a trigger on it hears it. */
         post: operations["topics_publish"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What wakes an always-on agent, or what starts a workflow. */
+        get: operations["triggers_list"];
+        put?: never;
+        /**
+         * Wake an always-on agent on a schedule or a topic, or start a workflow on a topic.
+         * @description A schedule counts from now: times missed while no server ran are not made up for. A workflow starts only on a topic.
+         */
+        post: operations["triggers_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/triggers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop a trigger. A schedule's next time is forgotten. */
+        delete: operations["triggers_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1011,24 +1073,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{ws}/workflows/{id}/triggers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The topics that start this workflow. */
-        get: operations["workflows_triggers_get"];
-        /** Set the topics that start this workflow, replacing the list. Only the person who made it. */
-        put: operations["workflows_triggers_set"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access": {
         parameters: {
             query?: never;
@@ -1104,6 +1148,20 @@ export interface components {
             /** Format: int64 */
             updated_ms: number;
         };
+        /** @description How an always-on agent is set up. */
+        AlwaysOnView: {
+            audience: components["schemas"]["AudienceView"];
+            owner: string;
+            /** @description Switched off: nothing wakes it, and what would have woken it waits. */
+            paused: boolean;
+            tools_approved_by?: string | null;
+            /**
+             * Format: int64
+             * @description The agent version an admin let use its tools, as the workspace's identity; left out when none, and then it has only the tools
+             *     for its own session and for asking other agents.
+             */
+            tools_approved_version?: number | null;
+        };
         /** @description A question that waits for an answer. It is asked in a conversation or in a step of a workflow run. */
         Approval: {
             call?: components["schemas"]["ApprovalCall"] | null;
@@ -1144,6 +1202,11 @@ export interface components {
             question: string;
             tool: string;
         };
+        /**
+         * @description Who may write to an always-on agent, read what it says, and ask it something.
+         * @enum {string}
+         */
+        AudienceView: "owner" | "workspace";
         /**
          * Format: binary
          * @description Raw bytes in a request or answer (a file, a recording, speech): described as a binary string, so generated clients send and
@@ -1474,15 +1537,27 @@ export interface components {
             model?: string | null;
             voice?: string | null;
         };
-        /** @description What to start a conversation with. Both are optional. */
+        /** @description What to start a session with. For a conversation everything is optional; an always-on agent needs an agent and a title. */
         NewSessionBody: {
             /** @description An agent of the workspace to talk to; left out, the plain assistant. */
             agent_id?: string | null;
-            /** @description Left out, it is titled by what is first said in it. */
+            audience?: components["schemas"]["AudienceView"] | null;
+            kind?: components["schemas"]["SessionKindView"] | null;
+            /** @description A conversation left without one is titled by what is first said in it. An always-on agent is called by it. */
             title?: string | null;
         };
         NewSpace: {
             name: string;
+        };
+        /** @description Name what it starts (one of the two) and when (one of the two). */
+        NewTriggerBody: {
+            always_on_agent_id?: string | null;
+            /** @description What the agent is told when its schedule comes, at most 2000 characters. */
+            message?: string;
+            schedule?: components["schemas"]["ScheduleView"] | null;
+            /** @description Every message published to this topic wakes the agent or starts a run. */
+            topic?: string | null;
+            workflow_id?: string | null;
         };
         NewVersion: {
             definition: components["schemas"]["WorkflowDefinition"];
@@ -1570,11 +1645,6 @@ export interface components {
             expires_at: number;
             model: string;
         };
-        /** @description What to rename a conversation to. */
-        Rename: {
-            /** @description The new title: not empty, at most 200 characters. */
-            title: string;
-        };
         RunList: {
             /** @description The person's runs, newest first. */
             items: components["schemas"]["RunView"][];
@@ -1608,6 +1678,19 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        /** @description Five cron fields (`0 9 * * 1-5`), read in a time zone (`Europe/Berlin`). */
+        ScheduleView: {
+            cron: string;
+            zone: string;
+        };
+        /** @description What to change; what is left out stays. A conversation has only a title. */
+        SessionChange: {
+            audience?: components["schemas"]["AudienceView"] | null;
+            /** @description Always-on agents only: switched off, nothing wakes it and the answer under way stops. */
+            paused?: boolean | null;
+            /** @description Not empty, at most 200 characters. */
+            title?: string | null;
+        };
         /** @description A conversation and everything said in it. */
         SessionDetail: components["schemas"]["SessionView"] & {
             asks: components["schemas"]["AskView"][];
@@ -1620,8 +1703,13 @@ export interface components {
             messages: components["schemas"]["MessageView"][];
             state: components["schemas"]["SessionState"];
         };
+        /**
+         * @description Whose a session is.
+         * @enum {string}
+         */
+        SessionKindView: "chat" | "always_on";
         SessionList: {
-            /** @description The person's conversations in the workspace, the one touched last first. */
+            /** @description The person's conversations, the one touched last first; or the always-on agents they may reach, by name. */
             items: components["schemas"]["SessionView"][];
         };
         /**
@@ -1629,14 +1717,16 @@ export interface components {
          * @enum {string}
          */
         SessionState: "idle" | "queued" | "working" | "waiting" | "failed";
-        /** @description A conversation with an agent. */
+        /** @description A conversation with an agent, or an always-on agent. */
         SessionView: {
             /** @description The agent it talks to; empty for the plain assistant. */
             agent_id: string;
+            always_on?: components["schemas"]["AlwaysOnView"] | null;
             /** Format: int64 */
             created_ms: number;
             id: string;
-            /** @description What was first said in it, until it is renamed. */
+            kind: components["schemas"]["SessionKindView"];
+            /** @description A conversation is called by what was first said in it, until it is renamed; an always-on agent by its name. */
             title: string;
             /** Format: int64 */
             updated_ms: number;
@@ -1784,6 +1874,14 @@ export interface components {
             /** @enum {string} */
             type: "session.changed";
         };
+        /** @description Which version may use its tools. */
+        ToolAccess: {
+            /**
+             * Format: int64
+             * @description A version of the agent; from then on that version runs, until this is changed or taken back.
+             */
+            version: number;
+        };
         /** @description A tool the assistant asked for. */
         ToolCallView: {
             arguments: unknown;
@@ -1807,9 +1905,20 @@ export interface components {
         Transcript: {
             text: string;
         };
-        Triggers: {
-            /** @description The topics whose messages start a run of the workflow. */
-            topics: string[];
+        TriggerList: {
+            items: components["schemas"]["TriggerView"][];
+        };
+        TriggerView: {
+            always_on_agent_id?: string | null;
+            created_by: string;
+            /** Format: int64 */
+            created_ms: number;
+            id: string;
+            /** @description What the agent is told when its schedule comes. */
+            message: string;
+            schedule?: components["schemas"]["ScheduleView"] | null;
+            topic?: string | null;
+            workflow_id?: string | null;
         };
         /** @enum {string} */
         Trust: "verified" | "publisher" | "community";
@@ -4124,7 +4233,10 @@ export interface operations {
     };
     sessions_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description `chat` (the default) or `always_on`. */
+                kind?: components["schemas"]["SessionKindView"];
+            };
             header?: never;
             path: {
                 ws: string;
@@ -4307,7 +4419,7 @@ export interface operations {
             };
         };
     };
-    sessions_rename: {
+    sessions_update: {
         parameters: {
             query?: never;
             header?: never;
@@ -4320,18 +4432,18 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Rename"];
+                "application/json": components["schemas"]["SessionChange"];
             };
         };
         responses: {
-            /** @description Renamed. */
+            /** @description Changed. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description The title is empty or too long. */
+            /** @description The title is empty or too long, or a conversation was given more than a title. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4349,7 +4461,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description It is not the person's, or does not exist. */
+            /** @description It is not the person's to change, or does not exist. */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4521,6 +4633,108 @@ export interface operations {
             };
             /** @description Nothing is being answered. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_approve_tools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The conversation's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolAccess"];
+            };
+        };
+        responses: {
+            /** @description Approved. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller is not an admin, or there is no such version. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such always-on agent for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_withdraw_tools: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The conversation's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller is not an admin. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such always-on agent for the person. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4995,6 +5209,159 @@ export interface operations {
             };
             /** @description Too much is waiting in the workspace; send it again later. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    triggers_list: {
+        parameters: {
+            query?: {
+                always_on_agent_id?: string;
+                workflow_id?: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The triggers, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerList"];
+                };
+            };
+            /** @description Neither or both were named. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not visible to the person, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    triggers_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTriggerBody"];
+            };
+        };
+        responses: {
+            /** @description The trigger. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriggerView"];
+                };
+            };
+            /** @description The body is not valid, the schedule cannot be read, there are too many, or it is not the caller's to change. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The agent or workflow is not visible to the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    triggers_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It is not the caller's to change. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such trigger for the person. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5631,103 +5998,6 @@ export interface operations {
             };
             /** @description The workflow is not published. */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    workflows_triggers_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-                /** @description The workflow's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The topics. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Triggers"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is not visible to the person, or does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    workflows_triggers_set: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-                /** @description The workflow's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Triggers"];
-            };
-        };
-        responses: {
-            /** @description The topics now. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Triggers"];
-                };
-            };
-            /** @description A topic is not valid, there are too many, or the workflow is not the caller's. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is not visible to the person, or does not exist. */
-            404: {
                 headers: {
                     [name: string]: unknown;
                 };

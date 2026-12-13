@@ -8,7 +8,7 @@ use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder, OpenAiVoice, Vo
 use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
 use loamz_agents_stores::{
     Agents, Approvals, Audit, Budgets, Connections, Db, DbError, Directory, Eraser, Events, Feed,
-    Identities, Imports, Installs, Knowledge, Sessions, Skills, Tasks, Workflows,
+    Identities, Imports, Installs, Knowledge, Sessions, Skills, Tasks, Triggers, Workflows,
 };
 use loamz_sandbox::HttpCodeRunner;
 use tokio::signal::unix::{SignalKind, signal};
@@ -254,6 +254,7 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
         agents: Agents::new(db.clone()),
         approvals: Approvals::new(db.clone()),
         audit: Audit::new(db.clone()),
+        triggers: Triggers::new(db.clone()),
         workflows: Workflows::new(db),
         code: code(settings, platform.uploads().cloned()).await?,
         platform,

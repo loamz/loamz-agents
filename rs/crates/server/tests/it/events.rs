@@ -82,13 +82,13 @@ async fn a_data_event_starts_the_listening_workflow_once_and_is_read_as_the_work
     .await;
     let set = s
         .call(
-            "PUT",
-            &format!("{BASE}/workflows/{workflow}/triggers"),
+            "POST",
+            &format!("{BASE}/triggers"),
             Some(&ana),
-            Some(json!({"topics": ["data.table.committed"]})),
+            Some(json!({"workflow_id": workflow, "topic": "data.table.committed"})),
         )
         .await;
-    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
+    assert_eq!(set.status, StatusCode::CREATED, "{}", set.body);
 
     // A person cannot say that Data said something.
     let faked = s

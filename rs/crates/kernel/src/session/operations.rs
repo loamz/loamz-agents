@@ -2,7 +2,7 @@
 
 use crate::{
     model::{Message, ToolCall},
-    tool::{Later, Recovery, ToolOutput},
+    tool::{AgentRequest, Later, Recovery, ToolOutput},
 };
 
 /// Status of an outstanding operation. A result removes it from the open list.
@@ -85,6 +85,7 @@ pub struct Answered {
     pub failed: bool,
     pub wake: Option<Later>,
     pub notes: Option<String>,
+    pub request: Option<AgentRequest>,
 }
 
 impl Answered {

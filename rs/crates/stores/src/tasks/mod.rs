@@ -15,7 +15,7 @@ pub(crate) use hold::{Held, Progress, hold};
 
 #[cfg(feature = "postgres")]
 use crate::db::{CHANNEL, Engine, STOP};
-use crate::{Db, DbError, clock::new_id};
+use crate::{Db, DbError, clock::new_id, sessions::PAUSED_DUE_MS};
 
 pub(crate) const LEASE_MS: u128 = LEASE.as_millis();
 
@@ -47,6 +47,7 @@ pub(crate) fn failed(error: impl Into<DbError>) -> TaskError {
 }
 
 /// Queues a task. A line has one queued task at most: when there is one already, it keeps its place and comes no later than this one.
+/// The turn of an always-on agent that is switched off waits until it is switched on.
 pub(crate) async fn queue(
     db: &Db,
     tx: &mut AnyConnection,
@@ -57,7 +58,9 @@ pub(crate) async fn queue(
     let now = db.engine.now();
     let row = sqlx::query(AssertSqlSafe(format!(
         "INSERT INTO tasks (id, workspace, kind, subject, line, lane, state, generation, server, lease_ms, due_ms, stop, lost, person, bound, pinned, reason, created_ms, started_ms, finished_ms) \
-         VALUES ($1, $2, $3, $4, $5, $6, 'queued', 0, '', 0, COALESCE($7, {now}), 0, 0, $8, $9, $10, '', {now}, 0, 0) \
+         VALUES ($1, $2, $3, $4, $5, $6, 'queued', 0, '', 0, \
+           CASE WHEN EXISTS (SELECT 1 FROM sessions s WHERE s.id = $4 AND s.paused = 1) THEN {PAUSED_DUE_MS} ELSE COALESCE($7, {now}) END, \
+           0, 0, $8, $9, $10, '', {now}, 0, 0) \
          ON CONFLICT (line) WHERE state = 'queued' DO UPDATE SET \
          due_ms = CASE WHEN excluded.due_ms < tasks.due_ms THEN excluded.due_ms ELSE tasks.due_ms END, person = excluded.person, bound = excluded.bound \
          RETURNING id"

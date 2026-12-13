@@ -187,6 +187,23 @@ impl Sessions {
         if self.chat(workspace, owner, id).await?.is_none() {
             return Ok(Deletion::NotFound);
         }
+        self.remove(workspace, id, owner).await
+    }
+
+    /// Deletes an always-on agent, as `delete` does a conversation. Whether `by` may is the caller's to check.
+    pub async fn delete_always_on(
+        &self,
+        workspace: &str,
+        id: &str,
+        by: &str,
+    ) -> Result<Deletion, DbError> {
+        if self.always_on_agent(workspace, id).await?.is_none() {
+            return Ok(Deletion::NotFound);
+        }
+        self.remove(workspace, id, by).await
+    }
+
+    async fn remove(&self, workspace: &str, id: &str, by: &str) -> Result<Deletion, DbError> {
         let mut tx = self.db.pool().begin().await?;
         let running =
             sqlx::query("UPDATE tasks SET stop = 1 WHERE line = $1 AND state = 'running'")
@@ -210,7 +227,7 @@ impl Sessions {
             .execute(&mut *tx)
             .await?;
         let mut tx = crate::Db::lock(tx, workspace).await?;
-        audit::record(&mut tx, now_ms(), owner, "session.delete", id, "").await?;
+        audit::record(&mut tx, now_ms(), by, "session.delete", id, "").await?;
         tx.commit().await?;
         Ok(Deletion::Done)
     }

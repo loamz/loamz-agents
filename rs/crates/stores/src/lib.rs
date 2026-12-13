@@ -19,6 +19,7 @@ mod knowledge;
 mod sessions;
 mod skills;
 mod tasks;
+mod triggers;
 mod workflows;
 
 pub use agents::{Agent, AgentVersion, Agents, NewVersion, Saved};
@@ -40,9 +41,10 @@ pub use imports::{
 pub use installs::{Install, Installs};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use sessions::{
-    Deletion, Doing, MAX_WAITING, NewMessage, NewSession, Sent, SessionKind, SessionRow, Sessions,
-    Talk, Trigger, When,
+    AlwaysOn, AlwaysOnChange, Audience, Deletion, Doing, MAX_REQUEST_DEPTH, MAX_WAITING,
+    NewMessage, NewSession, Sent, SessionKind, SessionRow, Sessions, Talk,
 };
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use tasks::{NewTask, Tasks};
+pub use triggers::{NewTrigger, Trigger, TriggerTarget, Triggers, When};
 pub use workflows::{Run, StepRow, Workflow, WorkflowVersion, Workflows};

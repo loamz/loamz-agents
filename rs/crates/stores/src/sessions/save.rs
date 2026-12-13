@@ -3,13 +3,14 @@
 
 use async_trait::async_trait;
 use loamz_agents_kernel::{
-    Closed, Conversation, Message, Next, Saved, SessionStore, Step, Then, Todo, Unread,
+    AgentRequest, Closed, Conversation, Message, Next, Saved, SessionStore, Step, Then, Todo,
+    Unread,
 };
 use loamz_agents_runtime::{End, Lane, Owned, State, TaskError};
-use sqlx::{Any, Row, Transaction};
+use sqlx::{Any, AnyConnection, Row, Transaction};
 
 use super::{
-    Sessions, turn,
+    Sessions, requests, turn,
     writer::{Writer, used},
 };
 use crate::{
@@ -29,6 +30,9 @@ async fn finish_turn(
     how: &End,
 ) -> Result<State, TaskError> {
     let state = end(db, change, owned, how).await?;
+    requests::reply_to_requests(db, change, held, (state, how.reason()))
+        .await
+        .map_err(failed)?;
     let due: Option<i64> =
         sqlx::query("SELECT MIN(due_ms) AS due FROM wakes WHERE session_id = $1 AND taken_ms = 0")
             .bind(&held.subject)
@@ -65,6 +69,48 @@ async fn finish_turn(
     Ok(state)
 }
 
+/// A save's transaction, before or after it took the workspace lock. What reaches another session needs the lock, so that two turns that
+/// reach each other at the same moment lock in the same order: each its own task first, then the workspace.
+enum SaveTransaction {
+    Plain(Transaction<'static, Any>),
+    Locked(Change),
+}
+
+impl SaveTransaction {
+    fn connection(&mut self) -> &mut AnyConnection {
+        match self {
+            Self::Plain(tx) => tx,
+            Self::Locked(change) => change,
+        }
+    }
+
+    async fn locked(self, workspace: &str) -> Result<Change, sqlx::Error> {
+        match self {
+            Self::Plain(tx) => Db::lock(tx, workspace).await,
+            Self::Locked(change) => Ok(change),
+        }
+    }
+
+    async fn commit(self) -> Result<(), sqlx::Error> {
+        match self {
+            Self::Plain(tx) => tx.commit().await,
+            Self::Locked(change) => change.commit().await,
+        }
+    }
+}
+
+/// What the tools of this step asked other agents, with the operation that asked.
+fn agent_requests_in(step: &Step) -> Vec<(&str, &AgentRequest)> {
+    let Step::Answered(answers) = step else {
+        return Vec::new();
+    };
+    let requests = answers.iter().filter_map(|answered| {
+        let request = answered.request.as_ref()?;
+        Some((answered.operation.as_str(), request))
+    });
+    requests.collect()
+}
+
 impl Sessions {
     async fn begin(
         &self,
@@ -89,14 +135,31 @@ impl SessionStore for Sessions {
             used: used(step),
             reserve,
         };
-        let (mut tx, held) = self.begin(owned, progress).await?;
-        let mut writer = Writer::new(self.db.engine, &mut tx, &held, &owned.id)
+        let (tx, held) = self.begin(owned, progress).await?;
+        let agent_requests = agent_requests_in(step);
+        let mut transaction = if agent_requests.is_empty() {
+            SaveTransaction::Plain(tx)
+        } else {
+            SaveTransaction::Locked(Db::lock(tx, &held.workspace).await.map_err(failed)?)
+        };
+        for (operation, request) in agent_requests {
+            requests::send_request(
+                &self.db,
+                transaction.connection(),
+                &held,
+                operation,
+                request,
+            )
+            .await
+            .map_err(failed)?;
+        }
+        let mut writer = Writer::new(self.db.engine, transaction.connection(), &held, &owned.id)
             .await
             .map_err(failed)?;
         writer.write(step).await.map_err(failed)?;
         if held.stop {
             let position = writer.seq;
-            tx.commit().await.map_err(failed)?;
+            transaction.commit().await.map_err(failed)?;
             return Ok(Saved {
                 taken: Vec::new(),
                 position,
@@ -115,15 +178,19 @@ impl SessionStore for Sessions {
             Next::Do(todo) => {
                 // Turns wait for each other before they spend only where there is something to keep to.
                 let spends = matches!(todo, Todo::Think(_));
-                if !spends || !budgets::limited(&mut tx, workspace).await.map_err(failed)? {
-                    tx.commit().await.map_err(failed)?;
+                let limited = spends
+                    && budgets::limited(transaction.connection(), workspace)
+                        .await
+                        .map_err(failed)?;
+                if !limited {
+                    transaction.commit().await.map_err(failed)?;
                     return Ok(saved(Then::Go(todo)));
                 }
                 Ok(todo)
             }
             Next::End(end) => Err(end),
         };
-        let mut change = Db::lock(tx, workspace).await.map_err(failed)?;
+        let mut change = transaction.locked(workspace).await.map_err(failed)?;
         let end = match todo {
             Err(end) => end,
             Ok(todo) => {

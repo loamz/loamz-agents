@@ -10,7 +10,8 @@ use loamz_agents_kernel::{
 };
 use loamz_agents_runtime::{Seen, State};
 use loamz_agents_stores::{
-    BudgetWindow, Budgets, DecisionResult, Events, NewEvent, PublishResult, Sent, SessionKind, When,
+    BudgetWindow, Budgets, DecisionResult, Events, NewEvent, PublishResult, Sent, SessionKind,
+    Triggers, When,
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -341,15 +342,16 @@ async fn an_event_wakes_once_and_the_agent_can_ask_to_be_woken_again() {
     });
     let script = script.tool(Arc::new(WakeMe)).tool(Arc::new(WriteNotes));
     let stage = Stage::new(script).await;
-    let named = stage.session(SessionKind::Named, Some("main")).await;
+    let named = stage.session(SessionKind::AlwaysOn, Some("main")).await;
     assert_eq!(
-        stage.session(SessionKind::Named, Some("main")).await,
+        stage.session(SessionKind::AlwaysOn, Some("main")).await,
         named,
         "one for each key"
     );
-    let (sessions, events) = (&stage.sessions, Events::new(stage.db.clone()));
-    let listens = sessions.add_trigger("w1", &named, When::Topic("orders"), "", "ana");
-    listens.await.expect("sql").expect("trigger");
+    let events = Events::new(stage.db.clone());
+    let orders = Topic::new("orders").expect("topic");
+    let listens = stage.trigger(&named, When::Topic(&orders), "").await;
+    listens.expect("trigger");
     for (workspace, topic, event, new) in [
         ("w1", "orders", "e1", true),
         ("w1", "orders", "e1", false),
@@ -388,22 +390,20 @@ async fn an_event_wakes_once_and_the_agent_can_ask_to_be_woken_again() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_schedule_wakes_it_every_time_but_not_for_the_times_it_missed() {
     let stage = Stage::new(Script::new(|_| text("ok"))).await;
-    let named = stage.session(SessionKind::Named, None).await;
-    let sessions = &stage.sessions;
+    let named = stage.session(SessionKind::AlwaysOn, None).await;
     let daily = |cron| When::Schedule {
         cron,
         zone: "Asia/Kolkata",
     };
-    let bad = sessions.add_trigger("w1", &named, daily("at nine"), "", "ana");
-    assert!(bad.await.expect("sql").is_err());
+    let bad = stage.trigger(&named, daily("at nine"), "").await;
+    assert!(bad.is_err());
     let chat = stage.chat().await;
-    let chats = sessions.add_trigger("w1", &chat, daily("0 9 * * *"), "", "ana");
-    assert!(
-        chats.await.expect("sql").is_err(),
-        "nobody is there to sign in"
-    );
-    let trigger = sessions.add_trigger("w1", &named, daily("0 9 * * *"), "Morning round", "ana");
-    let trigger = trigger.await.expect("sql").expect("trigger");
+    let chats = stage.trigger(&chat, daily("0 9 * * *"), "").await;
+    assert!(chats.is_err(), "nobody is there to sign in");
+    let trigger = stage
+        .trigger(&named, daily("0 9 * * *"), "Morning round")
+        .await;
+    let trigger = trigger.expect("trigger");
 
     let next = "SELECT due_ms FROM wakes WHERE taken_ms = 0";
     let due = number(&stage, next).await;
@@ -415,7 +415,9 @@ async fn a_schedule_wakes_it_every_time_but_not_for_the_times_it_missed() {
     );
     assert_eq!(number(&stage, next).await, due);
 
-    let gone = sessions.remove_trigger("w1", &trigger, "ana").await;
+    let gone = Triggers::new(stage.db.clone())
+        .remove("w1", &trigger, "ana")
+        .await;
     assert!(gone.expect("remove"));
     let left = "SELECT COUNT(*) FROM wakes WHERE taken_ms = 0";
     assert_eq!(number(&stage, left).await, 0);

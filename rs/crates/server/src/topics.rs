@@ -1,5 +1,5 @@
-//! Topics and triggers. Anyone in a workspace who may build can publish to a topic; a workflow listens to the topics its owner names, and
-//! each message on one starts a run of it with the message as its input.
+//! Topics. Anyone in a workspace who may build can publish to one. Every always-on agent and workflow with a trigger on it hears the
+//! message: an agent is woken with it, and a workflow starts a run with it as its input.
 
 use axum::{
     Json,
@@ -18,10 +18,8 @@ use crate::{
     http::{Problem, Routes, Unauthorized},
     member::Member,
     state::Shared,
-    workflows::visible,
 };
 
-const MAX_TOPICS: usize = 20;
 const MAX_ID: usize = 128;
 
 #[derive(IntoParams)]
@@ -31,15 +29,6 @@ struct TopicPath {
     ws: String,
     /// The topic's name: 1 to 128 letters, digits and `.` `-` `_` `:`.
     topic: String,
-}
-
-#[derive(IntoParams)]
-#[into_params(parameter_in = Path)]
-#[allow(dead_code)]
-struct WorkflowPath {
-    ws: String,
-    /// The workflow's id.
-    id: String,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -60,19 +49,13 @@ struct Published {
     delivered: usize,
 }
 
-#[derive(Serialize, Deserialize, ToSchema)]
-struct Triggers {
-    /// The topics whose messages start a run of the workflow.
-    topics: Vec<String>,
-}
-
 fn topic(name: &str) -> Result<Topic> {
     Topic::new(name).map_err(|e| Error::Invalid(e.0.into()))
 }
 
 #[utoipa::path(
     post, path = "/api/v1/workspaces/{ws}/topics/{topic}/messages", operation_id = "topics_publish", tag = "topics", params(TopicPath), request_body = NewMessage,
-    summary = "Publish a message to a topic. Every workflow that listens to it starts a run.",
+    summary = "Publish a message to a topic. Every always-on agent and workflow with a trigger on it hears it.",
     responses(
         (status = 202, description = "Every listener has it, or had it before.", body = Published),
         (status = 400, description = "The topic or the body is not valid, or the caller may only read in this workspace.", body = Problem, content_type = "application/problem+json"),
@@ -126,72 +109,12 @@ async fn publish(
     Ok((StatusCode::ACCEPTED, Json(Published { id, delivered })))
 }
 
-#[utoipa::path(
-    get, path = "/api/v1/workspaces/{ws}/workflows/{id}/triggers", operation_id = "workflows_triggers_get", tag = "workflows", params(WorkflowPath),
-    summary = "The topics that start this workflow.",
-    responses(
-        (status = 200, description = "The topics.", body = Triggers),
-        Unauthorized,
-        (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
-    )
-)]
-async fn get(
-    State(app): State<Shared>,
-    m: Member,
-    Path((_, id)): Path<(String, String)>,
-) -> Result<Json<Triggers>> {
-    let w = visible(&app, &m, &id).await?;
-    let topics = app.workflows.topics(&w.id).await?;
-    Ok(Json(Triggers { topics }))
-}
-
-#[utoipa::path(
-    put, path = "/api/v1/workspaces/{ws}/workflows/{id}/triggers", operation_id = "workflows_triggers_set", tag = "workflows", params(WorkflowPath), request_body = Triggers,
-    summary = "Set the topics that start this workflow, replacing the list. Only the person who made it.",
-    responses(
-        (status = 200, description = "The topics now.", body = Triggers),
-        (status = 400, description = "A topic is not valid, there are too many, or the workflow is not the caller's.", body = Problem, content_type = "application/problem+json"),
-        Unauthorized,
-        (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json")
-    )
-)]
-async fn set(
-    State(app): State<Shared>,
-    m: Member,
-    Path((_, id)): Path<(String, String)>,
-    bytes: Bytes,
-) -> Result<Json<Triggers>> {
-    let w = visible(&app, &m, &id).await?;
-    if w.owner != m.caller.subject {
-        return Err(Error::Invalid(
-            "only the person who made a workflow changes it".into(),
-        ));
-    }
-    let req: Triggers = serde_json::from_slice(&bytes)
-        .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))?;
-    if req.topics.len() > MAX_TOPICS {
-        return Err(Error::Invalid(format!(
-            "a workflow has at most {MAX_TOPICS} triggers"
-        )));
-    }
-    let topics = req
-        .topics
-        .iter()
-        .map(|t| topic(t))
-        .collect::<Result<Vec<_>>>()?;
-    app.workflows.listen(&w, &topics, &m.caller.subject).await?;
-    get(State(app), m, Path((String::new(), id))).await
-}
-
 #[must_use]
 pub fn routes() -> Routes {
-    Routes::new()
-        .post("/api/v1/workspaces/{ws}/topics/{topic}/messages", publish)
-        .get("/api/v1/workspaces/{ws}/workflows/{id}/triggers", get)
-        .put("/api/v1/workspaces/{ws}/workflows/{id}/triggers", set)
+    Routes::new().post("/api/v1/workspaces/{ws}/topics/{topic}/messages", publish)
 }
 
 /// This area's part of the `OpenAPI` document.
 #[derive(OpenApi)]
-#[openapi(paths(publish, get, set), components(schemas(Problem)))]
+#[openapi(paths(publish), components(schemas(Problem)))]
 pub struct Doc;

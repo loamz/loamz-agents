@@ -38,9 +38,9 @@ impl AgentSpec {
 pub(crate) enum Acting<'a> {
     /// A person who is talking to the agent: tools read as them.
     Person(&'a Caller),
-    /// A workflow step. It reads as the workspace's workflow identity, and only when an admin approved this version of the workflow
-    /// (`approved`); otherwise it has neither tools nor skills.
-    Workflow { approved: bool },
+    /// A workflow step or an always-on agent: nobody is there. It reads as the workspace's workflow identity, and only in a version an
+    /// admin approved (`approved`); otherwise it has neither tools nor skills.
+    Service { approved: bool },
 }
 
 /// Where the run happens.
@@ -75,7 +75,7 @@ pub(crate) async fn prepare(app: &Shared, spec: AgentSpec, scope: &Scope<'_>) ->
             };
             (credential, true)
         }
-        Acting::Workflow { approved } => {
+        Acting::Service { approved } => {
             let credential = if approved && !(names.is_empty() && skills.is_empty()) {
                 app.platform.act_for_workflow(scope.workspace).await?
             } else {

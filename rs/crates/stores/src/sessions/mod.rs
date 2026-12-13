@@ -1,13 +1,18 @@
 //! Agents' sessions in the database: who they are, what wakes them, what a person has to decide, and every step of their turns.
 
+mod always_on;
 mod chats;
+mod requests;
 mod save;
-mod triggers;
+mod schedules;
 mod wakes;
 mod writer;
 
+pub(crate) use always_on::PAUSED_DUE_MS;
+pub use always_on::{AlwaysOn, AlwaysOnChange, Audience};
 pub use chats::{Deletion, Doing, Talk};
-pub use triggers::{Trigger, When};
+pub use requests::MAX_REQUEST_DEPTH;
+pub(crate) use schedules::put_next;
 pub use wakes::{MAX_WAITING, NewMessage, Sent};
 pub(crate) use wakes::{Wake, put};
 
@@ -30,7 +35,7 @@ pub enum SessionKind {
     /// A person's conversation. It works with their sign-in, so only while they are there.
     Chat,
     /// An agent that works by itself, as a service.
-    Named,
+    AlwaysOn,
     /// An agent that answers one step of a workflow run, as the workflow.
     Step,
 }
@@ -40,7 +45,7 @@ impl SessionKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Chat => "chat",
-            Self::Named => "named",
+            Self::AlwaysOn => "always_on",
             Self::Step => "step",
         }
     }
@@ -49,14 +54,14 @@ impl SessionKind {
         match text {
             "chat" => Self::Chat,
             "step" => Self::Step,
-            _ => Self::Named,
+            _ => Self::AlwaysOn,
         }
     }
 
     pub(crate) const fn lane(self) -> Lane {
         match self {
             Self::Chat => Lane::Chat,
-            Self::Named | Self::Step => Lane::Background,
+            Self::AlwaysOn | Self::Step => Lane::Background,
         }
     }
 }

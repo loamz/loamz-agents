@@ -16,8 +16,8 @@ use loamz_agents_kernel::{
 };
 use loamz_agents_runtime::{Executor, Kind, Limits, Lives, Places, Runtime, Seen, Task, Timing};
 use loamz_agents_stores::{
-    Db, Events, NewEvent, NewMessage, NewSession, PublishResult, Sent, SessionKind, Sessions,
-    Tasks, When,
+    Db, Events, NewEvent, NewMessage, NewSession, NewTrigger, PublishResult, Sent, SessionKind,
+    Sessions, Tasks, TriggerTarget, Triggers, When,
 };
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
@@ -113,12 +113,14 @@ struct Server {
     lives: Lives,
     sessions: Sessions,
     events: Events,
+    triggers: Triggers,
 }
 
 async fn server(url: &str) -> Result<Server, Failure> {
     let db = Db::connect(url).await?;
     let (sessions, lives) = (Sessions::new(db.clone()), Lives::default());
     let events = Events::new(db.clone());
+    let triggers = Triggers::new(db.clone());
     let agents = AgentLoop {
         store: Arc::new(sessions.clone()),
         prepare: Arc::new(Crew),
@@ -144,6 +146,7 @@ async fn server(url: &str) -> Result<Server, Failure> {
         lives,
         sessions,
         events,
+        triggers,
     })
 }
 
@@ -191,7 +194,7 @@ async fn rate(db: &Db, what: &str, time: Duration) -> Result<(), Failure> {
 /// Sessions that sleep until tomorrow, and sessions that wait for a person: they must not cost anything.
 async fn sleepers(db: &Db) -> Result<(), Failure> {
     for sql in [
-        "INSERT INTO sessions SELECT 'sleep' || n, 'sleep' || (n % 200), 'a', 'k' || n, 'named', 'ana', '', '', '', '', 0, 0, 0, 0 FROM generate_series(1, 110000) n",
+        "INSERT INTO sessions (id, workspace, agent, key, kind, owner, title, pinned, notes, summary, summary_to, unread, created_ms, updated_ms) SELECT 'sleep' || n, 'sleep' || (n % 200), 'a', 'k' || n, 'always_on', 'ana', '', '', '', '', 0, 0, 0, 0 FROM generate_series(1, 110000) n",
         "INSERT INTO wakes SELECT 'w' || n, 'sleep' || n, 'o', 'timer', '', '', 'x', 4102444800000, 0 FROM generate_series(1, 100000) n",
         "INSERT INTO tasks (id, workspace, kind, subject, line, lane, state, generation, server, lease_ms, due_ms, stop, lost, person, bound, pinned, reason, created_ms, started_ms, finished_ms) SELECT 't' || n, 'sleep' || (n % 200), 'agent', 'sleep' || n, 'sleep' || n, 'background', CASE WHEN n <= 100000 THEN 'queued' ELSE 'waiting' END, 0, '', 0, 4102444800000, 0, 0, '', '', '', '', 0, 0, 0 FROM generate_series(1, 110000) n",
         "INSERT INTO operations SELECT 'o' || n, 'sleep' || n, 1, 0, 'c', 'pay', '{}', '', 'ask', 'approval', 0, 0 FROM generate_series(100001, 110000) n",
@@ -269,7 +272,7 @@ async fn named(server: &Server, workspace: &str, agent: &str, n: usize) -> Resul
         workspace,
         agent,
         key: Some(&format!("{agent}{n}")),
-        kind: SessionKind::Named,
+        kind: SessionKind::AlwaysOn,
         owner: "ana",
         title: "t",
     };
@@ -278,14 +281,18 @@ async fn named(server: &Server, workspace: &str, agent: &str, n: usize) -> Resul
 
 /// One workspace has a hundred thousand wake-ups to work off.
 async fn flood(server: &Server) -> Result<(), Failure> {
+    let topic = Topic::new("t")?;
     for n in 0..LISTENERS {
         let session = named(server, "flood", "quick", n).await?;
-        server
-            .sessions
-            .add_trigger("flood", &session, When::Topic("t"), "", "ana")
-            .await??;
+        let new = NewTrigger {
+            workspace: "flood",
+            target: TriggerTarget::AlwaysOnAgent(&session),
+            when: When::Topic(&topic),
+            message: "",
+            by: "ana",
+        };
+        server.triggers.add(&new).await??;
     }
-    let topic = Topic::new("t")?;
     let mut took = Vec::new();
     for n in 0..EVENTS {
         let id = n.to_string();
