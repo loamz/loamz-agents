@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { MessageSquareText, Plus, X } from "lucide-react";
 import { Badge, Button } from "@/src/design";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { formatProblem } from "@/src/lib/api";
@@ -10,11 +10,12 @@ import { openTestChat, startTestChat } from "./testChat";
 
 interface Props {
   agentId: string;
+  name: string;
   version: number;
   close: () => void;
 }
 
-export function AgentPlayground({ agentId, version, close }: Props) {
+export function AgentPlayground({ agentId, name, version, close }: Props) {
   const api = useAgentsApi();
   const { workspace } = useAuth();
   const [session, setSession] = useState<string>();
@@ -55,7 +56,7 @@ export function AgentPlayground({ agentId, version, close }: Props) {
     >
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3">
         <h2 className="text-sm font-semibold">Playground</h2>
-        <Badge>Testing v{version}</Badge>
+        {session && !loading && !error && <Badge tone="accent">Testing v{version}</Badge>}
         <Button size="sm" className="ml-auto" disabled={loading || starting} onClick={start}>
           <Plus />
           New chat
@@ -71,8 +72,24 @@ export function AgentPlayground({ agentId, version, close }: Props) {
       ) : error ? (
         <LoadError message={error} retry={reload} />
       ) : (
-        session && <Conversation key={session} sessionId={session} title="Test chat" />
+        session && (
+          <Conversation key={session} sessionId={session} welcome={<Welcome name={name} version={version} />} />
+        )
       )}
     </aside>
+  );
+}
+
+function Welcome({ name, version }: { name: string; version: number }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
+      <div className="mb-1 rounded-xl bg-accent/10 p-3 text-accent">
+        <MessageSquareText className="icon-free size-6" />
+      </div>
+      <h3 className="max-w-full break-words text-base font-semibold">Test {name}</h3>
+      <p className="max-w-64 text-sm leading-relaxed text-muted">
+        Send a message to try v{version}. This conversation stays in your playground.
+      </p>
+    </div>
   );
 }

@@ -26,6 +26,8 @@ interface ConversationProps {
   newConversation?: NewConversation;
   /** The name the page knows it by; without one, the conversation's own. */
   title?: string;
+  /** A host with its own header can supply a welcome for an empty session. */
+  welcome?: ReactNode;
   /** An answer ended, or the conversation got its title. */
   onChanged?: () => void;
   /** For a page that puts the cursor in the message box. */
@@ -33,7 +35,14 @@ interface ConversationProps {
 }
 
 /** One conversation: what was said, what is being said, and the box to say more. Where it stands and how large it is, the page decides. */
-export function Conversation({ sessionId, newConversation, title, onChanged, boxRef }: ConversationProps) {
+export function Conversation({
+  sessionId,
+  newConversation,
+  title,
+  welcome,
+  onChanged,
+  boxRef,
+}: ConversationProps) {
   const talk = useConversation(sessionId);
   const folder = useConversationFiles({ threadId: sessionId, revision: talk.ended });
   const [uploading, setUploading] = useState(false);
@@ -60,15 +69,30 @@ export function Conversation({ sessionId, newConversation, title, onChanged, box
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {session && (
+      {session && !welcome && (
         <header className="flex h-12 shrink-0 items-center gap-2 px-4">
-          <h1 className="truncate text-sm font-semibold text-foreground">{title || ownTitle || "New conversation"}</h1>
+          <h1 className="truncate text-sm font-semibold text-foreground">
+            {title || ownTitle || "New conversation"}
+          </h1>
           <Badge>{session.agent_id ? (agent?.name ?? "Agent") : "Plain assistant"}</Badge>
         </header>
       )}
 
       <div className="min-h-0 flex-1">
-        {sessionId ? <Messages talk={talk} onOpenFile={(path) => void folder.download(path)} /> : newConversation?.welcome}
+        {welcome &&
+        session &&
+        !session.messages.length &&
+        !session.asks.length &&
+        !session.failure &&
+        !busy(session.state) &&
+        !talk.writing &&
+        !talk.sending.length ? (
+          welcome
+        ) : sessionId ? (
+          <Messages talk={talk} onOpenFile={(path) => void folder.download(path)} />
+        ) : (
+          newConversation?.welcome
+        )}
       </div>
 
       <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">
