@@ -14,25 +14,29 @@ const LICENCE_FILES: [&str; 3] = ["LICEN", "COPYING", "NOTICE"]; // How their na
 
 type NameAndVersion = (String, String);
 
-pub fn run() -> Result<()> {
-    let known = metadata(&[])?;
-    let packages: BTreeMap<NameAndVersion, Package> = known
+fn packages_by_version() -> Result<BTreeMap<NameAndVersion, Package>> {
+    let metadata = metadata(&[])?;
+    let packages = metadata
         .packages
         .into_iter()
         .map(|package| ((package.name.clone(), package.version.clone()), package))
         .collect();
 
+    Ok(packages)
+}
+
+pub fn run() -> Result<()> {
+    let packages = packages_by_version()?;
     let mut out = io::stdout().lock();
     writeln!(
         out,
         "Third-party libraries compiled into the Loamz Agents server."
     )?;
-    for library in compiled_in()? {
+    for library in shipped_dependencies()? {
         let package = packages
             .get(&library)
             .ok_or_else(|| Error::UnknownPackage(library.0.clone()))?;
-        let is_ours = package.source.is_none();
-        if !is_ours {
+        if package.source.is_some() {
             write_notice(&mut out, package)?;
         }
     }
@@ -40,7 +44,7 @@ pub fn run() -> Result<()> {
 }
 
 /// What the shipped program is built from, without what only its tests or its build need.
-fn compiled_in() -> Result<BTreeSet<NameAndVersion>> {
+fn shipped_dependencies() -> Result<BTreeSet<NameAndVersion>> {
     let tree = output_of(&[
         "tree",
         "--locked",

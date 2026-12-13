@@ -52,8 +52,8 @@ pub struct Dependency {
 
 /// The folder of the workspace, whatever folder the task is started from.
 pub fn workspace() -> &'static Path {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    here.parent().unwrap_or(here)
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir.parent().unwrap_or(manifest_dir)
 }
 
 /// The output of a cargo command. Its own messages go to the terminal.
@@ -71,10 +71,10 @@ pub fn output_of(arguments: &[&str]) -> Result<String> {
 }
 
 /// `more` narrows what is asked for, such as `--no-deps`.
-pub fn metadata(more: &[&str]) -> Result<Metadata> {
-    let asked = ["metadata", "--format-version", "1", "--locked"];
-    let answer = output_of(&[&asked, more].concat())?;
-    Ok(serde_json::from_str(&answer)?)
+pub fn metadata(options: &[&str]) -> Result<Metadata> {
+    let arguments = ["metadata", "--format-version", "1", "--locked"];
+    let output = output_of(&[&arguments, options].concat())?;
+    Ok(serde_json::from_str(&output)?)
 }
 
 /// The text of a file, with the line ends of this system. A letter that is not UTF-8, as in some licences, is no reason to stop.

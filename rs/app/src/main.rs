@@ -47,29 +47,34 @@ fn start_logging() {
         .init();
 }
 
-async fn serve(settings: &ServeSettings) -> Result<(), startup::StartError> {
-    let sign_in = settings.server.discovery_url()?;
-    let add_ons = settings.add_ons.registry(sign_in)?;
-    startup::serve(&settings.server, &add_ons).await
+impl ServeSettings {
+    async fn serve(&self) -> Result<(), startup::StartError> {
+        let sign_in = self.server.discovery_url()?;
+        let add_ons = self.add_ons.registry(sign_in)?;
+        startup::serve(&self.server, &add_ons).await
+    }
+}
+
+fn exit_status<T>(result: Result<(), T>) -> ExitCode
+where
+    T: std::fmt::Display,
+{
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("loamz-agents: {error}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[tokio::main]
 async fn main() -> ExitCode {
     let cli = Cli::parse();
     start_logging();
-
-    let done = match cli.command {
-        Command::Openapi => openapi::yaml()
-            .map(|text| print!("{text}"))
-            .map_err(|e| e.to_string()),
-        Command::Serve(settings) => serve(&settings).await.map_err(|e| e.to_string()),
-    };
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("loamz-agents: {error}");
-            ExitCode::FAILURE
-        }
+    match cli.command {
+        Command::Openapi => exit_status(openapi::yaml().map(|document| print!("{document}"))),
+        Command::Serve(settings) => exit_status(settings.serve().await),
     }
 }
 

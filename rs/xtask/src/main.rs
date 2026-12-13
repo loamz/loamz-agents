@@ -12,18 +12,16 @@ const USAGE: &str = "usage: cargo xtask <task>
   notices      prints the licences of every library compiled into the server";
 
 fn main() -> ExitCode {
-    let tasks: Vec<String> = env::args().skip(1).collect();
-    let tasks: Vec<&str> = tasks.iter().map(String::as_str).collect();
-
-    let done = match tasks[..] {
-        ["check-deps"] => check_deps::run(),
-        ["notices"] => notices::run(),
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let result = match arguments.as_slice() {
+        [task] if task == "check-deps" => check_deps::run(),
+        [task] if task == "notices" => notices::run(),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
         }
     };
-    match done {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("xtask: {error}");
