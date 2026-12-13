@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "@/src/lib/auth";
+import { DeploymentsTab } from "../deployments/DeploymentsTab";
 import { AgentPlayground } from "./AgentPlayground";
 import { Link } from "@/src/lib/router";
 import {
@@ -23,6 +24,7 @@ import { useAgent } from "./useAgent";
 import { AgentMetadata, VersionHistory } from "./AgentVersions";
 
 export function AgentDetailView({ agentId }: { agentId: string }) {
+  const [tab, setTab] = useState("definition");
   const [testing, setTesting] = useState(false);
   const { workspace } = useAuth();
   const { detail, loading, saving, handleSaveVersion, handlePublish, handleDelete } = useAgent(agentId);
@@ -53,12 +55,20 @@ export function AgentDetailView({ agentId }: { agentId: string }) {
             handlePublish={handlePublish}
             handleDelete={handleDelete}
           />
-          <WithRail rail={!testing && <AgentMetadata detail={detail} handlePublish={handlePublish} />}>
-            <Tabs defaultValue="definition" className="space-y-4">
-              <TabsList variant="line">
+          <WithRail
+            rail={
+              !testing &&
+              tab === "definition" && <AgentMetadata detail={detail} handlePublish={handlePublish} />
+            }
+          >
+            <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+              <TabsList variant="line" className="gap-3 @lg:gap-5 [&>button]:text-xs @lg:[&>button]:text-sm">
                 <TabsTrigger value="definition">Definition</TabsTrigger>
-                <TabsTrigger value="versions">Versions ({detail.versions.length})</TabsTrigger>
+                <TabsTrigger value="versions">
+                  Versions<span className="hidden @lg:inline">({detail.versions.length})</span>
+                </TabsTrigger>
                 <TabsTrigger value="always-on">Automation</TabsTrigger>
+                <TabsTrigger value="deployments">Deployments</TabsTrigger>
               </TabsList>
 
               <TabsContent value="definition">
@@ -70,6 +80,9 @@ export function AgentDetailView({ agentId }: { agentId: string }) {
 
               <TabsContent value="always-on">
                 <AlwaysOnTab agent={detail} />
+              </TabsContent>
+              <TabsContent value="deployments">
+                <DeploymentsTab agent={detail} />
               </TabsContent>
             </Tabs>
           </WithRail>
