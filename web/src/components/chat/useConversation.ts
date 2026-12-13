@@ -158,6 +158,5 @@ export function useConversation(session: string | null) {
     send,
     stop,
     decide,
-    refresh: () => session && again(session),
   };
 }
