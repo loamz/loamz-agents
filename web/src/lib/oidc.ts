@@ -6,6 +6,8 @@ import { runtimeConfig } from "./config";
 const KEY = "chat.oidc";
 
 const CALLBACK = "/auth/callback";
+/** What the sign-in page shows as its address. Opened here, it starts a sign-in like any other page. */
+const LOGIN = "/login";
 const RETURN = "chat.return";
 
 function b64url(bytes: Uint8Array): string {
@@ -43,7 +45,7 @@ export async function beginSignIn(): Promise<void> {
   const state = random(24);
   // where to come back to: Keycloak always returns to the callback address
   const here = window.location.pathname + window.location.search;
-  if (!here.startsWith("/auth/")) sessionStorage.setItem(RETURN, here);
+  if (here !== LOGIN && !here.startsWith("/auth/")) sessionStorage.setItem(RETURN, here);
   sessionStorage.setItem(KEY, JSON.stringify({ verifier, state }));
   window.location.replace(await authorizeUrl(window.location.origin, verifier, state));
 }

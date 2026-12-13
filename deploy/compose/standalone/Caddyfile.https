@@ -1,0 +1,10 @@
+{
+	http_port {$PORT_HTTP}
+	https_port {$PORT_HTTPS}
+}
+
+http://{$CONSOLE_HOST}:{$PORT_HTTP} {
+	redir https://{$CONSOLE_HOST}:{$PORT_HTTPS}{uri} permanent
+}
+
+import Caddyfile

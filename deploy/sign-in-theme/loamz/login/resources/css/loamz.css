@@ -14,7 +14,11 @@
   --lz-muted: #5e6472;
   --lz-border: #e2e4ea;
   --lz-border-hover: #cbcfd9;
-  --lz-input: #ffffff;
+  /* A field stands out from the card: its border has 3:1 contrast, so people see where to type. */
+  --lz-input: #f8f9fb;
+  --lz-input-border: #8a91a0;
+  --lz-input-border-hover: #5e6472;
+  --lz-button: #ffffff;
   --lz-accent: #7c3aed;
   --lz-action: #d44200;
   --lz-action-hover: #b93800;
@@ -31,7 +35,10 @@
     --lz-muted: #9ca3af;
     --lz-border: #2a2a2a;
     --lz-border-hover: #3a3a3a;
-    --lz-input: #1f1f1f;
+    --lz-input: #2b2b2b;
+    --lz-input-border: #767676;
+    --lz-input-border-hover: #9ca3af;
+    --lz-button: #2b2b2b;
     --lz-accent: #a177f5;
     --lz-action: #ff8a47;
     --lz-action-hover: #ff9d64;
@@ -111,7 +118,7 @@ body#keycloak-bg,
   --pf-v5-c-form-control--BorderRadius: 8px;
   background: var(--lz-input);
   border-radius: 8px;
-  border: 1px solid var(--lz-border);
+  border: 1px solid var(--lz-input-border);
   box-shadow: none;
 }
 .pf-v5-c-form-control::before,
@@ -119,7 +126,7 @@ body#keycloak-bg,
   display: none;
 }
 .pf-v5-c-form-control:hover {
-  border-color: var(--lz-border-hover);
+  border-color: var(--lz-input-border-hover);
 }
 .pf-v5-c-form-control:focus-within {
   border-color: var(--lz-accent);
@@ -164,6 +171,7 @@ body#keycloak-bg,
 }
 #kc-social-providers li {
   width: 100%;
+  padding: 0 !important;
 }
 #kc-social-providers a {
   display: flex;
@@ -173,9 +181,9 @@ body#keycloak-bg,
   width: 100%;
   height: 2.5rem;
   padding: 0 1rem;
-  border: 1px solid var(--lz-border);
+  border: 1px solid var(--lz-border-hover);
   border-radius: 8px;
-  background: var(--lz-input);
+  background: var(--lz-button);
   color: var(--lz-fg);
   font-weight: 600;
   text-decoration: none;
@@ -187,7 +195,7 @@ body#keycloak-bg,
   display: none;
 }
 #kc-social-providers a:hover {
-  border-color: var(--lz-border-hover);
+  border-color: var(--lz-input-border);
 }
 #kc-social-providers a:focus-visible {
   outline: 2px solid var(--lz-accent);
@@ -227,7 +235,7 @@ a,
 .pf-v5-c-button.pf-m-control {
   background: var(--lz-input);
   color: var(--lz-muted);
-  border: 1px solid var(--lz-border);
+  border: 1px solid var(--lz-input-border);
   border-radius: 8px;
   box-shadow: none;
 }
