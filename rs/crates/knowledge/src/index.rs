@@ -1,10 +1,12 @@
-//! Finding passages is one capability with several engines behind it: the contract is here, the engines are adapters. `PostgreSQL` ranks words
-//! with `tsvector` and meaning with `pgvector`, `SQLite` with `FTS5`, a small collection can be scored in memory; to a caller they are all "search
-//! these passages". Fusing the two answers into one ranking is written once, above the contract, so no engine has to know about it.
+//! Finding passages is one capability with several engines behind it: the contract is here, the engines are adapters. `PostgreSQL` can find
+//! them with indexes, any database by reading the collection, and a small collection can be held in memory; to a caller they are all
+//! "search these passages", and they give the same answer. Fusing the two rankings into one is written once, above the contract, so no
+//! engine has to know about it.
 
 use std::collections::HashMap;
 
 use async_trait::async_trait;
+use futures_util::future::try_join;
 
 use crate::{Bm25, Nearest, reciprocal_rank_fusion};
 
@@ -49,8 +51,11 @@ pub async fn hybrid(
 ) -> Result<Vec<Hit>, IndexError> {
     // More from each than asked for, so a passage that is second in one and first in the other is not lost.
     let wide = limit.saturating_mul(3).max(limit);
-    let words = index.by_words(collection, question, wide).await?;
-    let meaning = index.by_meaning(collection, embedding, wide).await?;
+    let (words, meaning) = try_join(
+        index.by_words(collection, question, wide),
+        index.by_meaning(collection, embedding, wide),
+    )
+    .await?;
     let fused = reciprocal_rank_fusion(&[
         words.iter().map(|h| h.chunk.clone()).collect(),
         meaning.iter().map(|h| h.chunk.clone()).collect(),

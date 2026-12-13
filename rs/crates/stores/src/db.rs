@@ -141,7 +141,7 @@ impl Db {
 
     /// For tests. On `SQLite`, a file that is not waited for: a test does not outlive a power cut, and after a build the disk can be
     /// busy for longer than a test waits. On `PostgreSQL`, a schema of its own in the database at `url`, so tests side by side do not
-    /// meet; it is left behind, so point the tests at a throw-away database.
+    /// meet; it is left behind, so point the tests at a throw-away database. They share only what extensions add to `public`.
     pub async fn connect_scratch(url: &str) -> Result<Self, DbError> {
         if url.starts_with("sqlite:") {
             return Self::open(url, 1, true).await;
@@ -154,7 +154,7 @@ impl Db {
         admin.pool().close().await;
         let sep = if url.contains('?') { '&' } else { '?' };
         // Few, because many tests run at once.
-        let url = format!("{url}{sep}options=-csearch_path%3D{schema}");
+        let url = format!("{url}{sep}options=-csearch_path%3D{schema}%2Cpublic");
         Self::open(&url, 3, true).await
     }
 

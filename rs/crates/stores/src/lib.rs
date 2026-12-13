@@ -1,4 +1,5 @@
-//! What Loamz Agents keeps. One implementation for `SQLite` and `PostgreSQL`: the SQL is written once, in the subset both accept.
+//! What Loamz Agents keeps. One implementation for `SQLite` and `PostgreSQL`: the SQL is written once, in the subset both accept. Only the
+//! index of passages is `PostgreSQL`'s own, made from what is kept (`knowledge/passage_index.sql`).
 //! Every read and write of a person's conversation names the workspace and the person: another person's is "not found".
 
 mod agents;

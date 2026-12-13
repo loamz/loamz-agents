@@ -165,4 +165,5 @@ The core never imports an add-on; only the program (`rs/app`) names them, and it
 | Wake-up signal | in-process, plus PostgreSQL `LISTEN/NOTIFY`, 5-second sweep | polling twice a second, as today |
 | Live text | memory; another server forwards to the one working | saving it adds several times more writes |
 | Repeats | work may run twice, its result saves once; each tool says how to recover | nobody can promise "once" for outside systems |
+| Finding passages | an index in PostgreSQL (pgvector) that compares every vector | an approximate index misses passages; a search server is one more thing to run |
 | Shape | one program, n copies | microservices: more to deploy, no gain at this size |

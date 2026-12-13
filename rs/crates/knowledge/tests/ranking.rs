@@ -2,7 +2,7 @@
 #![allow(clippy::expect_used, clippy::float_cmp)]
 
 use loamz_agents_knowledge::{
-    Bm25, Chunker, Nearest, cosine, normalize, reciprocal_rank_fusion, vector,
+    Bm25, Chunker, Nearest, Statistics, bm25, cosine, normalize, reciprocal_rank_fusion, vector,
 };
 
 #[test]
@@ -59,6 +59,74 @@ fn a_question_finds_the_passages_with_its_words_best_first() {
 }
 
 #[test]
+fn a_word_that_is_almost_everywhere_is_left_out_of_a_question_only_in_a_large_collection() {
+    let telling = |passages, document_frequency: &[usize]| {
+        Statistics {
+            passages,
+            total_length: 0,
+            document_frequency: document_frequency.to_vec(),
+        }
+        .telling()
+    };
+    assert_eq!(telling(1000, &[251, 250, 0]), [false, true, true]);
+    assert_eq!(telling(999, &[900, 10]), [true, true]);
+    assert_eq!(
+        telling(1000, &[900, 300, 0]),
+        [true, true, true],
+        "there is no other word to go by"
+    );
+
+    let mut scorer = Bm25::new("the zebra");
+    for passage in 0..1000 {
+        scorer.add(
+            passage,
+            if passage == 7 {
+                "the zebra"
+            } else {
+                "the horse"
+            },
+        );
+    }
+    let found: Vec<_> = scorer.best(5).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(found, [7]);
+}
+
+#[test]
+fn passages_score_the_same_when_the_engine_has_counted_their_words() {
+    let passages = [
+        "a red fox",
+        "red red wine",
+        "a blue whale",
+        "wine and a fox",
+    ];
+    let mut counts_itself = Bm25::new("red fox");
+    for (at, text) in passages.iter().enumerate() {
+        counts_itself.add(at, text);
+    }
+
+    let statistics = Statistics {
+        passages: 4,
+        total_length: 13,
+        document_frequency: vec![2, 2],
+    };
+    let mut counted = Bm25::counted(bm25::words("red fox"), statistics);
+    for at in [3, 1, 0] {
+        counted.add_counted(at, passages[at]);
+    }
+    assert_eq!(counted.best(3), counts_itself.best(3));
+}
+
+#[test]
+fn passages_that_score_the_same_come_in_one_order() {
+    let mut scorer = Bm25::new("fox");
+    for passage in [3, 1, 2, 0] {
+        scorer.add(passage, "a fox");
+    }
+    let order: Vec<_> = scorer.best(3).into_iter().map(|(p, _)| p).collect();
+    assert_eq!(order, [0, 1, 2]);
+}
+
+#[test]
 fn vectors_compare_by_meaning_and_the_best_k_come_without_sorting_everything() {
     let a = normalize(vec![1.0, 1.0, 0.0]);
     let b = normalize(vec![2.0, 2.0, 0.0]);
@@ -87,10 +155,10 @@ fn two_rankings_become_one_and_agreement_wins() {
     let fused = reciprocal_rank_fusion(&[vec!["a", "b", "c"], vec!["b", "c", "d"]]);
     let order: Vec<_> = fused.iter().map(|(i, _)| *i).collect();
     assert_eq!(
-        order[0], "b",
-        "second in one and first in the other beats first in one only: {order:?}"
+        order,
+        ["b", "c", "a", "d"],
+        "low in both beats first in one only"
     );
-    assert_eq!(order.len(), 4);
 }
 
 mod engines {
