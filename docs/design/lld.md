@@ -15,16 +15,15 @@ The tables, types and rules behind [the high-level design](hld.md).
    schedule.rs    when a schedule is next due (croner + jiff, as in Loamz Data)
    live.rs        live text for watchers
  rs/crates/kernel/src/       the agent loop
-   session.rs     ExecState, Operation, Entry; Step and SessionStore: the one way to change a session
-   next.rs        next(): what to do, from ExecState only
-   agent.rs       an agent made ready for a turn; the executor of turns
-   drive.rs       the loop                        (replaces run.rs)
-   act.rs         makes the calls of tools
-   context.rs     builds the model context, writes summaries
-   tool.rs        Tool, Recovery, Approval
-   own.rs         the agent's tools for its own session: wake_me, write_notes
-   event.rs       what a watcher is told
-   model.rs, topic.rs, voice.rs, web.rs           (kept)
+   agent.rs           per-turn configuration and host services
+   execution/mod.rs   AgentLoop::run prepares a turn, Turn::execute runs one action per checkpoint
+   execution/         control, checkpoint, model generation, streaming and tool coordination
+   decision.rs        next() selects an action from ExecState alone
+   session/           transcript, pending operations, Step and the SessionStore contract
+   context/           messages, token estimates, memory updates and prompts
+   tool/              contracts, registry, dispatch and built-in tools
+   event.rs           live events for watchers
+   model.rs, topic.rs, voice.rs, web.rs
  rs/crates/workflows/src/    the graph: ready, blocked, outcome, upstream_steps (kept)
  rs/crates/stores/src/       tasks/, sessions/, workflows/ (runs, steps), approvals.rs, events.rs, imports.rs
  rs/crates/server/src/       work.rs starts one executor per kind: sessions/agent.rs (chats and workflow steps),
@@ -166,7 +165,9 @@ pub fn next(state: &ExecState) -> Next;     // no I/O, no conversation, no model
               call, within its own limit and the time left
               save: answers + wake-ups it set + its notes
 ```
-`ExecState` is always loaded whole. The conversation is loaded separately, only for `Think`.
+The store loads the complete `ExecState` when it chooses an action. The executor loads the conversation once when a turn starts and updates its local copy at each checkpoint.
+
+To follow one turn, start in [Turn::execute](../../rs/crates/kernel/src/execution/mod.rs). It runs the action the store selected, then [saves a checkpoint](../../rs/crates/kernel/src/execution/checkpoint.rs). The store calls [next](../../rs/crates/kernel/src/decision.rs) inside the save transaction. It returns the new action or the final state. A replacement worker can resume from that decision even after the model has summarized earlier messages.
 
 **Model context**, rebuilt for each model call: the instructions, what the agent remembers (notes and summary) as a message of its own, then the newest whole turns that fit. What changes least comes first and nothing shown once is changed, so the provider need not read the same beginning twice. How long it is comes from the provider's own count of the last request; only what came later is guessed. A call is never separated from its result. Over 60% of the model's limit, one model call notes what is worth remembering of the older part; the conversation itself is not touched. The request shows only that part, not what is noted already, and the task stands behind the text: a model that sees the old notes writes them again and passes over what is new, and one that reads a person's question last answers it. A short message of a person whose numbers, dates or ids are in no note is kept word for word. **The memory is only added to**, so a later line counts over an earlier one. When it is longer than a fifth of the limit (4,000 tokens at most), a request of its own first asks for the same memory in fewer words: a text that is rewritten every time loses a little each time, and what is lost once is gone. An answer that lost more than half of the numbers, dates and ids is not taken; the memory then stays as it was, and only at twice that length its oldest lines go. Events are marked as outside data, not instructions. Open calls are written in by us, never by a summary. An answer that comes after other talk is told as news where it came, because a provider wants every call answered right behind it.
 

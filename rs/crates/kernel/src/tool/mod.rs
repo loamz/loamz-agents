@@ -1,6 +1,12 @@
-//! A tool an agent may call: a name the model sees, a JSON schema for its arguments, what it does, and how to go on when nobody
-//! knows whether it did. A tool is built for one turn and holds whatever it needs (the person's credentials, a connection); the loop
-//! knows none of that.
+//! Public tool contracts. The registry binds approvals to specific tools and
+//! identities. Dispatch handles timeouts and results without deciding retries.
+
+pub(crate) mod builtins;
+mod dispatch;
+mod registry;
+
+pub(crate) use dispatch::{CallStatus, request_retry_approval, skipped_call};
+pub(crate) use registry::ToolRegistry;
 
 use async_trait::async_trait;
 use serde::Serialize;
@@ -13,23 +19,17 @@ use crate::model::Attachment;
 pub struct ToolSpec {
     pub name: String,
     pub description: String,
-    /// A JSON schema (an object) for the arguments.
-    pub parameters: Value,
+    pub parameters: Value, // JSON schema for the arguments
 }
 
-/// What to do about a call that was under way when its server was lost, or that never answered.
+/// Policy for an interrupted or unanswered tool call.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recovery {
-    /// It only reads: run it again. Such calls may run side by side.
-    Retry,
-    /// The other side knows the operation's id and drops repeats: run it again under the same id.
-    RetrySameId,
-    /// The other side can say what became of the operation.
-    Check,
-    /// Nobody can know: a person decides.
-    Ask,
-    /// What it worked on was in memory and is gone: tell the agent.
-    Interpreter,
+    Retry,       // Safe to repeat and run alongside other reads
+    RetrySameId, // Retry with the same ID for deduplication
+    Check,       // Look up the outcome before retrying
+    Ask,         // Require a human decision
+    Interpreter, // Report the lost Python state
 }
 
 impl Recovery {
@@ -45,17 +45,17 @@ impl Recovery {
     pub fn as_str(self) -> &'static str {
         Self::ALL
             .iter()
-            .find(|(r, _)| *r == self)
+            .find(|(policy, _)| *policy == self)
             .map_or("ask", |(_, text)| text)
     }
 
-    /// What is not known is the careful one.
+    /// Unknown policies require a human decision.
     #[must_use]
     pub fn parse(text: &str) -> Self {
         Self::ALL
             .iter()
-            .find(|(_, t)| *t == text)
-            .map_or(Self::Ask, |(r, _)| *r)
+            .find(|(_, label)| *label == text)
+            .map_or(Self::Ask, |(policy, _)| *policy)
     }
 }
 
@@ -64,8 +64,7 @@ impl Recovery {
 pub enum Approval {
     Never,
     Always,
-    /// When the agent is set to ask first.
-    ByPolicy,
+    ByPolicy, // Follow the agent's ask_first setting
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,14 +74,14 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// For what only reads.
+    /// Read-only operations can be replayed without confirmation.
     pub const READ: Self = Self {
         recovery: Recovery::Retry,
         approval: Approval::Never,
     };
 }
 
-/// A tool that says nothing about itself may do anything.
+/// Treat tools without an explicit recovery policy as potentially irreversible.
 impl Default for Rules {
     fn default() -> Self {
         Self {
@@ -92,15 +91,13 @@ impl Default for Rules {
     }
 }
 
-/// Why a tool call did not give an answer.
+/// A missing response cannot rule out a side effect.
 #[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ToolError {
-    /// It did not happen, and why. The text goes back to the model, so it must be safe to show.
     #[error("{0}")]
-    Failed(String),
-    /// It was asked for and no answer came: it may have happened. What is done about it is the tool's `Recovery`.
+    Failed(String), // Definitive failure with a model-safe reason
     #[error("the tool did not answer")]
-    NoAnswer,
+    NoAnswer, // Unknown outcome, apply the recovery policy
 }
 
 /// What a tool gave back: text for the model (JSON is fine), and any pictures or documents it should look at.
@@ -123,17 +120,15 @@ impl From<String> for ToolOutput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Later {
     pub in_ms: i64,
-    /// What it wants to be told then.
-    pub body: String,
+    pub body: String, // Message delivered on wake-up
 }
 
-/// What a call gives: an answer, and changes to the session that are saved together with it, or not at all.
+/// A tool result and any session changes that must be committed with it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answer {
     pub output: ToolOutput,
     pub wake: Option<Later>,
-    /// The agent's notes from now on.
-    pub notes: Option<String>,
+    pub notes: Option<String>, // Replacement session notes
 }
 
 impl From<ToolOutput> for Answer {
@@ -171,8 +166,11 @@ pub trait Tool: Send + Sync {
     /// Runs the tool. `operation` stays the same when the same call is run again.
     async fn call(&self, operation: &str, arguments: Value) -> Result<Answer, ToolError>;
 
-    /// What became of a call that never answered; only asked of a tool whose recovery is `Check`.
+    /// Look up an uncertain result for [`Recovery::Check`].
     async fn outcome(&self, _operation: &str) -> Result<Outcome, ToolError> {
         Ok(Outcome::Unknown)
     }
 }
+
+#[cfg(test)]
+mod tests;
