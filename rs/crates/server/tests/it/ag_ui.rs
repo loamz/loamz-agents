@@ -186,6 +186,15 @@ async fn a_customer_is_answered_once_however_often_the_app_sends_and_only_from_w
     );
     assert_eq!(again[1]["messages"].as_array().expect("messages").len(), 2);
     assert_eq!(asked(&s), 1);
+    // A client that read the conversation back sends it with the ids it has here; that is no new message either.
+    let read_back = again[1]["messages"].clone();
+    let resent = json!({"threadId": "t1", "runId": "r2b", "messages": read_back});
+    let rejoined = run(&s, &d, "ann", &resent).await;
+    assert_eq!(
+        kinds(&rejoined),
+        ["RUN_STARTED", "MESSAGES_SNAPSHOT", "RUN_FINISHED"]
+    );
+    assert_eq!(asked(&s), 1);
 
     // Sent twice at once, a new message is answered once.
     let twice = said("t1", "r3", "m2", "and now?");
