@@ -170,28 +170,7 @@ impl Session {
         Ok(result
             .items
             .into_iter()
-            .filter_map(|t| {
-                if !remote_tool_name(&t.name) || echoed(&t.name, credential) {
-                    return None;
-                }
-                let input_schema = t.input_schema.as_ref().clone();
-                if credential.is_some_and(|secret| {
-                    contains_secret(&Value::Object(input_schema.clone()), secret)
-                }) {
-                    return None;
-                }
-                let description = t.description.as_deref().unwrap_or_default();
-                let description = if echoed(description, credential) {
-                    ""
-                } else {
-                    description
-                };
-                Some(RemoteTool {
-                    name: t.name.into_owned(),
-                    description: description.chars().take(500).collect(),
-                    input_schema,
-                })
-            })
+            .filter_map(|tool| RemoteTool::from_definition(tool, credential))
             .collect())
     }
 
@@ -212,6 +191,15 @@ impl Session {
                 ServiceError::McpError(_) => Error::Tool,
                 _ => Error::NoAnswer,
             })?;
+        Reply::from_response(&response, credential)
+    }
+}
+
+impl Reply {
+    fn from_response(
+        response: &rmcp::model::CallToolResult,
+        credential: Option<&str>,
+    ) -> Result<Self, Error> {
         if response.is_error == Some(true) {
             return Err(Error::Tool);
         }
@@ -237,9 +225,34 @@ impl Session {
         if echoed(&text, credential) {
             return Err(Error::Tool);
         }
-        Ok(Reply {
+        Ok(Self {
             text: text.chars().take(MAX_ANSWER).collect(),
             images,
+        })
+    }
+}
+
+impl RemoteTool {
+    fn from_definition(tool: rmcp::model::Tool, credential: Option<&str>) -> Option<Self> {
+        if !remote_tool_name(&tool.name) || echoed(&tool.name, credential) {
+            return None;
+        }
+        let input_schema = tool.input_schema.as_ref().clone();
+        if credential
+            .is_some_and(|secret| contains_secret(&Value::Object(input_schema.clone()), secret))
+        {
+            return None;
+        }
+        let description = tool.description.as_deref().unwrap_or_default();
+        let description = if echoed(description, credential) {
+            ""
+        } else {
+            description
+        };
+        Some(Self {
+            name: tool.name.into_owned(),
+            description: description.chars().take(500).collect(),
+            input_schema,
         })
     }
 }

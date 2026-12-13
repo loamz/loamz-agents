@@ -80,9 +80,7 @@ impl HttpReader {
             token,
         }
     }
-}
 
-impl HttpReader {
     async fn post(
         &self,
         path: &str,
@@ -96,11 +94,11 @@ impl HttpReader {
         if let Some(token) = &self.token {
             request = request.bearer_auth(token);
         }
-        request.send().await.map_err(|_| unreachable())
+        request.send().await.map_err(|_| reader_unavailable())
     }
 }
 
-fn unreachable() -> ReadError {
+fn reader_unavailable() -> ReadError {
     ReadError::Unavailable("the document reader is not reachable".into())
 }
 
@@ -132,35 +130,10 @@ impl DocumentReader for HttpReader {
                     "the file is too large to read".into(),
                 ));
             }
-            _ => return Err(unreachable()),
+            _ => return Err(reader_unavailable()),
         }
-        let read: Extraction = response.json().await.map_err(|_| unreachable())?;
-        if !read.success {
-            return Err(ReadError::Unreadable(
-                read.error
-                    .unwrap_or_else(|| "the file could not be read".into()),
-            ));
-        }
-        let unread_pages: Vec<u32> = read
-            .pages
-            .iter()
-            .filter(|p| p.needs_ocr)
-            .map(|p| p.page_number)
-            .collect();
-        // Page markers alone are not text.
-        let said_nothing = read
-            .markdown
-            .lines()
-            .all(|l| l.trim().is_empty() || l.trim_start().starts_with("<!--"));
-        if said_nothing {
-            return Err(ReadError::Unreadable(
-                "the file has no text that could be read".into(),
-            ));
-        }
-        Ok(Text {
-            text: read.markdown,
-            unread_pages,
-        })
+        let read: Extraction = response.json().await.map_err(|_| reader_unavailable())?;
+        read.into_text()
     }
 
     async fn render_page(
@@ -180,7 +153,11 @@ impl DocumentReader for HttpReader {
         });
         let response = self.post("/v1/render", &body).await?;
         match response.status().as_u16() {
-            200 => Ok(response.bytes().await.map_err(|_| unreachable())?.to_vec()),
+            200 => Ok(response
+                .bytes()
+                .await
+                .map_err(|_| reader_unavailable())?
+                .to_vec()),
             413 => Err(ReadError::Unreadable(
                 "the file is too large to read".into(),
             )),
@@ -190,7 +167,38 @@ impl DocumentReader for HttpReader {
                     .await
                     .map_or_else(|_| "the page could not be drawn".into(), |r| r.detail),
             )),
-            _ => Err(unreachable()),
+            _ => Err(reader_unavailable()),
         }
+    }
+}
+
+impl Extraction {
+    fn into_text(self) -> Result<Text, ReadError> {
+        if !self.success {
+            return Err(ReadError::Unreadable(
+                self.error
+                    .unwrap_or_else(|| "the file could not be read".into()),
+            ));
+        }
+        let unread_pages: Vec<u32> = self
+            .pages
+            .iter()
+            .filter(|page| page.needs_ocr)
+            .map(|page| page.page_number)
+            .collect();
+        // Page markers alone are not text.
+        let has_no_text = self
+            .markdown
+            .lines()
+            .all(|line| line.trim().is_empty() || line.trim_start().starts_with("<!--"));
+        if has_no_text {
+            return Err(ReadError::Unreadable(
+                "the file has no text that could be read".into(),
+            ));
+        }
+        Ok(Text {
+            text: self.markdown,
+            unread_pages,
+        })
     }
 }

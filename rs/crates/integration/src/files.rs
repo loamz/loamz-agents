@@ -42,12 +42,12 @@ pub trait Files: Send + Sync {
 /// Whether a path inside a volume is made of plain names, so that it cannot climb out.
 #[must_use]
 pub fn clean_path(path: &str) -> bool {
-    !path.is_empty()
-        && path.len() <= MAX_PATH_BYTES
-        && path.split('/').all(|part| {
-            !part.is_empty()
-                && !matches!(part, "." | "..")
-                && !part.contains('\\')
-                && !part.chars().any(char::is_control)
-        })
+    !path.is_empty() && path.len() <= MAX_PATH_BYTES && path.split('/').all(valid_component)
+}
+
+fn valid_component(part: &str) -> bool {
+    !part.is_empty()
+        && !matches!(part, "." | "..")
+        && !part.contains('\\')
+        && !part.chars().any(char::is_control)
 }

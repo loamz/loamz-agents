@@ -6,48 +6,17 @@
 //! so a large collection costs memory by its matches, not its size. An engine that can count words itself feeds only the passages
 //! that have one, and gets the same scores.
 
+mod words;
+use words::for_each_word;
+
+pub use words::{tokens, words};
 const K1: f64 = 1.2;
 const B: f64 = 0.75;
 
 /// From this many passages on, a question is asked without the words that are almost everywhere.
-const LARGE: usize = 1000;
+const COMMON_WORD_FILTER_THRESHOLD: usize = 1000;
 /// "Almost everywhere" is more than one passage in this many.
-const COMMON_IN: usize = 4;
-
-/// Lower-cased words of letters and digits.
-#[must_use]
-pub fn tokens(text: &str) -> Vec<String> {
-    let mut words = Vec::new();
-    for_each_word(text, |word| words.push(word.to_owned()));
-    words
-}
-
-/// Gives each word of a text, in lower case, to `take`. A search reads millions of words, so the memory of one is used for the next.
-fn for_each_word(text: &str, mut take: impl FnMut(&str)) {
-    let mut lower = String::new();
-    for word in text.split(|c: char| !c.is_alphanumeric()) {
-        if word.is_empty() {
-            continue;
-        }
-        if word.is_ascii() {
-            lower.clear();
-            lower.push_str(word);
-            lower.make_ascii_lowercase();
-            take(&lower);
-        } else {
-            take(&word.to_lowercase());
-        }
-    }
-}
-
-/// The words of a text, each once and in order.
-#[must_use]
-pub fn words(text: &str) -> Vec<String> {
-    let mut words = tokens(text);
-    words.sort_unstable();
-    words.dedup();
-    words
-}
+const COMMON_WORD_DIVISOR: usize = 4;
 
 /// What a collection says about the words of a question.
 #[derive(Clone, Debug, Default)]
@@ -65,14 +34,16 @@ impl Statistics {
     /// reading almost everything, so it is left out, unless the question has no other word that is found.
     #[must_use]
     pub fn telling(&self) -> Vec<bool> {
-        let common = |frequency: usize| frequency * COMMON_IN > self.passages;
+        let common = |frequency: usize| frequency * COMMON_WORD_DIVISOR > self.passages;
         let found_rare = self
             .document_frequency
             .iter()
             .any(|frequency| *frequency > 0 && !common(*frequency));
         self.document_frequency
             .iter()
-            .map(|frequency| self.passages < LARGE || !found_rare || !common(*frequency))
+            .map(|frequency| {
+                self.passages < COMMON_WORD_FILTER_THRESHOLD || !found_rare || !common(*frequency)
+            })
             .collect()
     }
 
@@ -206,14 +177,14 @@ impl<K: Ord> Bm25<K> {
 
 #[allow(clippy::cast_precision_loss)]
 fn score<K>(matched: &Matched<K>, weights: &[f64], average_length: f64) -> f64 {
-    let norm = 1.0 - B + B * (matched.length as f64) / average_length;
+    let length_factor = 1.0 - B + B * (matched.length as f64) / average_length;
     matched
         .counts
         .iter()
         .zip(weights)
         .map(|(count, weight)| {
             let count = f64::from(*count);
-            weight * count * (K1 + 1.0) / (count + K1 * norm)
+            weight * count * (K1 + 1.0) / (count + K1 * length_factor)
         })
         .sum()
 }
