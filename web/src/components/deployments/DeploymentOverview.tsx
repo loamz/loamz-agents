@@ -30,7 +30,8 @@ export function DeploymentOverview({ deployment, actions, endpoint, back, naviga
       return;
     await save(() => api.update(id, { on: !on }), on ? "Deployment switched off" : "Deployment switched on");
   }
-  const reason = reasons[off_reason ?? ""] ?? (access ? "Ready to switch on" : "Waiting for approval");
+  const approvedStatus = allowed.change ? "Ready to switch on" : "Approved and off";
+  const reason = reasons[off_reason ?? ""] ?? (access ? approvedStatus : "Waiting for approval");
   return (
     <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(17rem,36%)]">
       <div className="min-w-0 space-y-4">
@@ -88,16 +89,18 @@ export function DeploymentOverview({ deployment, actions, endpoint, back, naviga
 
 function Setup({ deployment, navigate }: Pick<Props, "deployment" | "navigate">) {
   const { access, keys, state, allowed } = deployment;
+  const approval = allowed.approve ? "Approve a version" : "Awaiting admin approval";
+  const activation = allowed.change ? "Switch on" : "Deployment off";
   const steps = [
     {
-      label: access ? "Version " + access.version + " approved" : "Approve a version",
+      label: access ? "Version " + access.version + " approved" : approval,
       done: !!access,
       tab: "access",
     },
     ...(allowed.keys
       ? [{ label: keys.length ? "API key created" : "Create an API key", done: keys.length > 0, tab: "access" }]
       : []),
-    { label: state === "on" ? "Deployment on" : "Switch on", done: state === "on" },
+    { label: state === "on" ? "Deployment on" : activation, done: state === "on" },
     ...(allowed.keys
       ? [
           {
@@ -131,7 +134,8 @@ function Setup({ deployment, navigate }: Pick<Props, "deployment" | "navigate">)
         ))}
       </ol>
       <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted">
-        Publishing a draft won’t change this deployment. Choose a new version in Access.
+        Publishing a draft won’t change this deployment.{" "}
+        {allowed.approve ? "Choose a new version in Access." : "An admin can approve a new version."}
       </p>
     </section>
   );
