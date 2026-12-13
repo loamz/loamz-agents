@@ -1,10 +1,9 @@
 import { usePathname } from "@/src/lib/router";
 import { useEffect, useState, type ReactNode } from "react";
-import { Bot } from "lucide-react";
 import { Button, ConfirmHost, Toaster, TooltipProvider, cn } from "@/src/design";
 import { useAuth } from "@/src/lib/auth";
-import { runtimeConfig } from "@/src/lib/config";
 import { effectiveTheme } from "@/src/lib/theme";
+import { LoamzMark } from "./chat/LoamzMark";
 import { ConsoleSidebar } from "./shell/ConsoleSidebar";
 import { WorkspaceContent } from "./shell/WorkspaceContent";
 import { useWorkspaceDialog, WorkspaceDialog } from "./shell/WorkspaceDialog";
@@ -38,7 +37,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!token) return <SignIn />;
+  if (!token) return <SignedOut />;
   return (
     <TooltipProvider>
       <div className="console-root flex h-dvh w-full overflow-hidden bg-background text-foreground">
@@ -72,60 +71,16 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   );
 }
 
-function SignIn() {
-  const { framed, error, signIn } = useAuth();
+/** Shown only when signing in failed or the session ended: otherwise the sign-in page opens by itself. */
+function SignedOut() {
+  const { error, signIn } = useAuth();
   return (
-    <div className="flex h-dvh items-center justify-center bg-background p-6">
-      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-md">
-        <div className="mb-4 flex items-center gap-2.5">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground">
-            <Bot />
-          </div>
-          <div>
-            <h1 className="text-base font-semibold text-foreground">Loamz Agents</h1>
-          </div>
-        </div>
-        {error && (
-          <p className="mb-4 rounded-md border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
-            {error}
-          </p>
-        )}
-        {framed ? (
-          <p className="text-xs text-muted">Waiting for workspace token from host…</p>
-        ) : (
-          <SignInChoices signIn={signIn} />
-        )}
-      </div>
-    </div>
-  );
-}
-
-/** How a sign-in provider is called on its button: its usual name, or its own with a capital. */
-export function providerName(id: string): string {
-  const known: Record<string, string> = { google: "Google", microsoft: "Microsoft", github: "GitHub", gitlab: "GitLab", apple: "Apple" };
-  return known[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
-}
-
-/** A button for each provider the server names, and one that leaves the choice to the sign-in page. */
-function SignInChoices({ signIn }: { signIn: (provider?: string) => void }) {
-  const [providers, setProviders] = useState<readonly string[]>([]);
-  useEffect(() => {
-    let current = true;
-    void runtimeConfig().then((config) => current && setProviders(config.signInProviders));
-    return () => {
-      current = false;
-    };
-  }, []);
-  return (
-    <div className="flex flex-col gap-2">
-      {providers.map((provider) => (
-        <Button key={provider} className="w-full" onClick={() => signIn(provider)}>
-          Continue with {providerName(provider)}
-        </Button>
-      ))}
-      <Button className="w-full" variant={providers.length ? "ghost" : "secondary"} onClick={() => signIn()}>
-        {providers.length ? "Other ways to sign in" : "Sign in"}
+    <main className="flex h-dvh flex-col items-center justify-center gap-5 bg-background p-6 text-center text-foreground">
+      <LoamzMark className="icon-free size-10" />
+      <p role="alert" className="text-sm">{error ?? "Your session ended."}</p>
+      <Button size="lg" variant="primary" onClick={signIn}>
+        Sign in again
       </Button>
-    </div>
+    </main>
   );
 }

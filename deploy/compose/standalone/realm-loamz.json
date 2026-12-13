@@ -1,6 +1,8 @@
 {
   "realm": "loamz",
-  "displayName": "Loamz",
+  "displayName": "${SIGN_IN_NAME}",
+  "loginTheme": "loamz",
+  "attributes": { "frontendUrl": "${CONSOLE_URL}" },
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
@@ -20,6 +22,7 @@
       "standardFlowEnabled": true,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
+      "baseUrl": "${CONSOLE_URL}/",
       "redirectUris": ["${CONSOLE_URL}/auth/callback"],
       "webOrigins": ["${CONSOLE_URL}"],
       "attributes": {

@@ -1,20 +1,11 @@
-{
-	http_port {$PORT_HTTP}
-	https_port {$PORT_HTTPS}
-}
-
-http://{$CONSOLE_HOST}:{$PORT_HTTP} {
-	redir https://{$CONSOLE_HOST}:{$PORT_HTTPS}{uri} permanent
-}
-
-http://{$KEYCLOAK_HOST}:{$PORT_HTTP} {
-	redir https://{$KEYCLOAK_HOST}:{$PORT_HTTPS}{uri} permanent
-}
-
-{$CONSOLE_HOST} {
-	reverse_proxy agents:8001
-}
-
-{$KEYCLOAK_HOST} {
-	reverse_proxy keycloak:8080
+# The one address people use, for the console, its API and the sign-in page. Of Keycloak only the sign-in pages are public: its
+# admin page is reached on this machine alone.
+{$SITE} {
+	@sign_in path /realms/loamz/* /resources/*
+	handle @sign_in {
+		reverse_proxy keycloak:8080
+	}
+	handle {
+		reverse_proxy agents:8001
+	}
 }

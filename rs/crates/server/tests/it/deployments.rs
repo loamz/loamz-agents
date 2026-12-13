@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::{
-    ag_ui::{Deployed, W, agui, events, run, said, talker},
+    ag_ui::{Deployed, W, agui, answering, asked, events, run, said, talker},
     common::{Server, server, server_with, token},
 };
 
@@ -321,9 +321,10 @@ async fn switching_off_withdrawing_and_deleting_stop_what_customers_asked_and_ke
 
     // An answer under way, and one waiting behind it, stop when it is switched off; the conversation stays.
     let first = said("t", "r1", "m1", "slow");
+    let before = asked(&s);
     let slow = agui(&s, &path, &d.key, Some("ann"), &first);
     let off = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        answering(&s, before).await;
         let off = s
             .call(
                 "PATCH",
@@ -406,9 +407,10 @@ async fn switching_off_withdrawing_and_deleting_stop_what_customers_asked_and_ke
         .await;
     assert_eq!(erased.json()["conversations"], 1, "{}", erased.body);
     let fourth = said("u", "r4", "m4", "slow");
+    let before_fourth = asked(&s);
     let busy = agui(&s, &path, &d.key, Some("bo"), &fourth);
     let delete = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        answering(&s, before_fourth).await;
         let first = status(&s, "DELETE", &base, "bob", None).await;
         assert_eq!(first, StatusCode::CONFLICT);
     };

@@ -19,7 +19,6 @@ sign_in_port=${PORT_KEYCLOAK:-8082}
 http_port=${PORT_HTTP:-80}
 https_port=${PORT_HTTPS:-443}
 console_host=${CONSOLE_HOST:-}
-keycloak_host=${KEYCLOAK_HOST:-}
 
 valid_host() {
   case "$1" in
@@ -28,25 +27,18 @@ valid_host() {
   esac
 }
 
-if [ -n "$console_host" ] || [ -n "$keycloak_host" ]; then
-  [ -n "$console_host" ] && [ -n "$keycloak_host" ] || {
-    echo "set both CONSOLE_HOST and KEYCLOAK_HOST to enable HTTPS" >&2
-    exit 1
-  }
-  valid_host "$console_host" && valid_host "$keycloak_host" || {
-    echo "CONSOLE_HOST and KEYCLOAK_HOST must be hostnames without a scheme, port, or path" >&2
+if [ -n "$console_host" ]; then
+  valid_host "$console_host" || {
+    echo "CONSOLE_HOST must be a hostname without a scheme, port, or path" >&2
     exit 1
   }
   if [ "$https_port" = 443 ]; then
     console_url="https://$console_host"
-    keycloak_url="https://$keycloak_host"
   else
     console_url="https://$console_host:$https_port"
-    keycloak_url="https://$keycloak_host:$https_port"
   fi
 else
   console_url="http://localhost:$port"
-  keycloak_url="http://localhost:$sign_in_port"
 fi
 
 # The folder is yours alone; each file is readable so that a container's own user can read the one mounted into it.
@@ -71,9 +63,8 @@ PORT_KEYCLOAK=$sign_in_port
 PORT_HTTP=$http_port
 PORT_HTTPS=$https_port
 CONSOLE_HOST=$console_host
-KEYCLOAK_HOST=$keycloak_host
 CONSOLE_URL=$console_url
-KEYCLOAK_URL=$keycloak_url
+SIGN_IN_NAME="${SIGN_IN_NAME:-Loamz}"
 ENV
 
 echo "Done. Start with: docker compose up -d --build"
