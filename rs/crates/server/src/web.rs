@@ -76,7 +76,15 @@ impl Tool for Search {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
+    async fn call(
+        &self,
+        _: &str,
+        arguments: Value,
+    ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let query = arguments["query"]
             .as_str()
             .map(str::trim)

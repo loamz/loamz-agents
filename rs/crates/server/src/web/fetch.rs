@@ -183,7 +183,15 @@ impl Tool for Fetch {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
+    async fn call(
+        &self,
+        _: &str,
+        arguments: Value,
+    ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let url = arguments["url"]
             .as_str()
             .ok_or_else(|| ToolError("a URL is required".into()))?;

@@ -32,7 +32,15 @@ impl Tool for ViewFile {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<ToolOutput, ToolError> {
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
+    async fn call(
+        &self,
+        _: &str,
+        arguments: Value,
+    ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let path = arguments["path"]
             .as_str()
             .ok_or_else(|| ToolError("a path is needed".into()))?;
@@ -73,6 +81,7 @@ impl Tool for ViewFile {
                 media_type: kind.into(),
                 bytes: data.into(),
             }],
-        })
+        }
+        .into())
     }
 }

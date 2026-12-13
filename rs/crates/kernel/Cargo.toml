@@ -11,13 +11,17 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+loamz-agents-runtime = { path = "../runtime" }
 async-stream = "0.3"
 async-trait = "0.1"
 futures-util = "0.3"
+jiff = { version = "1", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 thiserror = "2"
-tokio = { version = "1", features = ["time"] }
+tokio = { version = "1", features = ["macros", "time"] }
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "time"] }

@@ -137,10 +137,10 @@ pub fn run(
                 yield RunEvent::ToolStarted { id: call.id.clone(), name: call.name.clone(), arguments: call.arguments.clone() };
                 let outcome = match tools.iter().find(|t| t.spec().name == call.name) {
                     None => Err(format!("there is no tool named {}", call.name)),
-                    Some(tool) => match tokio::time::timeout(limits.tool_timeout, tool.call(call.arguments.clone())).await {
+                    Some(tool) => match tokio::time::timeout(limits.tool_timeout, tool.call(&call.id, call.arguments.clone())).await {
                         Err(_) => Err("the tool took longer than its time limit".to_owned()),
                         Ok(Err(e)) => Err(e.0),
-                        Ok(Ok(output)) => Ok(output),
+                        Ok(Ok(answer)) => Ok(answer.output),
                     },
                 };
                 let (ok, output, attachments) = match outcome {

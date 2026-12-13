@@ -55,8 +55,10 @@ clap = { version = "4", features = ["derive", "env"] }
 yaml_serde = "0.10"
 
 [dev-dependencies]
+loamz-agents-runtime = { path = "../runtime" }
 loamz-agents-mcp = { path = "../mcp", features = ["test-support"] }
 rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
 aws-lc-rs = "1"
+tokio = { version = "1", features = ["io-std", "io-util"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

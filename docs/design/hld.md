@@ -99,7 +99,7 @@ What happens next is decided only from execution state. An approval given two da
 | Tokens a minute | 6 million | 60 million |
 | Text events a second | 2,500 | 25,000 |
 
-One turn = 20 seconds, 3 model calls, 20,000 tokens, 8 transactions (audit included). Estimates until measured. I expect about 350,000 turns a day in a full cell, so full load is a peak, not the average. Past one cell, add cells; a workspace lives in one.
+One turn = 20 seconds, 3 model calls, 20,000 tokens, 8 transactions (audit included). About 350,000 turns a day are expected in a full cell, so full load is a peak, not the average. Past one cell, add cells; a workspace lives in one.
 
 **Promises, measured separately**
 
@@ -110,6 +110,17 @@ One turn = 20 seconds, 3 model calls, 20,000 tokens, 8 transactions (audit inclu
 | Working: delay we add before text shows | under 50 ms p95 |
 | Due wake-up to start, when a place is free | under 2 s p95 |
 | After a server dies | continued within 20 s |
+
+**Measured** on 2026-12-12 with `crates/stores/examples/load.rs`: one server and PostgreSQL 17 on a laptop, a pretended model, 110,000 sessions at rest in the database. To be repeated on the real machine before the first deploy.
+
+| What | Result |
+|---|---|
+| Accepted | 3 ms p95, 1,000 chats in 10 s |
+| In line, with a place free | 6 ms p50; about 190 ms p95 while another workspace has 100,000 wake-ups to work off |
+| 600 turns live at once | about 190 transactions a second |
+| 100,000 sessions asleep, 10,000 waiting for a person | 5 and 10 transactions a second in two runs; 5 with an empty database |
+| 100,000 wake-ups in one workspace | worked off in 24 s |
+| A server killed in the middle of its turns | taken over after 15 to 16 s, no step lost or doubled |
 
 The model provider's tokens per minute is the first limit we hit. So admission has four levels, and chat always keeps places of its own:
 ```

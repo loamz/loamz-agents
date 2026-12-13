@@ -4,6 +4,7 @@
 
 mod bell;
 mod carry;
+mod live;
 mod places;
 mod schedule;
 mod store;
@@ -12,6 +13,7 @@ mod task;
 mod work;
 
 pub use bell::Bell;
+pub use live::{Live, Lives, Part, Seen, Watch, saved_id};
 pub use places::{Lane, Limits, Places};
 pub use schedule::{BadSchedule, Schedule};
 pub use store::{Abandoned, Due, LEASE, TaskError, TaskStore};

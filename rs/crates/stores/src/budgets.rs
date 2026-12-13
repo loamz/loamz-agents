@@ -70,8 +70,9 @@ async fn spent(
         .try_get("used")?)
 }
 
-/// Conversations' runs (a run that is going holds back its reservation) and the steps of workflow runs (counted once they have ended).
-const SPENT: &str = "SELECT CAST(COALESCE((SELECT SUM(CASE WHEN r.state = 'running' THEN r.reserved_tokens ELSE r.input_tokens + r.output_tokens END) FROM runs r JOIN threads t ON t.id = r.thread_id WHERE t.workspace = $1 AND r.started_ms >= $2), 0) + COALESCE((SELECT SUM(s.tokens) FROM workflow_steps s JOIN workflow_runs w ON w.id = s.run_id WHERE w.workspace = $1 AND s.updated_ms >= $2), 0) AS BIGINT) AS used";
+/// What sessions used, and what the calls of a model that are under way may cost; conversations' runs (a run that is going holds back its
+/// reservation) and the steps of workflow runs (counted once they have ended).
+const SPENT: &str = "SELECT CAST(COALESCE((SELECT SUM(CASE WHEN r.state = 'running' THEN r.reserved_tokens ELSE r.input_tokens + r.output_tokens END) FROM runs r JOIN threads t ON t.id = r.thread_id WHERE t.workspace = $1 AND r.started_ms >= $2), 0) + COALESCE((SELECT SUM(s.tokens) FROM workflow_steps s JOIN workflow_runs w ON w.id = s.run_id WHERE w.workspace = $1 AND s.updated_ms >= $2), 0) + COALESCE((SELECT SUM(u.input_tokens + u.output_tokens) FROM token_usage u WHERE u.workspace = $1 AND u.slot_ms >= $2), 0) + COALESCE((SELECT SUM(k.reserved) FROM tasks k WHERE k.workspace = $1 AND k.state = 'running'), 0) AS BIGINT) AS used";
 
 /// The limits a workspace has.
 async fn limits(
@@ -111,6 +112,33 @@ pub(crate) async fn over(
         }
     }
     Ok(None)
+}
+
+/// Adds what a call of a model used.
+pub(crate) async fn count(
+    tx: &mut sqlx::AnyConnection,
+    workspace: &str,
+    now: i64,
+    input: i64,
+    output: i64,
+) -> Result<(), DbError> {
+    const SLOT_MS: i64 = 5 * 60 * 1000;
+    sqlx::query("INSERT INTO token_usage (workspace, slot_ms, input_tokens, output_tokens) VALUES ($1, $2, $3, $4) ON CONFLICT (workspace, slot_ms) DO UPDATE SET input_tokens = token_usage.input_tokens + excluded.input_tokens, output_tokens = token_usage.output_tokens + excluded.output_tokens")
+        .bind(workspace)
+        .bind(now - now % SLOT_MS)
+        .bind(input)
+        .bind(output)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+/// Whether the workspace has any limit. Only then do turns have to wait for each other before they spend.
+pub(crate) async fn limited(
+    tx: &mut sqlx::AnyConnection,
+    workspace: &str,
+) -> Result<bool, DbError> {
+    Ok(!limits(tx, workspace).await?.is_empty())
 }
 
 /// One window of a workspace's budget and how much of it is used.

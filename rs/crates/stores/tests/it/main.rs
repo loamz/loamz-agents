@@ -3,7 +3,10 @@
 
 mod bus;
 mod concurrent;
+mod recovery;
 mod runtime;
+mod sessions;
+mod stage;
 mod tasks;
 mod threads;
 

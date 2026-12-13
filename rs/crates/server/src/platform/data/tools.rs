@@ -118,7 +118,11 @@ impl Tool for ListTables {
         }
     }
 
-    async fn call(&self, _: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
+    async fn call(&self, _: &str, _: Value) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let mut names = Vec::new();
         for catalog in self.0.children("").await? {
             let (Some(cid), Some(cname)) = (catalog["id"].as_str(), catalog["name"].as_str())
@@ -157,7 +161,15 @@ impl Tool for DescribeTable {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
+    async fn call(
+        &self,
+        _: &str,
+        arguments: Value,
+    ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let table = arguments["table"]
             .as_str()
             .ok_or_else(|| ToolError("table is needed: catalog.schema.table".into()))?;
@@ -192,7 +204,15 @@ impl Tool for Query {
         }
     }
 
-    async fn call(&self, arguments: Value) -> Result<loamz_agents_kernel::ToolOutput, ToolError> {
+    fn rules(&self) -> loamz_agents_kernel::Rules {
+        loamz_agents_kernel::Rules::READ
+    }
+
+    async fn call(
+        &self,
+        _: &str,
+        arguments: Value,
+    ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let sql = arguments["sql"]
             .as_str()
             .ok_or_else(|| ToolError("sql is needed".into()))?;

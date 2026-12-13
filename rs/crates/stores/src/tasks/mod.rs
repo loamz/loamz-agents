@@ -1,6 +1,7 @@
 //! Tasks in the database. Whatever a server saves for a task, it first changes the row it holds, by id and generation, in the same
 //! transaction: a server that lost the task finds no such row and saves nothing.
 
+mod hold;
 mod take;
 
 use async_trait::async_trait;
@@ -9,6 +10,8 @@ use loamz_agents_runtime::{
     TaskStore,
 };
 use sqlx::{AnyConnection, AssertSqlSafe, Row};
+
+pub(crate) use hold::{Held, Progress, hold};
 
 #[cfg(feature = "postgres")]
 use crate::db::{CHANNEL, Engine, STOP};
@@ -37,7 +40,7 @@ pub struct Tasks {
     db: Db,
 }
 
-fn failed(error: impl Into<DbError>) -> TaskError {
+pub(crate) fn failed(error: impl Into<DbError>) -> TaskError {
     TaskError::Store(Box::new(error.into()))
 }
 
@@ -135,17 +138,31 @@ impl Tasks {
             .transpose()
     }
 
+    /// The task of a line that runs now.
+    pub async fn running(&self, line: &str) -> Result<Option<String>, DbError> {
+        sqlx::query("SELECT id FROM tasks WHERE line = $1 AND state = 'running'")
+            .bind(line)
+            .fetch_optional(self.db.pool())
+            .await?
+            .map(|row| Ok(row.try_get("id")?))
+            .transpose()
+    }
+
     /// A person is back, at `server`: what waits for their sign-in in this line can go on there. A server that still runs it keeps it.
     pub async fn come_back(&self, line: &str, person: &str, server: &str) -> Result<(), DbError> {
         let mut tx = self.db.pool().begin().await?;
-        let rows = sqlx::query("UPDATE tasks SET bound = $1 WHERE line = $2 AND person = $3 AND state IN ('queued', 'running') RETURNING lane")
-            .bind(server)
-            .bind(line)
-            .bind(person)
-            .fetch_all(&mut *tx)
-            .await?;
-        for row in rows {
-            if let Some(lane) = Lane::parse(&row.try_get::<String, _>("lane")?) {
+        // In the order in which every change takes the two tasks of a line, so that none waits for the other.
+        for state in [State::Running, State::Queued] {
+            let row = sqlx::query("UPDATE tasks SET bound = $1 WHERE line = $2 AND person = $3 AND state = $4 RETURNING lane")
+                .bind(server)
+                .bind(line)
+                .bind(person)
+                .bind(state.as_str())
+                .fetch_optional(&mut *tx)
+                .await?;
+            if let Some(row) = row
+                && let Some(lane) = Lane::parse(&row.try_get::<String, _>("lane")?)
+            {
                 self.db.ring(&mut tx, lane).await?;
             }
         }
