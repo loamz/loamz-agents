@@ -156,6 +156,16 @@ pub struct Approvals {
     db: Db,
 }
 
+impl PendingApproval {
+    fn audit_subject(&self) -> String {
+        match (&self.call, &self.step) {
+            (Some(call), _) => format!("agent {}, session {}", call.agent, call.session),
+            (None, Some(step)) => format!("run {}, step {}", step.run, step.step),
+            (None, None) => String::new(),
+        }
+    }
+}
+
 impl Approvals {
     #[must_use]
     pub fn new(db: Db) -> Self {
@@ -271,11 +281,7 @@ impl Approvals {
                 .await?;
         }
         let action = format!("approval.{}", standing.as_str());
-        let about = match (&approval.call, &approval.step) {
-            (Some(call), _) => format!("agent {}, session {}", call.agent, call.session),
-            (None, Some(step)) => format!("run {}, step {}", step.run, step.step),
-            (None, None) => String::new(),
-        };
+        let about = approval.audit_subject();
         audit::record(&mut tx, now, decision.by, &action, id, &about).await?;
         tx.commit().await?;
         Ok(DecisionResult::Recorded)

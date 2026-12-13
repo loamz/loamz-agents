@@ -188,6 +188,30 @@ impl Snapshot {
         snapshot
     }
 
+    fn record_file(&mut self, dir: &OwnedFd, name: &std::ffi::CStr, shown: String) {
+        if let Ok(fd) = openat2(
+            dir,
+            name,
+            OFlags::PATH | OFlags::CLOEXEC,
+            Mode::empty(),
+            beneath(),
+        ) && let Ok(stat) = fstat(fd)
+            && FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile
+        {
+            self.entries.insert(
+                shown,
+                Stamp {
+                    size: stat.st_size.cast_unsigned(),
+                    inode: stat.st_ino,
+                    modified: (stat.st_mtime, stat.st_mtime_nsec),
+                    changed: (stat.st_ctime, stat.st_ctime_nsec),
+                },
+            );
+        } else {
+            self.truncated = true;
+        }
+    }
+
     fn walk(&mut self, dir: &OwnedFd, prefix: &str, depth: usize) {
         let Ok(listing) = Dir::read_from(dir) else {
             self.truncated = true;
@@ -218,27 +242,7 @@ impl Snapshot {
             let shown = format!("{prefix}{name}");
             match item.file_type() {
                 FileType::RegularFile => {
-                    if let Ok(fd) = openat2(
-                        dir,
-                        item.file_name(),
-                        OFlags::PATH | OFlags::CLOEXEC,
-                        Mode::empty(),
-                        beneath(),
-                    ) && let Ok(stat) = fstat(fd)
-                        && FileType::from_raw_mode(stat.st_mode) == FileType::RegularFile
-                    {
-                        self.entries.insert(
-                            shown,
-                            Stamp {
-                                size: stat.st_size.cast_unsigned(),
-                                inode: stat.st_ino,
-                                modified: (stat.st_mtime, stat.st_mtime_nsec),
-                                changed: (stat.st_ctime, stat.st_ctime_nsec),
-                            },
-                        );
-                    } else {
-                        self.truncated = true;
-                    }
+                    self.record_file(dir, item.file_name(), shown);
                 }
                 FileType::Directory if depth < MAX_DEPTH => {
                     if let Ok(sub) = openat2(

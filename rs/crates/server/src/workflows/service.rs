@@ -12,13 +12,13 @@ use crate::{
 };
 
 /// A definition that can run, naming only agents the saver can see in this workspace.
-async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> {
+async fn check(app: &Shared, member: &Member, definition: &Definition) -> Result<()> {
     validate(definition).map_err(|e| Error::Invalid(e.0))?;
     for step in &definition.steps {
         if let Kind::Agent { agent_id, .. } = &step.kind {
-            let agent = app.agents.get(&m.ws, agent_id).await?;
+            let agent = app.agents.get(&member.ws, agent_id).await?;
             let visible =
-                agent.is_some_and(|a| a.owner == m.caller.subject || a.published_version > 0);
+                agent.is_some_and(|a| a.owner == member.caller.subject || a.published_version > 0);
             if !visible {
                 return Err(Error::Invalid(format!(
                     "step {} names an agent that is not in this workspace",
@@ -30,17 +30,29 @@ async fn check(app: &Shared, m: &Member, definition: &Definition) -> Result<()> 
     Ok(())
 }
 
-pub(crate) async fn visible(app: &Shared, m: &Member, id: &str) -> Result<Workflow> {
-    let w = app.workflows.get(&m.ws, id).await?.ok_or(Error::NotFound)?;
-    if w.owner == m.caller.subject || w.published_version > 0 {
-        Ok(w)
+pub(crate) async fn visible(app: &Shared, member: &Member, id: &str) -> Result<Workflow> {
+    let workflow = app
+        .workflows
+        .get(&member.ws, id)
+        .await?
+        .ok_or(Error::NotFound)?;
+    if workflow.owner == member.caller.subject || workflow.published_version > 0 {
+        Ok(workflow)
     } else {
         Err(Error::NotFound)
     }
 }
 
-fn only_the_owner(w: &Workflow, m: &Member) -> Result<()> {
-    if w.owner == m.caller.subject {
+pub(super) fn visible_version(workflow: &Workflow, person: &str) -> i64 {
+    if workflow.owner == person {
+        workflow.latest_version
+    } else {
+        workflow.published_version
+    }
+}
+
+fn require_owner(workflow: &Workflow, member: &Member) -> Result<()> {
+    if workflow.owner == member.caller.subject {
         Ok(())
     } else {
         Err(Error::Invalid(
@@ -49,27 +61,30 @@ fn only_the_owner(w: &Workflow, m: &Member) -> Result<()> {
     }
 }
 
-pub(super) async fn list(app: &Shared, m: &Member) -> Result<Vec<Workflow>> {
-    Ok(app.workflows.list(&m.ws, &m.caller.subject).await?)
+pub(super) async fn list(app: &Shared, member: &Member) -> Result<Vec<Workflow>> {
+    Ok(app
+        .workflows
+        .list(&member.ws, &member.caller.subject)
+        .await?)
 }
 
 pub(super) async fn create(
     app: &Shared,
-    m: &Member,
+    member: &Member,
     name: &str,
     definition: &Definition,
 ) -> Result<Workflow> {
-    if !m.standing.may_build() {
+    if !member.standing.may_build() {
         return Err(Error::Invalid("a viewer cannot make workflows".into()));
     }
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
         return Err(Error::Invalid("a name is 1 to 80 characters".into()));
     }
-    check(app, m, definition).await?;
+    check(app, member, definition).await?;
     let text = serde_json::to_string(definition).map_err(|_| Error::Internal)?;
     app.workflows
-        .create(&m.ws, &m.caller.subject, name, &text)
+        .create(&member.ws, &member.caller.subject, name, &text)
         .await?
         .ok_or_else(|| Error::Conflict(format!("a workflow named {name} exists in this workspace")))
 }
@@ -77,58 +92,63 @@ pub(super) async fn create(
 /// A workflow and the definition of the version the person is shown: their own newest, or the published one.
 pub(super) async fn get(
     app: &Shared,
-    m: &Member,
+    member: &Member,
     id: &str,
 ) -> Result<(Workflow, Option<Definition>)> {
-    let w = visible(app, m, id).await?;
-    let shown = if w.owner == m.caller.subject {
-        w.latest_version
-    } else {
-        w.published_version
-    };
-    let definition = match app.workflows.version(&w.id, shown).await? {
+    let workflow = visible(app, member, id).await?;
+    let shown = visible_version(&workflow, &member.caller.subject);
+    let definition = match app.workflows.version(&workflow.id, shown).await? {
         Some(v) => serde_json::from_str(&v.definition).ok(),
         None => None,
     };
-    Ok((w, definition))
+    Ok((workflow, definition))
 }
 
 /// Saves a new version and returns its number.
 pub(super) async fn save_version(
     app: &Shared,
-    m: &Member,
+    member: &Member,
     id: &str,
     definition: &Definition,
 ) -> Result<i64> {
-    let w = visible(app, m, id).await?;
-    only_the_owner(&w, m)?;
-    check(app, m, definition).await?;
+    let workflow = visible(app, member, id).await?;
+    require_owner(&workflow, member)?;
+    check(app, member, definition).await?;
     let text = serde_json::to_string(definition).map_err(|_| Error::Internal)?;
     Ok(app
         .workflows
-        .add_version(&w, &text, &m.caller.subject)
+        .add_version(&workflow, &text, &member.caller.subject)
         .await?)
 }
 
 /// Publishes a version for the workspace, or with 0 takes the workflow back.
-pub(super) async fn publish(app: &Shared, m: &Member, id: &str, version: i64) -> Result<()> {
-    let w = visible(app, m, id).await?;
-    only_the_owner(&w, m)?;
-    if version != 0 && app.workflows.version(&w.id, version).await?.is_none() {
+pub(super) async fn publish(app: &Shared, member: &Member, id: &str, version: i64) -> Result<()> {
+    let workflow = visible(app, member, id).await?;
+    require_owner(&workflow, member)?;
+    if version != 0
+        && app
+            .workflows
+            .version(&workflow.id, version)
+            .await?
+            .is_none()
+    {
         return Err(Error::Invalid(format!(
             "the workflow has no version {version}"
         )));
     }
     Ok(app
         .workflows
-        .publish(&w, version, &m.caller.subject)
+        .publish(&workflow, version, &member.caller.subject)
         .await?)
 }
 
-pub(super) async fn delete(app: &Shared, m: &Member, id: &str) -> Result<()> {
-    let w = visible(app, m, id).await?;
-    only_the_owner(&w, m)?;
-    Ok(app.workflows.delete(&w, &m.caller.subject).await?)
+pub(super) async fn delete(app: &Shared, member: &Member, id: &str) -> Result<()> {
+    let workflow = visible(app, member, id).await?;
+    require_owner(&workflow, member)?;
+    Ok(app
+        .workflows
+        .delete(&workflow, &member.caller.subject)
+        .await?)
 }
 
 /// A run, how far its steps are, and what in it waits for the person.
@@ -137,26 +157,26 @@ pub(super) type RunDetails = (Run, Vec<StepRow>, Vec<PendingApproval>);
 /// Starts a run of the version the person may start: the published one, else the owner's newest. It keeps a copy of the definition.
 pub(super) async fn start_run(
     app: &Shared,
-    m: &Member,
+    member: &Member,
     id: &str,
     input: &Value,
 ) -> Result<RunDetails> {
-    let w = visible(app, m, id).await?;
-    let version = if w.published_version > 0 {
-        w.published_version
-    } else if w.owner == m.caller.subject {
-        w.latest_version
+    let workflow = visible(app, member, id).await?;
+    let version = if workflow.published_version > 0 {
+        workflow.published_version
+    } else if workflow.owner == member.caller.subject {
+        workflow.latest_version
     } else {
         return Err(Error::Conflict("the workflow is not published".into()));
     };
-    let version = app.workflows.version(&w.id, version).await?;
+    let version = app.workflows.version(&workflow.id, version).await?;
     let version = version.ok_or(Error::Internal)?;
     let input = serde_json::to_string(input).map_err(|_| Error::Internal)?;
     let started = app
         .workflows
-        .start_run(&w, &version, &m.caller.subject, &input)
+        .start_run(&workflow, &version, &member.caller.subject, &input)
         .await?;
-    run(app, m, &started).await
+    run(app, member, &started).await
 }
 
 fn approvals_in_run(run: &Run, waiting: &[PendingApproval]) -> Vec<PendingApproval> {
@@ -170,10 +190,17 @@ fn approvals_in_run(run: &Run, waiting: &[PendingApproval]) -> Vec<PendingApprov
 }
 
 /// The person's latest runs.
-pub(super) async fn runs(app: &Shared, m: &Member) -> Result<Vec<RunDetails>> {
-    let waiting = app.approvals.waiting_for(&m.ws, &m.caller.subject).await?;
+pub(super) async fn runs(app: &Shared, member: &Member) -> Result<Vec<RunDetails>> {
+    let waiting = app
+        .approvals
+        .waiting_for(&member.ws, &member.caller.subject)
+        .await?;
     let mut found = Vec::new();
-    for run in app.workflows.runs(&m.ws, &m.caller.subject, 50).await? {
+    for run in app
+        .workflows
+        .runs(&member.ws, &member.caller.subject, 50)
+        .await?
+    {
         let steps = app.workflows.steps(&run.id).await?;
         let approvals = approvals_in_run(&run, &waiting);
         found.push((run, steps, approvals));
@@ -181,23 +208,29 @@ pub(super) async fn runs(app: &Shared, m: &Member) -> Result<Vec<RunDetails>> {
     Ok(found)
 }
 
-async fn visible_run(app: &Shared, m: &Member, id: &str) -> Result<Run> {
-    let run = app.workflows.run(&m.ws, &m.caller.subject, id).await?;
+async fn visible_run(app: &Shared, member: &Member, id: &str) -> Result<Run> {
+    let run = app
+        .workflows
+        .run(&member.ws, &member.caller.subject, id)
+        .await?;
     run.ok_or(Error::NotFound)
 }
 
 /// One of the runs the person may see.
-pub(super) async fn run(app: &Shared, m: &Member, id: &str) -> Result<RunDetails> {
-    let run = visible_run(app, m, id).await?;
+pub(super) async fn run(app: &Shared, member: &Member, id: &str) -> Result<RunDetails> {
+    let run = visible_run(app, member, id).await?;
     let steps = app.workflows.steps(&run.id).await?;
-    let waiting = app.approvals.waiting_for(&m.ws, &m.caller.subject).await?;
+    let waiting = app
+        .approvals
+        .waiting_for(&member.ws, &member.caller.subject)
+        .await?;
     let approvals = approvals_in_run(&run, &waiting);
     Ok((run, steps, approvals))
 }
 
-pub(super) async fn stop(app: &Shared, m: &Member, id: &str) -> Result<()> {
-    let run = visible_run(app, m, id).await?;
-    if app.workflows.stop(&run, &m.caller.subject).await? {
+pub(super) async fn stop(app: &Shared, member: &Member, id: &str) -> Result<()> {
+    let run = visible_run(app, member, id).await?;
+    if app.workflows.stop(&run, &member.caller.subject).await? {
         Ok(())
     } else {
         Err(Error::Conflict("the run is over already".into()))

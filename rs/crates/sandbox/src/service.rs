@@ -91,18 +91,7 @@ impl Service {
         {
             return Err(Error::Invalid);
         }
-        let lock = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .mode(0o600)
-            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
-            .open(state.join("service.lock"))
-            .map_err(runtime_error)?;
-        lock.try_lock().map_err(|error| {
-            tracing::error!(%error, "the sandbox state directory is already in use or cannot be locked");
-            Error::Unavailable
-        })?;
+        let lock = lock_state_directory(&state)?;
         let runtime = Runtime {
             runsc,
             rootfs,
@@ -127,9 +116,14 @@ impl Service {
             idle: config.idle,
             stopping: AtomicBool::new(false),
         });
-        let weak = Arc::downgrade(&inner);
+        Self::start_expiry_loop(&inner, config.idle);
+        Ok(Self(inner))
+    }
+
+    fn start_expiry_loop(inner: &Arc<Inner>, idle: Duration) {
+        let weak = Arc::downgrade(inner);
         tokio::spawn(async move {
-            let tick = config.idle.min(Duration::from_secs(30));
+            let tick = idle.min(Duration::from_secs(30));
             loop {
                 tokio::time::sleep(tick).await;
                 let Some(inner) = weak.upgrade() else { break };
@@ -140,7 +134,6 @@ impl Service {
                 service.expire().await;
             }
         });
-        Ok(Self(inner))
     }
 
     #[must_use]
@@ -321,4 +314,20 @@ fn open_state(path: &Path) -> Result<PathBuf, Error> {
         return Err(Error::Invalid);
     }
     fs::canonicalize(path).map_err(runtime_error)
+}
+
+fn lock_state_directory(state: &Path) -> Result<fs::File, Error> {
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits().cast_signed())
+        .open(state.join("service.lock"))
+        .map_err(runtime_error)?;
+    lock.try_lock().map_err(|error| {
+            tracing::error!(%error, "the sandbox state directory is already in use or cannot be locked");
+            Error::Unavailable
+        })?;
+    Ok(lock)
 }

@@ -49,6 +49,16 @@ impl Limits {
     }
 }
 
+// Sorting by the last allocation, then by workspace name, makes ties
+// deterministic even when the set of waiting workspaces is unordered.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Allocation<'a> {
+    last_served: u64,
+    workspace: &'a str,
+    remaining_capacity: usize,
+    assigned: usize,
+}
+
 #[derive(Default)]
 struct Used {
     by_workspace: HashMap<(Lane, String), usize>,
@@ -140,33 +150,41 @@ impl Places {
         let mut used = lock(&self.used);
         used.served
             .retain(|(l, workspace), _| *l != lane || waiting.contains(workspace));
-        let mut turns: Vec<(u64, &String, usize, usize)> = waiting
+        let mut allocations: Vec<Allocation> = waiting
             .iter()
             .map(|workspace| {
                 let key = (lane, workspace.clone());
                 let held = used.by_workspace.get(&key).copied().unwrap_or_default();
                 let served = used.served.get(&key).copied().unwrap_or_default();
-                (served, workspace, share.saturating_sub(held), 0)
+                Allocation {
+                    last_served: served,
+                    workspace,
+                    remaining_capacity: share.saturating_sub(held),
+                    assigned: 0,
+                }
             })
             .collect();
-        turns.sort_unstable();
+        allocations.sort_unstable();
         while free > 0 {
-            let mut given = false;
-            for (_, _, room, gets) in &mut turns {
-                if free > 0 && *gets < *room {
-                    *gets += 1;
+            let before = free;
+            for allocation in &mut allocations {
+                if free == 0 {
+                    break;
+                }
+                if allocation.remaining_capacity > 0 {
+                    allocation.assigned += 1;
+                    allocation.remaining_capacity -= 1;
                     free -= 1;
-                    given = true;
                 }
             }
-            if !given {
+            if before == free {
                 break;
             }
         }
-        turns
+        allocations
             .into_iter()
-            .filter(|(_, _, _, gets)| *gets > 0)
-            .map(|(_, workspace, _, gets)| (workspace.clone(), gets))
+            .filter(|allocation| allocation.assigned > 0)
+            .map(|allocation| (allocation.workspace.to_owned(), allocation.assigned))
             .collect()
     }
 }
@@ -199,6 +217,21 @@ mod tests {
         assert_eq!(shares["quiet"], 10);
         drop(held);
         assert_eq!(places.free(Lane::Chat), 40);
+    }
+
+    #[test]
+    fn equal_waits_share_a_partial_round_in_name_order() {
+        let places = places(5);
+        let waiting = waiting(&["c", "a", "b"]);
+        let shares = places.share_out(Lane::Chat, &waiting);
+        assert_eq!(
+            shares,
+            [
+                ("a".to_owned(), 2),
+                ("b".to_owned(), 2),
+                ("c".to_owned(), 1)
+            ]
+        );
     }
 
     #[test]

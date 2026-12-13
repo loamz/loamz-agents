@@ -12,8 +12,10 @@ mod registry;
 mod service;
 mod tools;
 mod vault;
+mod views;
 
 pub use api::{Doc, routes};
+
 pub(crate) use registry::LinkedConnection;
 pub use registry::WorkspaceConnections;
 pub(crate) use tools::TurnConnections;

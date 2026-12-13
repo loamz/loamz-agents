@@ -112,6 +112,65 @@ fn agent_requests_in(step: &Step) -> Vec<(&str, &AgentRequest)> {
 }
 
 impl Sessions {
+    async fn dispatch_requests(
+        &self,
+        tx: Transaction<'static, Any>,
+        held: &Held,
+        step: &Step,
+    ) -> Result<SaveTransaction, TaskError> {
+        let agent_requests = agent_requests_in(step);
+        let mut transaction = if agent_requests.is_empty() {
+            SaveTransaction::Plain(tx)
+        } else {
+            SaveTransaction::Locked(Db::lock(tx, &held.workspace).await.map_err(failed)?)
+        };
+        for (operation, request) in agent_requests {
+            requests::send_request(&self.db, transaction.connection(), held, operation, request)
+                .await
+                .map_err(failed)?;
+        }
+        Ok(transaction)
+    }
+
+    async fn commit_next(
+        &self,
+        mut transaction: SaveTransaction,
+        held: &Held,
+        owned: &Owned,
+        next: Next,
+    ) -> Result<Then, TaskError> {
+        let workspace = &held.workspace;
+        // Only a model call can incur a new charge. Avoid the workspace lock
+        // for other actions and for workspaces without a budget.
+        let needs_budget_check = matches!(next, Next::Do(Todo::Think(_)))
+            && budgets::limited(transaction.connection(), workspace)
+                .await
+                .map_err(failed)?;
+        if !needs_budget_check && let Next::Do(action) = next {
+            transaction.commit().await.map_err(failed)?;
+            return Ok(Then::Go(action));
+        }
+        let mut change = transaction.locked(workspace).await.map_err(failed)?;
+        let end = match next {
+            Next::End(end) => end,
+            Next::Do(todo) => {
+                // What this call may cost was written into the task above, so it is in what is spent.
+                let window = budgets::over(&mut change, workspace, held.now_ms, 0);
+                let Some(window) = window.await.map_err(failed)? else {
+                    change.commit().await.map_err(failed)?;
+                    return Ok(Then::Go(todo));
+                };
+                End::Failed(window.used_up())
+            }
+        };
+        let state = finish_turn(&self.db, &mut change, held, owned, &end).await?;
+        change.commit().await.map_err(failed)?;
+        Ok(Then::Over {
+            state,
+            reason: end.reason().to_owned(),
+        })
+    }
+
     async fn begin(
         &self,
         owned: &Owned,
@@ -126,7 +185,7 @@ impl Sessions {
 #[async_trait]
 impl SessionStore for Sessions {
     async fn conversation(&self, session: &str) -> Result<Conversation, TaskError> {
-        self.shown(session).await.map_err(failed)
+        self.load_conversation(session).await.map_err(failed)
     }
 
     async fn save(&self, owned: &Owned, step: &Step, reserve: i64) -> Result<Saved, TaskError> {
@@ -136,23 +195,7 @@ impl SessionStore for Sessions {
             reserve,
         };
         let (tx, held) = self.begin(owned, progress).await?;
-        let agent_requests = agent_requests_in(step);
-        let mut transaction = if agent_requests.is_empty() {
-            SaveTransaction::Plain(tx)
-        } else {
-            SaveTransaction::Locked(Db::lock(tx, &held.workspace).await.map_err(failed)?)
-        };
-        for (operation, request) in agent_requests {
-            requests::send_request(
-                &self.db,
-                transaction.connection(),
-                &held,
-                operation,
-                request,
-            )
-            .await
-            .map_err(failed)?;
-        }
+        let mut transaction = self.dispatch_requests(tx, &held, step).await?;
         let mut writer = Writer::new(self.db.engine, transaction.connection(), &held, &owned.id)
             .await
             .map_err(failed)?;
@@ -168,47 +211,12 @@ impl SessionStore for Sessions {
         }
         let (taken, next) = writer.next().await.map_err(failed)?;
         let position = writer.seq;
-        let saved = |then| Saved {
+        let then = self.commit_next(transaction, &held, owned, next).await?;
+        Ok(Saved {
             taken,
             position,
             then,
-        };
-        let workspace = &held.workspace;
-        let todo = match next {
-            Next::Do(todo) => {
-                // Turns wait for each other before they spend only where there is something to keep to.
-                let spends = matches!(todo, Todo::Think(_));
-                let limited = spends
-                    && budgets::limited(transaction.connection(), workspace)
-                        .await
-                        .map_err(failed)?;
-                if !limited {
-                    transaction.commit().await.map_err(failed)?;
-                    return Ok(saved(Then::Go(todo)));
-                }
-                Ok(todo)
-            }
-            Next::End(end) => Err(end),
-        };
-        let mut change = transaction.locked(workspace).await.map_err(failed)?;
-        let end = match todo {
-            Err(end) => end,
-            Ok(todo) => {
-                // What this call may cost was written into the task above, so it is in what is spent.
-                let window = budgets::over(&mut change, workspace, held.now_ms, 0);
-                let Some(window) = window.await.map_err(failed)? else {
-                    change.commit().await.map_err(failed)?;
-                    return Ok(saved(Then::Go(todo)));
-                };
-                End::Failed(window.used_up())
-            }
-        };
-        let state = finish_turn(&self.db, &mut change, &held, owned, &end).await?;
-        change.commit().await.map_err(failed)?;
-        Ok(saved(Then::Over {
-            state,
-            reason: end.reason().to_owned(),
-        }))
+        })
     }
 
     async fn start(&self, owned: &Owned, operation: &str) -> Result<bool, TaskError> {

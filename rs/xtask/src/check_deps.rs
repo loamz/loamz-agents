@@ -23,16 +23,16 @@ type Entries = BTreeMap<String, Entry>;
 
 pub fn run() -> Result<()> {
     let metadata = metadata(&["--no-deps"])?;
-    let used = direct_dependencies(&metadata);
+    let dependencies = direct_dependencies(&metadata);
     let entries: Entries = toml::from_str(&read(&workspace().join("DEPENDENCIES.toml"))?)?;
 
-    let problems = disagreements(&used, &entries);
+    let problems = disagreements(&dependencies, &entries);
     for problem in &problems {
         println!("{problem}");
     }
     println!(
         "{} direct dependencies, {} entries",
-        used.len(),
+        dependencies.len(),
         entries.len()
     );
     if problems.is_empty() {
@@ -43,18 +43,22 @@ pub fn run() -> Result<()> {
 }
 
 fn direct_dependencies(metadata: &Metadata) -> BTreeSet<&str> {
-    let ours: BTreeSet<&str> = metadata.packages.iter().map(|p| p.name.as_str()).collect();
+    let workspace_packages: BTreeSet<&str> = metadata
+        .packages
+        .iter()
+        .map(|package| package.name.as_str())
+        .collect();
     metadata
         .packages
         .iter()
         .flat_map(|package| &package.dependencies)
         .map(|dependency| dependency.name.as_str())
-        .filter(|name| !ours.contains(name))
+        .filter(|name| !workspace_packages.contains(name))
         .collect()
 }
 
-fn disagreements(used: &BTreeSet<&str>, entries: &Entries) -> Vec<String> {
-    let missing = used
+fn disagreements(dependencies: &BTreeSet<&str>, entries: &Entries) -> Vec<String> {
+    let missing = dependencies
         .iter()
         .filter(|name| !entries.contains_key(**name))
         .map(|name| {
@@ -66,7 +70,7 @@ fn disagreements(used: &BTreeSet<&str>, entries: &Entries) -> Vec<String> {
         .map(|(name, _)| format!("incomplete entry: {name}"));
     let stale = entries
         .keys()
-        .filter(|name| !used.contains(name.as_str()))
+        .filter(|name| !dependencies.contains(name.as_str()))
         .map(|name| format!("not used any more: {name}  (remove its entry)"));
     missing.chain(incomplete).chain(stale).collect()
 }

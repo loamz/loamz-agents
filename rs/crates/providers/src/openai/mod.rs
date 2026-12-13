@@ -2,6 +2,8 @@
 //! job is one request and a server-sent event stream.
 
 mod embed;
+mod lines;
+use lines::Lines;
 mod send;
 mod wire;
 
@@ -17,8 +19,6 @@ use serde_json::Value;
 pub use embed::OpenAiEmbedder;
 use send::{FailureBody, Gate};
 
-/// The most that is read without the end of a line: a whole answer is repeated in the last one.
-const MAX_LINE: usize = 16 * 1024 * 1024;
 /// The most tool calls taken from one answer.
 const MAX_CALLS: usize = 32;
 
@@ -126,7 +126,7 @@ impl From<WireUsage> for Usage {
     }
 }
 
-/// An answer that was cut off or held back is not a success: nothing at all, or half a tool call, is no answer.
+/// A partial tool call cannot be dispatched, even if it contains valid JSON.
 fn unanswered(reason: Option<&str>, nothing_whole: bool) -> Option<&'static str> {
     match reason {
         Some("max_output_tokens") if nothing_whole => {
@@ -134,6 +134,64 @@ fn unanswered(reason: Option<&str>, nothing_whole: bool) -> Option<&'static str>
         }
         Some("content_filter") => Some("the model provider held the answer back"),
         _ => None,
+    }
+}
+
+async fn send_request(
+    gate: &Gate,
+    post: reqwest::RequestBuilder,
+    body: Result<Vec<u8>, serde_json::Error>,
+    fallback_request: Option<ModelRequest>,
+    model: &str,
+) -> Result<send::Begun, ModelError> {
+    let unwritable = |_| ModelError::Transport("the request could not be written".into());
+    let retry = post.try_clone();
+    match (
+        gate.send(post.body(body.map_err(unwritable)?)).await,
+        fallback_request,
+        retry,
+    ) {
+        (Ok(stream), ..) => Ok(stream),
+        // A vendor does not take back what it sealed for another key. Then the model is told what it said, without its thoughts.
+        (Err(refused), Some(request), Some(retry)) if refused.invalid => {
+            let body = wire::body(model, &request, false).map_err(unwritable)?;
+            gate.send(retry.body(body)).await.map_err(Into::into)
+        }
+        (Err(refused), ..) => Err(refused.into()),
+    }
+}
+
+fn collect_tool_call(item: &Value, calls: &mut Vec<PendingCall>) -> Result<(), ModelError> {
+    if let OutputItem::FunctionCall {
+        call_id,
+        name,
+        arguments,
+    } = OutputItem::deserialize(item).map_err(|_| unreadable())?
+    {
+        if calls.len() >= MAX_CALLS {
+            return Err(ModelError::Provider(
+                "the model asked for too many tools at once".into(),
+            ));
+        }
+        calls.push(PendingCall {
+            id: call_id,
+            name,
+            arguments,
+        });
+    }
+    Ok(())
+}
+
+impl PendingCall {
+    fn into_call(self, aliases: &std::collections::HashMap<String, String>) -> ToolCall {
+        // Arguments that are not JSON go to the tool as nothing; the tool says what it needs and the model tries again.
+        let arguments = serde_json::from_str(&self.arguments).unwrap_or(Value::Null);
+        let name = aliases.get(&self.name).cloned().unwrap_or(self.name);
+        ToolCall {
+            id: self.id,
+            name,
+            arguments,
+        }
     }
 }
 
@@ -146,7 +204,7 @@ impl Model for OpenAi {
         let aliases = wire::aliases(&request.tools);
         let body = wire::body(&self.model, &request, true);
         // Kept only where it may be sent a second time, in plain words.
-        let spare = wire::has_originals(&self.model, &request).then_some(request);
+        let fallback_request = wire::has_originals(&self.model, &request).then_some(request);
         let (gate, model) = (self.gate.clone(), self.model.clone());
         let post = self
             .http
@@ -154,49 +212,31 @@ impl Model for OpenAi {
             .bearer_auth(&self.key)
             .header("content-type", "application/json");
         Box::pin(try_stream! {
-            let unwritable = |_| ModelError::Transport("the request could not be written".into());
-            let plain = post.try_clone();
-            let mut begun = match (gate.send(post.body(body.map_err(unwritable)?)).await, spare, plain) {
-                (Ok(begun), ..) => begun,
-                // A vendor does not take back what it sealed for another key. Then the model is told what it said, without its thoughts.
-                (Err(refused), Some(request), Some(plain)) if refused.invalid => {
-                    let body = wire::body(&model, &request, false).map_err(unwritable)?;
-                    gate.send(plain.body(body)).await?
-                }
-                (Err(refused), ..) => Err(refused)?,
-            };
+            let mut stream = send_request(&gate, post, body, fallback_request, &model).await?;
             let mut lines = Lines::default();
             let mut calls: Vec<PendingCall> = Vec::new();
             let mut items: Vec<Value> = Vec::new();
-            let mut said = false;
-            while let Some(piece) = begun.response.chunk().await.map_err(|_| ModelError::Transport("the model provider's answer broke off".into()))? {
+            let mut received_text = false;
+            while let Some(piece) = stream.response.chunk().await.map_err(|_| ModelError::Transport("the model provider's answer broke off".into()))? {
                 lines.add(&piece)?;
                 while let Some(event) = lines.next()? {
                     match event {
                         Event::Text { delta } | Event::Refusal { delta } if !delta.is_empty() => {
-                            said = true;
+                            received_text = true;
                             yield ModelEvent::Delta(delta);
                         }
                         Event::Item { item } => {
-                            if let OutputItem::FunctionCall { call_id, name, arguments } = OutputItem::deserialize(&item).map_err(|_| unreadable())? {
-                                if calls.len() >= MAX_CALLS {
-                                    Err(ModelError::Provider("the model asked for too many tools at once".into()))?;
-                                }
-                                calls.push(PendingCall { id: call_id, name, arguments });
-                            }
+                            collect_tool_call(&item, &mut calls)?;
                             items.push(item);
                         }
                         Event::Completed { response } | Event::Incomplete { response } => {
                             let whole = response.incomplete_details.is_none();
                             let reason = response.incomplete_details.map(|d| d.reason);
-                            if let Some(why) = unanswered(reason.as_deref(), !said || !calls.is_empty()) {
+                            if let Some(why) = unanswered(reason.as_deref(), !received_text || !calls.is_empty()) {
                                 Err(ModelError::Provider(why.into()))?;
                             }
-                            for c in calls.drain(..) {
-                                // Arguments that are not JSON go to the tool as nothing; the tool says what it needs and the model tries again.
-                                let arguments = serde_json::from_str(&c.arguments).unwrap_or(Value::Null);
-                                let name = aliases.get(&c.name).cloned().unwrap_or(c.name);
-                                yield ModelEvent::Call(ToolCall { id: c.id, name, arguments });
+                            for call in calls.drain(..) {
+                                yield ModelEvent::Call(call.into_call(&aliases));
                             }
                             if whole && let Some(original) = wire::keep(&model, std::mem::take(&mut items)) {
                                 yield ModelEvent::Original(original);
@@ -214,48 +254,6 @@ impl Model for OpenAi {
                 }
             }
         })
-    }
-}
-
-/// Puts the pieces of a stream together again. A piece can end anywhere, also in the middle of a letter, so only whole lines are read
-/// as text.
-#[derive(Default)]
-struct Lines {
-    bytes: Vec<u8>,
-    /// Where the next line begins.
-    begin: usize,
-    /// How far was looked for its end.
-    looked: usize,
-}
-
-impl Lines {
-    fn add(&mut self, piece: &[u8]) -> Result<(), ModelError> {
-        self.bytes.drain(..self.begin);
-        self.looked -= self.begin;
-        self.begin = 0;
-        if self.bytes.len() + piece.len() > MAX_LINE {
-            return Err(unreadable());
-        }
-        self.bytes.extend_from_slice(piece);
-        Ok(())
-    }
-
-    /// The next whole event, if there is one.
-    fn next(&mut self) -> Result<Option<Event>, ModelError> {
-        while let Some(end) = self.bytes[self.looked..].iter().position(|b| *b == b'\n') {
-            let line = &self.bytes[self.begin..self.looked + end];
-            let event = line
-                .trim_ascii()
-                .strip_prefix(b"data:")
-                .map(|data| serde_json::from_slice(data).map_err(|_| unreadable()));
-            self.looked += end + 1;
-            self.begin = self.looked;
-            if let Some(event) = event {
-                return event.map(Some);
-            }
-        }
-        self.looked = self.bytes.len();
-        Ok(None)
     }
 }
 

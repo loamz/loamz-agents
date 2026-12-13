@@ -66,10 +66,19 @@ impl Exa {
         query: &str,
         limit: u8,
     ) -> Result<Vec<SearchHit>, SearchError> {
-        let response = client.post(endpoint)
+        let body = json!({
+            "query": query,
+            "type": "auto",
+            "numResults": limit,
+            "contents": {"highlights": true},
+        });
+        let response = client
+            .post(endpoint)
             .header("x-api-key", self.key.clone())
-            .json(&json!({"query": query, "type": "auto", "numResults": limit, "contents": {"highlights": true}}))
-            .send().await.map_err(|_| SearchError)?;
+            .json(&body)
+            .send()
+            .await
+            .map_err(|_| SearchError)?;
         if !response.status().is_success() {
             return Err(SearchError);
         }
@@ -87,17 +96,7 @@ impl Exa {
 
     fn clean(&self, hit: Hit) -> Option<SearchHit> {
         let secret = self.key.to_str().ok()?;
-        if hit.url.len() > MAX_URL_BYTES || hit.url.contains(secret) {
-            return None;
-        }
-        let url = Url::parse(&hit.url).ok()?;
-        if !matches!(url.scheme(), "https" | "http")
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.host_str().is_none()
-        {
-            return None;
-        }
+        let url = result_url(&hit.url, secret)?;
         let clean = |text: &str, limit| plain_chars(&text.replace(secret, "***"), limit);
         Some(SearchHit {
             title: clean(hit.title.as_deref().unwrap_or_default(), MAX_TITLE_CHARS),
@@ -108,6 +107,21 @@ impl Exa {
             ),
         })
     }
+}
+
+fn result_url(address: &str, secret: &str) -> Option<Url> {
+    if address.len() > MAX_URL_BYTES || address.contains(secret) {
+        return None;
+    }
+    let url = Url::parse(address).ok()?;
+    if !matches!(url.scheme(), "https" | "http")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.host_str().is_none()
+    {
+        return None;
+    }
+    Some(url)
 }
 
 fn plain_chars(text: &str, max: usize) -> String {

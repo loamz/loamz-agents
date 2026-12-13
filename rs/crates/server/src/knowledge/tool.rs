@@ -129,23 +129,7 @@ impl loamz_agents_kernel::Tool for PageTool {
                     Err(crate::error::Error::NotFound) => continue,
                     Err(_) => return Err(failed()),
                 };
-                let (media_type, bytes) = match media_type(&document.file_path) {
-                    Some("application/pdf") => {
-                        let png = search
-                            .api
-                            .reader
-                            .render_page(&document.file_path, data, page)
-                            .await
-                            .map_err(|why| ToolError::Failed(why.to_string()))?;
-                        ("image/png", png)
-                    }
-                    Some(picture) => (picture, data),
-                    None => {
-                        return Err(ToolError::Failed(
-                            "only PDF pages and pictures can be shown; the search has this file's text".into(),
-                        ));
-                    }
-                };
+                let (media_type, bytes) = self.page_image(&document.file_path, data, page).await?;
                 return Ok(ToolOutput {
                     text: format!("{source}, page {page}:"),
                     attachments: vec![Attachment {
@@ -158,5 +142,35 @@ impl loamz_agents_kernel::Tool for PageTool {
             }
         }
         Err(none())
+    }
+}
+
+impl PageTool {
+    async fn page_image(
+        &self,
+        path: &str,
+        data: Vec<u8>,
+        page: u32,
+    ) -> Result<(&'static str, Vec<u8>), loamz_agents_kernel::ToolError> {
+        use loamz_agents_kernel::ToolError;
+        Ok(match media_type(path) {
+            Some("application/pdf") => {
+                let png = self
+                    .0
+                    .api
+                    .reader
+                    .render_page(path, data, page)
+                    .await
+                    .map_err(|why| ToolError::Failed(why.to_string()))?;
+                ("image/png", png)
+            }
+            Some(picture) => (picture, data),
+            None => {
+                return Err(ToolError::Failed(
+                    "only PDF pages and pictures can be shown; the search has this file's text"
+                        .into(),
+                ));
+            }
+        })
     }
 }

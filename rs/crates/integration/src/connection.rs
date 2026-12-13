@@ -21,11 +21,11 @@ pub struct About {
     pub has_parts: bool, // An agent is given parts of it, such as catalogs, and none by default
 }
 
-/// As whom a connection is used.
+/// Identity used to open a connection for one operation.
 #[derive(Clone)]
 pub enum ActingAs {
-    Person { sign_in: String }, // They are here; their token is only ever in memory
-    Service,                    // Nobody is here: the connection's own secret is used
+    Person { sign_in: String }, // The sign-in token stays in memory
+    Service,                    // Use the connection's configured secret
 }
 
 /// What a person typed for a connection that is being added or given a new secret.
@@ -35,7 +35,7 @@ pub struct NewAddress<'a> {
     pub person: &'a ActingAs,
 }
 
-/// A connection as it is now.
+/// Current connection settings. Reopen the link on each use to pick up secret rotation.
 pub struct OpenLink {
     pub address: String,
     pub secret: Option<String>,

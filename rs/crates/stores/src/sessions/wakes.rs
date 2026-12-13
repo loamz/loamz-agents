@@ -4,7 +4,7 @@
 use loamz_agents_kernel::{Cause, Entry, Message, Role, SentFile};
 use sqlx::{AnyConnection, AssertSqlSafe, Row};
 
-use super::{SessionKind, Sessions, files, known, say, schedules, turn};
+use super::{SessionKind, Sessions, append_message, files, known, schedules, turn};
 use crate::{
     DbError,
     clock::new_id,
@@ -118,7 +118,7 @@ pub(super) async fn take(
             message: Message::new(Role::User, text),
             files: files(row)?,
         };
-        say(&mut *tx, &held.subject, task, &entry).await?;
+        append_message(&mut *tx, &held.subject, task, &entry).await?;
         sqlx::query("UPDATE wakes SET taken_ms = $1 WHERE id = $2")
             .bind(held.now_ms)
             .bind(&entry.id)
@@ -139,6 +139,29 @@ pub(super) async fn take(
 }
 
 impl Sessions {
+    async fn update_chat_title(
+        &self,
+        tx: &mut AnyConnection,
+        session: &str,
+        message: &NewMessage<'_>,
+    ) -> Result<(), DbError> {
+        // A conversation is called by what was first said in it; an always-on agent keeps its name.
+        let first = match (message.text.trim(), message.files) {
+            ("", [file, ..]) => &file.path,
+            (text, _) => text,
+        };
+        let now = self.db.engine.now();
+        sqlx::query(AssertSqlSafe(format!(
+            "UPDATE sessions SET title = CASE WHEN title = '' AND kind = $1 THEN $2 ELSE title END, updated_ms = {now} WHERE id = $3"
+        )))
+        .bind(SessionKind::Chat.as_str())
+        .bind(first.chars().take(TITLE).collect::<String>())
+        .bind(session)
+        .execute(&mut *tx)
+        .await?;
+        Ok(())
+    }
+
     /// Writes to a session. `person` is who writes and which server has their sign-in, for a session that works with it.
     pub async fn send(
         &self,
@@ -151,8 +174,8 @@ impl Sessions {
         let Some(found) = known(&mut tx, workspace, session).await? else {
             return Ok(Sent::NoSession);
         };
-        let theirs = person.is_some_and(|(who, _)| who == found.owner);
-        if found.kind == SessionKind::Chat && !theirs {
+        let is_owner = person.is_some_and(|(who, _)| who == found.owner);
+        if found.kind == SessionKind::Chat && !is_owner {
             return Ok(Sent::NoSession);
         }
         let waiting: i64 =
@@ -182,20 +205,7 @@ impl Sessions {
                 .await?;
             return Ok(Sent::Already(row.try_get("id")?));
         };
-        // A conversation is called by what was first said in it; an always-on agent keeps its name.
-        let first = match (message.text.trim(), message.files) {
-            ("", [file, ..]) => &file.path,
-            (text, _) => text,
-        };
-        let now = self.db.engine.now();
-        sqlx::query(AssertSqlSafe(format!(
-            "UPDATE sessions SET title = CASE WHEN title = '' AND kind = $1 THEN $2 ELSE title END, updated_ms = {now} WHERE id = $3"
-        )))
-        .bind(SessionKind::Chat.as_str())
-        .bind(first.chars().take(TITLE).collect::<String>())
-        .bind(session)
-        .execute(&mut *tx)
-        .await?;
+        self.update_chat_title(&mut tx, session, message).await?;
         // An agent that works by itself does not borrow the sign-in of whoever writes to it.
         let person = person.filter(|_| found.kind == SessionKind::Chat);
         let turn = turn(workspace, session, found.kind.lane(), None, person);

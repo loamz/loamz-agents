@@ -7,7 +7,7 @@ use loamz_agents_kernel::{
 use sqlx::{AnyConnection, Row};
 
 use super::{
-    open, say,
+    append_message, pending_operations,
     wakes::{self, Wake},
 };
 use crate::{DbError, approvals, budgets, clock::new_id, db::Engine, tasks::Held};
@@ -81,7 +81,7 @@ impl<'a> Writer<'a> {
             message,
             files: Vec::new(),
         };
-        say(self.tx, &self.held.subject, self.task, &entry).await
+        append_message(self.tx, &self.held.subject, self.task, &entry).await
     }
 
     pub async fn unread(&mut self, unread: Unread) -> Result<(), DbError> {
@@ -105,7 +105,10 @@ impl<'a> Writer<'a> {
                 usage,
                 pinned,
             } => {
-                let calls = operations.iter().map(|o| o.call.clone()).collect();
+                let calls = operations
+                    .iter()
+                    .map(|operation| operation.call.clone())
+                    .collect();
                 let mut message = Message::assistant(text.clone(), calls);
                 message.original.clone_from(original);
                 self.say(message).await?;
@@ -131,8 +134,18 @@ impl<'a> Writer<'a> {
                     .execute(&mut *self.tx)
                     .await?;
             }
-            Step::Ask(operation) => {
-                sqlx::query("UPDATE operations SET standing = $1, recovery = $2, tool_hash = $3, updated_ms = $4 WHERE id = $5")
+            Step::Ask(operation) => self.request_approval(operation).await?,
+            Step::Summary { text, upto, .. } => self.save_summary(text, *upto).await?,
+        }
+        let used = used(step);
+        if used != Usage::default() {
+            budgets::count(self.tx, &self.held.workspace, self.held.now_ms, used).await?;
+        }
+        Ok(())
+    }
+
+    async fn request_approval(&mut self, operation: &Operation) -> Result<(), DbError> {
+        sqlx::query("UPDATE operations SET standing = $1, recovery = $2, tool_hash = $3, updated_ms = $4 WHERE id = $5")
                     .bind(operation.standing.as_str())
                     .bind(operation.recovery.as_str())
                     .bind(&operation.tool_hash)
@@ -140,29 +153,26 @@ impl<'a> Writer<'a> {
                     .bind(&operation.id)
                     .execute(&mut *self.tx)
                     .await?;
-                self.ask(operation).await?;
-            }
-            Step::Summary { text, upto, .. } => {
-                sqlx::query(
-                    "UPDATE sessions SET summary = $1, summary_to = $2, measured = 0 WHERE id = $3",
-                )
-                .bind(text)
-                .bind(upto)
-                .bind(session)
-                .execute(&mut *self.tx)
-                .await?;
-                // The model is not shown these any more, and nobody else can read them.
-                sqlx::query("UPDATE messages SET original = '' WHERE session_id = $1 AND seq <= $2 AND original <> ''")
+        self.ask(operation).await?;
+        Ok(())
+    }
+
+    async fn save_summary(&mut self, text: &str, upto: i64) -> Result<(), DbError> {
+        let session = &self.held.subject;
+        sqlx::query(
+            "UPDATE sessions SET summary = $1, summary_to = $2, measured = 0 WHERE id = $3",
+        )
+        .bind(text)
+        .bind(upto)
+        .bind(session)
+        .execute(&mut *self.tx)
+        .await?;
+        // The model is not shown these any more, and nobody else can read them.
+        sqlx::query("UPDATE messages SET original = '' WHERE session_id = $1 AND seq <= $2 AND original <> ''")
                     .bind(session)
                     .bind(upto)
                     .execute(&mut *self.tx)
                     .await?;
-            }
-        }
-        let used = used(step);
-        if used != Usage::default() {
-            budgets::count(self.tx, &self.held.workspace, self.held.now_ms, used).await?;
-        }
         Ok(())
     }
 
@@ -234,7 +244,7 @@ impl<'a> Writer<'a> {
             .try_get("unread")?;
         Ok(ExecState {
             unread: unread(number),
-            open: open(self.tx, &self.held.subject).await?,
+            open: pending_operations(self.tx, &self.held.subject).await?,
         })
     }
 
@@ -257,7 +267,7 @@ impl<'a> Writer<'a> {
 
     /// Answers the calls that will now never be made, so that the next turn does not make them.
     pub async fn give_up_calls(&mut self) -> Result<(), DbError> {
-        for operation in open(self.tx, &self.held.subject).await? {
+        for operation in pending_operations(self.tx, &self.held.subject).await? {
             if operation.standing.waits() {
                 continue;
             }

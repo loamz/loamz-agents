@@ -4,6 +4,7 @@
 mod api;
 mod service;
 mod tool_access;
+mod views;
 
 pub(crate) use service::visible;
 

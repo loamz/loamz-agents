@@ -1,14 +1,14 @@
 //! What starts work again and again, for always-on agents and workflows alike: a schedule (agents only) or a topic. An agent's
 //! triggers are changed by its owner and the admins, a workflow's by the person who made it.
 
+use super::service;
 use axum::{
     Json,
     body::Bytes,
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use loamz_agents_kernel::Topic;
-use loamz_agents_stores::{NewTrigger, Trigger, TriggerTarget, When};
+use loamz_agents_stores::Trigger;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
@@ -16,13 +16,9 @@ use crate::{
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
     member::Member,
-    sessions::{Need, always_on_agent},
+    sessions::Need,
     state::Shared,
-    workflows::visible,
 };
-
-const MAX_TRIGGERS_PER_TARGET: usize = 20;
-const MAX_MESSAGE_CHARS: usize = 2000;
 
 #[derive(IntoParams)]
 #[into_params(parameter_in = Path)]
@@ -109,50 +105,6 @@ struct NewTriggerBody {
     message: String,
 }
 
-fn topic(name: &str) -> Result<Topic> {
-    Topic::new(name).map_err(|e| Error::Invalid(e.0.into()))
-}
-
-/// What a trigger of this caller may target. Checking a workflow's owner and an agent's managers here keeps both routes the same.
-enum Target {
-    AlwaysOnAgent(String),
-    Workflow(loamz_agents_stores::Workflow),
-}
-
-async fn target(
-    app: &Shared,
-    m: &Member,
-    agent: Option<&str>,
-    workflow: Option<&str>,
-    need: Need,
-) -> Result<Target> {
-    match (agent, workflow) {
-        (Some(agent), None) => {
-            let found = always_on_agent(app, m, agent, need).await?;
-            Ok(Target::AlwaysOnAgent(found.id))
-        }
-        (None, Some(workflow)) => {
-            let found = visible(app, m, workflow).await?;
-            if need == Need::Manage && found.owner != m.caller.subject {
-                return Err(Error::Invalid(
-                    "only the person who made a workflow changes it".into(),
-                ));
-            }
-            Ok(Target::Workflow(found))
-        }
-        _ => Err(Error::Invalid(
-            "name either always_on_agent_id or workflow_id".into(),
-        )),
-    }
-}
-
-async fn triggers_of(app: &Shared, m: &Member, target: &Target) -> Result<Vec<Trigger>> {
-    Ok(match target {
-        Target::AlwaysOnAgent(id) => app.triggers.of_agent(&m.ws, id).await?,
-        Target::Workflow(w) => app.triggers.of_workflow(&m.ws, &w.id).await?,
-    })
-}
-
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/triggers", operation_id = "triggers_list", tag = "triggers", params(WorkspacePath, TriggerFilter),
     summary = "What wakes an always-on agent, or what starts a workflow.",
@@ -165,12 +117,19 @@ async fn triggers_of(app: &Shared, m: &Member, target: &Target) -> Result<Vec<Tr
 )]
 async fn list(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Query(filter): Query<TriggerFilter>,
 ) -> Result<Json<TriggerList>> {
     let agent = filter.always_on_agent_id.as_deref();
-    let target = target(&app, &m, agent, filter.workflow_id.as_deref(), Need::Read).await?;
-    let found = triggers_of(&app, &m, &target).await?;
+    let target = service::resolve_target(
+        &app,
+        &member,
+        agent,
+        filter.workflow_id.as_deref(),
+        Need::Read,
+    )
+    .await?;
+    let found = service::triggers_of(&app, &member, &target).await?;
     Ok(Json(TriggerList {
         items: found.into_iter().map(TriggerView::from).collect(),
     }))
@@ -189,50 +148,25 @@ async fn list(
 )]
 async fn create(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     body: Bytes,
 ) -> Result<(StatusCode, Json<TriggerView>)> {
     let new: NewTriggerBody = serde_json::from_slice(&body)
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))?;
-    if new.message.chars().count() > MAX_MESSAGE_CHARS {
-        return Err(Error::Invalid(format!(
-            "a message is at most {MAX_MESSAGE_CHARS} characters"
-        )));
-    }
-    let agent = new.always_on_agent_id.as_deref();
-    let target = target(&app, &m, agent, new.workflow_id.as_deref(), Need::Manage).await?;
-    if triggers_of(&app, &m, &target).await?.len() >= MAX_TRIGGERS_PER_TARGET {
-        return Err(Error::Invalid(format!(
-            "at most {MAX_TRIGGERS_PER_TARGET} triggers each"
-        )));
-    }
-
-    let topic = new.topic.as_deref().map(topic).transpose()?;
-    let when = match (&new.schedule, &topic) {
-        (Some(schedule), None) => When::Schedule {
-            cron: &schedule.cron,
-            zone: &schedule.zone,
-        },
-        (None, Some(topic)) => When::Topic(topic),
-        _ => return Err(Error::Invalid("give either a schedule or a topic".into())),
-    };
-    let target = match &target {
-        Target::AlwaysOnAgent(id) => TriggerTarget::AlwaysOnAgent(id),
-        Target::Workflow(w) => TriggerTarget::Workflow(w),
-    };
-    let trigger = NewTrigger {
-        workspace: &m.ws,
-        target,
-        when,
-        message: &new.message,
-        by: &m.caller.subject,
-    };
-    let id = app
-        .triggers
-        .add(&trigger)
-        .await?
-        .map_err(|bad| Error::Invalid(bad.0.into()))?;
-    let made = app.triggers.get(&m.ws, &id).await?.ok_or(Error::Internal)?;
+    let schedule = new
+        .schedule
+        .as_ref()
+        .map(|schedule| (schedule.cron.as_str(), schedule.zone.as_str()));
+    let made = service::create(
+        &app,
+        &member,
+        new.always_on_agent_id.as_deref(),
+        new.workflow_id.as_deref(),
+        schedule,
+        new.topic.as_deref(),
+        &new.message,
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(made.into())))
 }
 
@@ -248,19 +182,10 @@ async fn create(
 )]
 async fn delete(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    let trigger = app.triggers.get(&m.ws, &id).await?.ok_or(Error::NotFound)?;
-    target(
-        &app,
-        &m,
-        trigger.session.as_deref(),
-        trigger.workflow.as_deref(),
-        Need::Manage,
-    )
-    .await?;
-    if app.triggers.remove(&m.ws, &id, &m.caller.subject).await? {
+    if service::delete(&app, &member, &id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
         Err(Error::NotFound)

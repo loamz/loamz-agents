@@ -5,19 +5,19 @@ use std::panic::AssertUnwindSafe;
 use futures_util::FutureExt as _;
 use tokio::time::{sleep, sleep_until};
 
-use crate::{Ended, Executor, Halt, TaskError, Work, supervisor::Inner};
+use crate::{Ended, Executor, Halt, TaskError, Work, supervisor::Supervisor};
 
-/// Servers lost in a row while they held the same task: after this many it is the task that is at fault.
+/// Stop retrying a task after repeated losses of its host.
 const MAX_LOST: i64 = 3;
 
 /// Why a task did not come to its own end.
-enum Cut {
-    /// It has to be closed, and this is what people are told.
-    Short(&'static str),
-    Error(TaskError),
+enum Interruption {
+    /// Ask the executor to close the task with this public reason.
+    GiveUp(&'static str),
+    Task(TaskError),
 }
 
-impl Inner {
+impl Supervisor {
     pub(crate) async fn carry_out(&self, work: &Work) {
         let Some(executor) = self.executor(work.task.kind) else {
             tracing::error!(
@@ -26,23 +26,25 @@ impl Inner {
             );
             return;
         };
-        let ended = if work.task.lost >= MAX_LOST {
-            Err(Cut::Short("the server was lost several times while it ran"))
+        let attempt = if work.task.lost >= MAX_LOST {
+            Err(Interruption::GiveUp(
+                "the server was lost several times while it ran",
+            ))
         } else {
             self.attempt(executor.as_ref(), work).await
         };
-        let ended = match ended {
+        let ended = match attempt {
             Ok(ended) => Ok(ended),
-            Err(Cut::Short(why)) => executor.give_up(work, why).await,
-            Err(Cut::Error(error)) => Err(error),
+            Err(Interruption::GiveUp(why)) => executor.give_up(work, why).await,
+            Err(Interruption::Task(error)) => Err(error),
         };
         self.settle(work, ended).await;
     }
 
-    /// Runs the task until it ends or has to.
-    async fn attempt(&self, executor: &dyn Executor, work: &Work) -> Result<Ended, Cut> {
+    /// A lost lease bypasses the grace period because a new server may already own the task.
+    async fn attempt(&self, executor: &dyn Executor, work: &Work) -> Result<Ended, Interruption> {
         let running = AssertUnwindSafe(executor.run(work)).catch_unwind();
-        let must_end = async {
+        let stop_after_grace = async {
             let why = work.halted().await;
             if why != Halt::Lost {
                 sleep(self.timing.grace).await;
@@ -52,21 +54,21 @@ impl Inner {
         tokio::select! {
             ended = running => match ended {
                 Ok(Ok(ended)) => Ok(ended),
-                Ok(Err(error)) => Err(Cut::Error(error)),
-                Err(_) => Err(Cut::Short("something went wrong on our side")),
+                Ok(Err(error)) => Err(Interruption::Task(error)),
+                Err(_) => Err(Interruption::GiveUp("something went wrong on our side")),
             },
-            why = must_end => match why {
-                Halt::Lost => Err(Cut::Error(TaskError::Lost)),
+            why = stop_after_grace => match why {
+                Halt::Lost => Err(Interruption::Task(TaskError::Lost)),
                 Halt::Closing => Ok(Ended::Left),
-                Halt::Stopped => Err(Cut::Short("it was stopped")),
+                Halt::Stopped => Err(Interruption::GiveUp("it was stopped")),
             },
             () = sleep_until(work.deadline() + self.timing.grace) => {
-                Err(Cut::Short("it took longer than its time limit"))
+                Err(Interruption::GiveUp("it took longer than its time limit"))
             }
         }
     }
 
-    /// Closes the task as its executor says, or lets go of it.
+    /// A failed save leaves the task recoverable from its last checkpoint.
     pub(crate) async fn settle(&self, work: &Work, ended: Result<Ended, TaskError>) {
         let owned = &work.task.owned;
         let saved = match ended {
@@ -83,7 +85,7 @@ impl Inner {
             Err(error) => {
                 // Taken up again from its last saved step, by whoever gets it first.
                 tracing::error!(%error, task = %owned.id, "a task could not go on");
-                self.broken().push(owned.clone());
+                self.pending_release().push(owned.clone());
             }
         }
     }

@@ -5,16 +5,17 @@ use axum::{
     extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
 };
-use loamz_agents_integration::{About, ActingAs, ConnectionKind, Part};
-use loamz_agents_kernel::ToolSpec;
-use loamz_agents_stores::Connection;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use loamz_agents_integration::ActingAs;
+use serde::Deserialize;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
 use super::{
     LinkedConnection,
-    service::{self, Draft, may_change},
+    service::{self, Draft},
+    views::{
+        ConnectionList, ConnectionPartList, ConnectionToolList, ConnectionView, KindList,
+        connection_view,
+    },
 };
 use crate::{
     auth::Caller,
@@ -40,72 +41,6 @@ struct ConnectionPath {
     id: String,
 }
 
-/// A kind of system that a workspace can be connected to, with the words to ask for a connection.
-#[derive(Serialize, ToSchema)]
-#[schema(as = ConnectionKind)]
-#[allow(clippy::struct_excessive_bools)]
-struct KindView {
-    kind: &'static str,
-    title: &'static str,
-    address_label: &'static str,
-    address_hint: &'static str,
-    secret_label: &'static str,
-    secret_hint: &'static str,
-    /// Whether a workspace has at most one of it. Such a connection has no name of its own.
-    one_per_workspace: bool,
-    /// Whether only the workspace's admins add one.
-    only_admins_add: bool,
-    /// Whether an agent is given parts of it, such as catalogs.
-    has_parts: bool,
-    /// Whether knowledge can be imported from its volumes.
-    has_files: bool,
-}
-
-impl From<&dyn ConnectionKind> for KindView {
-    fn from(kind: &dyn ConnectionKind) -> Self {
-        let about: &'static About = kind.about();
-        Self {
-            kind: about.kind,
-            title: about.title,
-            address_label: about.address_label,
-            address_hint: about.address_hint,
-            secret_label: about.secret_label,
-            secret_hint: about.secret_hint,
-            one_per_workspace: about.one_per_workspace,
-            only_admins_add: about.only_admins_add,
-            has_parts: about.has_parts,
-            has_files: kind.files().is_some(),
-        }
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-#[schema(as = ConnectionKindList)]
-struct KindList {
-    items: Vec<KindView>,
-}
-
-#[derive(Serialize, ToSchema)]
-#[schema(as = Connection)]
-struct ConnectionView {
-    id: String,
-    kind: String,
-    /// What its tools are named after: `loamz-data.query`, `mcp.<name>.<tool>`.
-    name: String,
-    /// Only for whoever may change the connection.
-    address: Option<String>,
-    has_secret: bool,
-    owner: String,
-    /// Whether the caller may give it another secret or remove it.
-    may_change: bool,
-    created_ms: i64,
-}
-
-#[derive(Serialize, ToSchema)]
-struct ConnectionList {
-    items: Vec<ConnectionView>,
-}
-
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct NewConnection {
@@ -126,64 +61,6 @@ struct ConnectionSecret {
     secret: String,
 }
 
-/// A tool as the system itself names it.
-#[derive(Serialize, ToSchema)]
-struct ConnectionTool {
-    name: String,
-    description: String,
-    input_schema: Value,
-}
-
-impl From<ToolSpec> for ConnectionTool {
-    fn from(tool: ToolSpec) -> Self {
-        Self {
-            name: tool.name,
-            description: tool.description,
-            input_schema: tool.parameters,
-        }
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-struct ConnectionToolList {
-    items: Vec<ConnectionTool>,
-}
-
-/// Something in a connection that an agent can be given, such as a catalog.
-#[derive(Serialize, ToSchema)]
-struct ConnectionPart {
-    id: String,
-    name: String,
-}
-
-impl From<Part> for ConnectionPart {
-    fn from(part: Part) -> Self {
-        Self {
-            id: part.id,
-            name: part.name,
-        }
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-struct ConnectionPartList {
-    items: Vec<ConnectionPart>,
-}
-
-fn view(app: &Shared, m: &Member, connection: Connection) -> ConnectionView {
-    let may_change = may_change(&app.connections, m, &connection);
-    ConnectionView {
-        id: connection.id,
-        kind: connection.kind,
-        name: connection.name,
-        address: may_change.then_some(connection.address),
-        has_secret: !connection.secret_ref.is_empty(),
-        owner: connection.owner,
-        may_change,
-        created_ms: connection.created_ms,
-    }
-}
-
 /// The request itself is never repeated in the answer: there may be a secret in it.
 fn body<T>(request: std::result::Result<Json<T>, JsonRejection>) -> Result<T> {
     request
@@ -191,8 +68,8 @@ fn body<T>(request: std::result::Result<Json<T>, JsonRejection>) -> Result<T> {
         .map_err(|_| Error::Invalid("the request body is not valid".into()))
 }
 
-async fn found(app: &Shared, m: &Member, id: &str) -> Result<LinkedConnection> {
-    let connection = app.connections.find(&m.ws, id).await?;
+async fn found(app: &Shared, member: &Member, id: &str) -> Result<LinkedConnection> {
+    let connection = app.connections.find(&member.ws, id).await?;
     connection.ok_or(Error::NotFound)
 }
 
@@ -216,9 +93,12 @@ async fn kinds(State(app): State<Shared>, _: Caller) -> Json<KindList> {
         (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json")
     )
 )]
-async fn list(State(app): State<Shared>, m: Member) -> Result<Json<ConnectionList>> {
-    let connections = app.connections.store.list(&m.ws).await?;
-    let items = connections.into_iter().map(|c| view(&app, &m, c)).collect();
+async fn list(State(app): State<Shared>, member: Member) -> Result<Json<ConnectionList>> {
+    let connections = app.connections.store.list(&member.ws).await?;
+    let items = connections
+        .into_iter()
+        .map(|connection| connection_view(&app, &member, connection))
+        .collect();
     Ok(Json(ConnectionList { items }))
 }
 
@@ -236,7 +116,7 @@ async fn list(State(app): State<Shared>, m: Member) -> Result<Json<ConnectionLis
 )]
 async fn create(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     request: std::result::Result<Json<NewConnection>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ConnectionView>)> {
     let new = body(request)?;
@@ -246,8 +126,11 @@ async fn create(
         address: &new.address,
         secret: new.secret.as_deref(),
     };
-    let connection = service::add(&app, &m, &draft).await?;
-    Ok((StatusCode::CREATED, Json(view(&app, &m, connection))))
+    let connection = service::add(&app, &member, &draft).await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(connection_view(&app, &member, connection)),
+    ))
 }
 
 #[utoipa::path(
@@ -261,12 +144,12 @@ async fn create(
 )]
 async fn get(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<ConnectionView>> {
-    let connection = app.connections.store.get(&m.ws, &id).await?;
+    let connection = app.connections.store.get(&member.ws, &id).await?;
     let connection = connection.ok_or(Error::NotFound)?;
-    Ok(Json(view(&app, &m, connection)))
+    Ok(Json(connection_view(&app, &member, connection)))
 }
 
 #[utoipa::path(
@@ -282,13 +165,13 @@ async fn get(
 )]
 async fn set_secret(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
     request: std::result::Result<Json<ConnectionSecret>, JsonRejection>,
 ) -> Result<StatusCode> {
     let secret = body(request)?.secret;
     let secret = Some(secret.as_str()).filter(|secret| !secret.is_empty());
-    service::change_secret(&app, &m, &id, secret).await?;
+    service::change_secret(&app, &member, &id, secret).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -304,10 +187,10 @@ async fn set_secret(
 )]
 async fn delete(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    service::remove(&app, &m, &id).await?;
+    service::remove(&app, &member, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -323,10 +206,10 @@ async fn delete(
 )]
 async fn tools(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<ConnectionToolList>> {
-    let LinkedConnection { kind, link } = found(&app, &m, &id).await?;
+    let LinkedConnection { kind, link } = found(&app, &member, &id).await?;
     let offered = kind.offers(link.as_ref()).await?;
     let items = offered.into_iter().map(Into::into).collect();
     Ok(Json(ConnectionToolList { items }))
@@ -344,11 +227,11 @@ async fn tools(
 )]
 async fn parts(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<ConnectionPartList>> {
-    let LinkedConnection { kind, link } = found(&app, &m, &id).await?;
-    let seen_by = ActingAs::from(&m.caller);
+    let LinkedConnection { kind, link } = found(&app, &member, &id).await?;
+    let seen_by = ActingAs::from(&member.caller);
     let parts = kind.parts(link.as_ref(), &seen_by).await?;
     let items = parts.into_iter().map(Into::into).collect();
     Ok(Json(ConnectionPartList { items }))
@@ -367,11 +250,11 @@ async fn parts(
 )]
 async fn test(
     State(app): State<Shared>,
-    m: Member,
+    member: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    let connection = found(&app, &m, &id).await?;
-    service::test(&m, &connection).await?;
+    let connection = found(&app, &member, &id).await?;
+    service::test(&member, &connection).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
