@@ -213,4 +213,9 @@ impl Settings {
     pub fn frame_origins(&self) -> Vec<String> {
         list(self.frame_origins.as_ref())
     }
+
+    #[must_use]
+    pub fn sign_in_providers(&self) -> Vec<String> {
+        list(self.sign_in_providers.as_ref())
+    }
 }

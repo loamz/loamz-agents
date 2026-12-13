@@ -19,6 +19,7 @@ fn settings(frames: &[&str]) -> Settings {
         authority: "http://localhost:8082/realms/loamz".into(),
         client_id: "loamz-console".into(),
         frame_origins: frames.iter().map(|f| (*f).to_owned()).collect(),
+        sign_in_providers: vec!["google".into(), "microsoft".into()],
     }
 }
 
@@ -90,6 +91,10 @@ async fn pages_settings_and_fences() {
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains(r#""client_id":"loamz-console""#), "{body}");
     assert!(
+        body.contains(r#""sign_in_providers":["google","microsoft"]"#),
+        "{body}"
+    );
+    assert!(
         policy.contains("connect-src 'self' http://localhost:8082;"),
         "{policy}"
     );
@@ -112,6 +117,11 @@ async fn pages_settings_and_fences() {
             mount(Router::new(), settings(&[bad]), None).is_err(),
             "{bad}"
         );
+    }
+    for bad in ["Google", "", "google\"", "a b", &"x".repeat(65)] {
+        let mut named = settings(&[]);
+        named.sign_in_providers = vec![bad.to_owned()];
+        assert!(mount(Router::new(), named, None).is_err(), "{bad}");
     }
     assert!(
         mount(Router::new(), settings(&[]), Some(&root)).is_err(),

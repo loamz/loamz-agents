@@ -148,6 +148,7 @@ fn with_console(
         authority: issuer.trim_end_matches('/').to_owned(),
         client_id: settings.console_client_id().to_owned(),
         frame_origins: settings.frame_origins(),
+        sign_in_providers: settings.sign_in_providers(),
     };
     console::mount(api, console_settings, settings.console_dir())
 }
