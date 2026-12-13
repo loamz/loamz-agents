@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
+import { useCallback, useState } from "react";
 import { ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import {
   Badge,
@@ -17,13 +19,7 @@ import {
   toast,
   type Column,
 } from "@/src/design";
-import {
-  formatProblem,
-  formatTime,
-  type EntryView,
-  type EraseReport,
-  type Verified,
-} from "@/src/lib/api";
+import { formatProblem, formatTime, type EntryView, type EraseReport, type Verified } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { BudgetPanel } from "./BudgetPanel";
 
@@ -33,7 +29,7 @@ export function SettingsWorkspace() {
 
   const [entries, setEntries] = useState<EntryView[]>([]);
   const [nextAfter, setNextAfter] = useState<number | null>(null);
-  const [loadingAudit, setLoadingAudit] = useState(false);
+  const [after, setAfter] = useState<number | null>(null);
   const [verified, setVerified] = useState<Verified | null>(null);
 
   const [eraseSubject, setEraseSubject] = useState("");
@@ -41,47 +37,28 @@ export function SettingsWorkspace() {
   const [eraseConflict, setEraseConflict] = useState<{ subject: string; message: string } | null>(null);
   const [eraseReport, setEraseReport] = useState<EraseReport | null>(null);
 
-  const loadAudit = useCallback(
-    async (after?: number | null) => {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
       if (!api) return;
-      setLoadingAudit(true);
-      try {
-        const res = await api.GET("/api/v1/workspaces/{ws}/audit", {
-          params: {
-            path: { ws: workspace },
-            query: after !== null && after !== undefined ? { after } : undefined,
-          },
-        });
-        if (res.data) {
-          setEntries((prev) => (after ? [...prev, ...res.data!.items] : res.data!.items));
-          setNextAfter(res.data.next ?? null);
-        }
-      } finally {
-        setLoadingAudit(false);
-      }
-    },
-    [api, workspace],
-  );
-
-  useEffect(() => {
-    if (!isWorkspaceAdmin || !api) return;
-    let cancelled = false;
-    void (async () => {
-      const auditRes = await api.GET("/api/v1/workspaces/{ws}/audit", {
-        params: { path: { ws: workspace } },
+      const result = await api.GET("/api/v1/workspaces/{ws}/audit", {
+        params: { path: { ws: workspace }, query: after === null ? undefined : { after } },
       });
-      if (cancelled) return;
-      if (auditRes.data) {
-        setEntries(auditRes.data.items);
-        setNextAfter(auditRes.data.next ?? null);
-      }
-      setLoadingAudit(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isWorkspaceAdmin, api, workspace]);
-
+      if (!isCurrent()) return;
+      const page = requireData(result, "Could not load the audit log");
+      setEntries((previous) => {
+        if (after === null) return page.items;
+        const seen = new Set(previous.map((entry) => entry.seq));
+        return [...previous, ...page.items.filter((entry) => !seen.has(entry.seq))];
+      });
+      setNextAfter(page.next ?? null);
+    },
+    [api, workspace, after],
+  );
+  const {
+    error: loadError,
+    reload: load,
+    loading: loadingAudit,
+  } = useWorkspaceLoad(!!api && isWorkspaceAdmin, read);
   const handleVerifyChain = async () => {
     if (!api) return;
     const res = await api.GET("/api/v1/workspaces/{ws}/audit/verify", {
@@ -195,9 +172,7 @@ export function SettingsWorkspace() {
                 <Badge tone={verified.intact ? "success" : "danger"} className="gap-1.5">
                   {verified.intact ? <ShieldCheck /> : <ShieldAlert />}
                   <span>
-                    {verified.intact
-                      ? "Audit chain intact"
-                      : `Broken at seq ${verified.broken_at ?? "?"}`}
+                    {verified.intact ? "Audit chain intact" : `Broken at seq ${verified.broken_at ?? "?"}`}
                   </span>
                 </Badge>
               )}
@@ -207,20 +182,21 @@ export function SettingsWorkspace() {
               <span>Verify chain</span>
             </Button>
           </div>
-          <DataTable
-            rows={entries}
-            columns={auditColumns}
-            rowKey={(e) => String(e.seq)}
-            empty="No audit entries yet."
-          />
-          {nextAfter !== null && (
+          {loadError ? (
+            <LoadError message={loadError} retry={load} />
+          ) : loadingAudit && !entries.length ? (
+            <p>Loading audit entries…</p>
+          ) : (
+            <DataTable
+              rows={entries}
+              columns={auditColumns}
+              rowKey={(e) => String(e.seq)}
+              empty="No audit entries yet."
+            />
+          )}
+          {!loadError && nextAfter !== null && (
             <div className="flex justify-center">
-              <Button
-                size="md"
-                variant="secondary"
-                disabled={loadingAudit}
-                onClick={() => void loadAudit(nextAfter)}
-              >
+              <Button size="md" variant="secondary" disabled={loadingAudit} onClick={() => setAfter(nextAfter)}>
                 {loadingAudit ? "Loading…" : "Load more"}
               </Button>
             </div>
@@ -261,7 +237,12 @@ export function SettingsWorkspace() {
           {eraseConflict && (
             <div className="flex items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs">
               <span className="text-foreground">{eraseConflict.message}</span>
-              <Button size="md" variant="secondary" disabled={erasing} onClick={() => void runErase(eraseConflict.subject)}>
+              <Button
+                size="md"
+                variant="secondary"
+                disabled={erasing}
+                onClick={() => void runErase(eraseConflict.subject)}
+              >
                 Try again
               </Button>
             </div>
@@ -269,9 +250,8 @@ export function SettingsWorkspace() {
 
           {eraseReport && (
             <div className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
-              Erased: {eraseReport.conversations} conversation(s),{" "}
-              {eraseReport.agents_deleted} agent(s), {eraseReport.workflows_deleted}{" "}
-              workflow(s), {eraseReport.workflow_runs} workflow run(s).
+              Erased: {eraseReport.conversations} conversation(s), {eraseReport.agents_deleted} agent(s),{" "}
+              {eraseReport.workflows_deleted} workflow(s), {eraseReport.workflow_runs} workflow run(s).
             </div>
           )}
         </TabsContent>

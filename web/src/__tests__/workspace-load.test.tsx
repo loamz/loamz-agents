@@ -12,10 +12,10 @@ function Workspace({ fetchName }: { fetchName: () => Promise<string> }) {
     },
     [fetchName],
   );
-  const { loading, reload } = useWorkspaceLoad(true, read);
+  const { loading, reload, error } = useWorkspaceLoad(true, read);
   return (
     <button aria-busy={loading} onClick={() => void reload()}>
-      {name}
+      {error || name}
     </button>
   );
 }
@@ -63,4 +63,22 @@ describe("Workspace data", () => {
     expect(button.textContent).toBe("Saved");
     await act(async () => root.unmount());
   });
+});
+
+it("keeps the latest retry when the original request fails afterwards", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  let rejectFirst!: (reason: Error) => void;
+  const initial = new Promise<string>((_, reject) => {
+    rejectFirst = reject;
+  });
+  let calls = 0;
+  const fetchName = () => (++calls === 1 ? initial : Promise.resolve("Latest"));
+  await act(async () => root.render(<Workspace fetchName={fetchName} />));
+  await act(async () => container.querySelector("button")!.click());
+  expect(container.textContent).toBe("Latest");
+  await act(async () => rejectFirst(new Error("Outdated")));
+  expect(container.textContent).toBe("Latest");
+  await act(async () => root.unmount());
 });

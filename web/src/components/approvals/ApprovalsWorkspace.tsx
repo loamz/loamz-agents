@@ -1,5 +1,7 @@
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Link } from "@/src/lib/router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Check, CheckSquare, RefreshCw, X } from "lucide-react";
 import { Badge, Button, Input, Page, PageEmpty, toast } from "@/src/design";
 import { formatProblem, formatTime, type ApprovalView } from "@/src/lib/api";
@@ -31,41 +33,20 @@ export function ApprovalsWorkspace() {
   const api = useAgentsApi();
 
   const [items, setItems] = useState<ApprovalView[]>([]);
-  const [loading, setLoading] = useState(true);
   const [comments, setComments] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    setLoading(true);
-    try {
-      const res = await api.GET("/api/v1/workspaces/{ws}/approvals", {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/approvals", {
         params: { path: { ws: workspace } },
       });
-      if (res.data) setItems(res.data.items);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, workspace]);
-
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.GET("/api/v1/workspaces/{ws}/approvals", {
-          params: { path: { ws: workspace } },
-        });
-        if (!cancelled && res.data) setItems(res.data.items);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace]);
-
+      if (isCurrent()) setItems(requireData(result, "Could not load approvals").items);
+    },
+    [api, workspace],
+  );
+  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
   const decide = async (item: ApprovalView, approve: boolean) => {
     if (!api) return;
     const key = item.id;
@@ -95,14 +76,16 @@ export function ApprovalsWorkspace() {
       subtitle="When an agent or a workflow asks you to approve something, it shows here."
       actions={
         <div className="flex items-center gap-2">
-          {items.length > 0 && <Badge tone="accent">{items.length}</Badge>}
+          {!loadError && items.length > 0 && <Badge tone="accent">{items.length}</Badge>}
           <Button variant="ghost" size="icon" onClick={() => void load()} aria-label="Refresh">
             <RefreshCw />
           </Button>
         </div>
       }
     >
-      {loading && items.length === 0 ? (
+      {loadError ? (
+        <LoadError message={loadError} retry={load} />
+      ) : loading && items.length === 0 ? (
         <p className="text-sm text-muted">Loading approvals…</p>
       ) : items.length === 0 ? (
         <PageEmpty icon={CheckSquare} title="Nothing waits for you">
@@ -153,12 +136,7 @@ export function ApprovalsWorkspace() {
                     <X />
                     <span>Refuse</span>
                   </Button>
-                  <Button
-                    size="md"
-                    variant="primary"
-                    disabled={busy}
-                    onClick={() => void decide(item, true)}
-                  >
+                  <Button size="md" variant="primary" disabled={busy} onClick={() => void decide(item, true)}>
                     <Check />
                     <span>Approve</span>
                   </Button>

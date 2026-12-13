@@ -1,10 +1,11 @@
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Link, useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useMemo, useState } from "react";
 import { Layers, Plus, Search } from "lucide-react";
 import { Button, Dialog, DialogContent, Segmented, toast } from "@/src/design";
 import { formatProblem, type AgentView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
-import { useWorkspaceLoad } from "@/src/lib/useWorkspaceLoad";
 import { TEMPLATES } from "./templates";
 import { useDeleteAgent } from "./useDeleteAgent";
 import { AgentCard } from "./AgentCard";
@@ -16,7 +17,7 @@ export function AgentsWorkspace() {
   const searchParams = useSearchParams();
   const agentId = searchParams.get("id");
 
-  const { agents, loading, open, remove } = useAgentList(agentId);
+  const { agents, loading, load, loadError, open, remove } = useAgentList(agentId);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [query, setQuery] = useState("");
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -41,7 +42,9 @@ export function AgentsWorkspace() {
       <div className="mx-auto w-full max-w-6xl space-y-5 p-6">
         <AgentListHeader onTemplates={() => setTemplatesOpen(true)} />
         <AgentFilters agents={agents} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />
-        {loading && agents.length === 0 ? (
+        {loadError ? (
+          <LoadError message={loadError} retry={load} />
+        ) : loading && agents.length === 0 ? (
           <p className="text-sm text-muted">Loading agents…</p>
         ) : shown.length === 0 ? (
           <div className="rounded-xl border border-border bg-card p-8 text-center">
@@ -164,11 +167,11 @@ function useAgentList(agentId: string | null) {
     async (isCurrent: () => boolean) => {
       if (!api) return;
       const res = await api.GET("/api/v1/workspaces/{ws}/agents", { params: { path: { ws: workspace } } });
-      if (isCurrent() && res.data) setAgents(res.data.items);
+      if (isCurrent()) setAgents(requireData(res, "Could not load agents").items);
     },
     [api, workspace],
   );
-  const { loading } = useWorkspaceLoad(!!api && !agentId, read);
+  const { loading, reload: load, error: loadError } = useWorkspaceLoad(!!api && !agentId, read);
   const open = async (agent: AgentView) => {
     if (!api) return;
     const res = await api.POST("/api/v1/workspaces/{ws}/sessions", {
@@ -188,5 +191,5 @@ function useAgentList(agentId: string | null) {
     setAgents((all) => all.filter((x) => x.id !== agent.id));
   };
 
-  return { agents, loading, open, remove };
+  return { agents, loading, load, loadError, open, remove };
 }

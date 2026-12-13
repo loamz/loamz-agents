@@ -1,3 +1,5 @@
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useState } from "react";
 import { BookOpen, Plus } from "lucide-react";
@@ -14,7 +16,6 @@ import {
   type Column,
 } from "@/src/design";
 import { formatProblem, formatTime, type CollectionView } from "@/src/lib/api";
-import { useWorkspaceLoad } from "@/src/lib/useWorkspaceLoad";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { CollectionDetailView } from "./CollectionDetailView";
 
@@ -24,7 +25,7 @@ export function KnowledgeWorkspace() {
   const selectedId = searchParams.get("id");
 
   const list = useCollectionList(selectedId);
-  const { collections, loading, setCreateOpen } = list;
+  const { collections, loading, load, loadError, setCreateOpen } = list;
   if (selectedId) {
     return <CollectionDetailView collectionId={selectedId} />;
   }
@@ -40,7 +41,9 @@ export function KnowledgeWorkspace() {
         </Button>
       }
     >
-      {loading && collections.length === 0 ? (
+      {loadError ? (
+        <LoadError message={loadError} retry={load} />
+      ) : loading && collections.length === 0 ? (
         <p className="text-sm text-muted">Loading collections…</p>
       ) : collections.length === 0 ? (
         <PageEmpty
@@ -136,11 +139,11 @@ function useCollectionList(selectedId: string | null) {
     async (isCurrent: () => boolean) => {
       if (!api) return;
       const res = await api.GET("/api/v1/workspaces/{ws}/collections", { params: { path: { ws: workspace } } });
-      if (isCurrent() && res.data) setCollections(res.data);
+      if (isCurrent()) setCollections(requireData(res, "Could not load collections"));
     },
     [api, workspace],
   );
-  const { loading } = useWorkspaceLoad(!!api && !selectedId, read);
+  const { loading, reload: load, error: loadError } = useWorkspaceLoad(!!api && !selectedId, read);
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!api || !name.trim()) return;
@@ -163,5 +166,16 @@ function useCollectionList(selectedId: string | null) {
     }
   };
 
-  return { collections, loading, createOpen, setCreateOpen, name, setName, creating, handleCreate };
+  return {
+    collections,
+    loading,
+    load,
+    loadError,
+    createOpen,
+    setCreateOpen,
+    name,
+    setName,
+    creating,
+    handleCreate,
+  };
 }

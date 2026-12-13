@@ -1,5 +1,7 @@
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useRouter, useSearchParams } from "@/src/lib/router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { GraduationCap, Plus, Trash2 } from "lucide-react";
 import {
   Badge,
@@ -41,41 +43,20 @@ function SkillEditor({ name }: { name: string }) {
   const [skill, setSkill] = useState<SkillDetail | null>(null);
   const [markdown, setMarkdown] = useState(creating ? TEMPLATE : "");
   const [busy, setBusy] = useState(false);
-  const [missing, setMissing] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!api || creating) return;
-    const res = await api.GET("/api/v1/workspaces/{ws}/skills/{name}", {
-      params: { path: { ws: workspace, name } },
-    });
-    if (!res.data) {
-      setMissing(true);
-      return;
-    }
-    setSkill(res.data);
-    setMarkdown(res.data.markdown);
-  }, [api, workspace, name, creating]);
-
-  useEffect(() => {
-    if (!api || creating) return;
-    let cancelled = false;
-    void (async () => {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
       const res = await api.GET("/api/v1/workspaces/{ws}/skills/{name}", {
         params: { path: { ws: workspace, name } },
       });
-      if (cancelled) return;
-      if (!res.data) {
-        setMissing(true);
-        return;
-      }
-      setSkill(res.data);
-      setMarkdown(res.data.markdown);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace, name, creating]);
-
+      if (!isCurrent()) return;
+      const current = requireData(res, "Could not load the skill");
+      setSkill(current);
+      setMarkdown(current.markdown);
+    },
+    [api, workspace, name],
+  );
+  const { error: loadError, reload: load } = useWorkspaceLoad(!!api && !creating, read);
   const act = async (
     work: () => Promise<{ error?: unknown }>,
     done: string,
@@ -96,15 +77,12 @@ function SkillEditor({ name }: { name: string }) {
   };
 
   if (!api) return null;
-  if (missing) {
+  if (loadError && !creating)
     return (
-      <Page title="Skill not found" onBack={() => router.push("/skills")}>
-        <PageEmpty icon={GraduationCap} title="Skill not found">
-          You cannot see this skill, or it was deleted.
-        </PageEmpty>
+      <Page title={name} onBack={() => router.push("/skills")}>
+        <LoadError message={loadError} retry={load} />
       </Page>
     );
-  }
   if (!creating && !skill) {
     return (
       <Page title={name} onBack={() => router.push("/skills")}>
@@ -278,20 +256,15 @@ export function SkillsWorkspace() {
   const api = useAgentsApi();
   const [skills, setSkills] = useState<SkillSummary[] | null>(null);
 
-  useEffect(() => {
-    if (!api || selected) return;
-    let cancelled = false;
-    void (async () => {
-      const res = await api.GET("/api/v1/workspaces/{ws}/skills", {
-        params: { path: { ws: workspace } },
-      });
-      if (!cancelled) setSkills(res.data?.items ?? []);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace, selected]);
-
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/skills", { params: { path: { ws: workspace } } });
+      if (isCurrent()) setSkills(requireData(result, "Could not load skills").items);
+    },
+    [api, workspace],
+  );
+  const { error: loadError, reload: load } = useWorkspaceLoad(!!api && !selected, read);
   // Remounted per skill, so one skill's text can never be saved onto another.
   if (selected) return <SkillEditor key={selected} name={selected} />;
 
@@ -334,26 +307,22 @@ export function SkillsWorkspace() {
       title="Skills"
       subtitle="Reusable instructions and judgement calls that workspace agents can attach."
       actions={
-        <Button
-          variant="primary"
-          onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}
-        >
+        <Button variant="primary" onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}>
           <Plus />
           <span>New skill</span>
         </Button>
       }
     >
-      {skills === null ? (
+      {loadError ? (
+        <LoadError message={loadError} retry={load} />
+      ) : skills === null ? (
         <p className="text-sm text-muted">Loading skills…</p>
       ) : skills.length === 0 ? (
         <PageEmpty
           icon={GraduationCap}
           title="No skills yet"
           action={
-            <Button
-              variant="primary"
-              onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}
-            >
+            <Button variant="primary" onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}>
               <Plus /> New skill
             </Button>
           }

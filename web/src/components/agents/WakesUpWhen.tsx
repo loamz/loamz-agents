@@ -1,5 +1,7 @@
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Clock, Plus, Trash2, Zap } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Button, Input, Segmented, SettingGroup, SettingRow, toast } from "@/src/design";
 import { formatProblem, type TriggerView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -26,33 +28,22 @@ export function WakesUpWhen({ agentId, canManage }: { agentId: string; canManage
   const [topic, setTopic] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const fetchTriggers = useCallback(async () => {
-    if (!api) return null;
-    const res = await api.GET("/api/v1/workspaces/{ws}/triggers", {
-      params: { path: { ws: workspace }, query: { always_on_agent_id: agentId } },
-    });
-    return res.data?.items ?? null;
-  }, [api, workspace, agentId]);
-
-  const load = useCallback(async () => {
-    const found = await fetchTriggers();
-    if (found) setTriggers(found);
-  }, [fetchTriggers]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchTriggers().then((found) => {
-      if (!cancelled && found) setTriggers(found);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchTriggers]);
-
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/triggers", {
+        params: { path: { ws: workspace }, query: { always_on_agent_id: agentId } },
+      });
+      if (isCurrent()) setTriggers(requireData(result, "Could not load triggers").items);
+    },
+    [api, workspace, agentId],
+  );
+  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
   const addTrigger = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!api) return;
-    const when = kind === "schedule" ? { schedule: { cron: cron.trim(), zone: zone.trim() } } : { topic: topic.trim() };
+    const when =
+      kind === "schedule" ? { schedule: { cron: cron.trim(), zone: zone.trim() } } : { topic: topic.trim() };
     setSaving(true);
     try {
       const res = await api.POST("/api/v1/workspaces/{ws}/triggers", {
@@ -83,6 +74,13 @@ export function WakesUpWhen({ agentId, canManage }: { agentId: string; canManage
     await load();
   };
 
+  if (loading && triggers.length === 0)
+    return (
+      <p role="status" className="text-sm text-muted">
+        Loading…
+      </p>
+    );
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   return (
     <SettingGroup title="Wakes up when" description="Besides a message from someone who may reach it.">
       {triggers.length === 0 && <SettingRow label="Nothing yet" description="It wakes only when written to." />}
@@ -118,14 +116,42 @@ export function WakesUpWhen({ agentId, canManage }: { agentId: string; canManage
           />
           {kind === "schedule" ? (
             <>
-              <Input value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 9 * * 1-5" className="w-36 font-mono" aria-label="Cron" />
-              <Input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="Europe/Berlin" className="w-40" aria-label="Time zone" />
-              <Input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="What it is told then" className="min-w-48 flex-1" maxLength={2000} />
+              <Input
+                value={cron}
+                onChange={(e) => setCron(e.target.value)}
+                placeholder="0 9 * * 1-5"
+                className="w-36 font-mono"
+                aria-label="Cron"
+              />
+              <Input
+                value={zone}
+                onChange={(e) => setZone(e.target.value)}
+                placeholder="Europe/Berlin"
+                className="w-40"
+                aria-label="Time zone"
+              />
+              <Input
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
+                placeholder="What it is told then"
+                className="min-w-48 flex-1"
+                maxLength={2000}
+              />
             </>
           ) : (
-            <Input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. orders.created" className="min-w-48 flex-1 font-mono" aria-label="Topic" />
+            <Input
+              value={topic}
+              onChange={(e) => setTopic(e.target.value)}
+              placeholder="e.g. orders.created"
+              className="min-w-48 flex-1 font-mono"
+              aria-label="Topic"
+            />
           )}
-          <Button type="submit" variant="secondary" disabled={saving || (kind === "topic" ? !topic.trim() : !cron.trim())}>
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={saving || (kind === "topic" ? !topic.trim() : !cron.trim())}
+          >
             <Plus />
             <span>Add</span>
           </Button>

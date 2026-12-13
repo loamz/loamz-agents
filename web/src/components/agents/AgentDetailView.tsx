@@ -1,3 +1,4 @@
+import { LoadError } from "../LoadError";
 import { useState } from "react";
 import { useAuth } from "@/src/lib/auth";
 import { DeploymentsTab } from "../deployments/DeploymentsTab";
@@ -32,8 +33,18 @@ export function AgentDetailView({ agentId }: { agentId: string }) {
     router.replace("/agents?" + new URLSearchParams({ id: agentId, tab: value }));
   const [testing, setTesting] = useState(false);
   const { workspace } = useAuth();
-  const { detail, loading, saving, handleSaveVersion, handlePublish, handleDelete } = useAgent(agentId);
+  const {
+    detail,
+    loading,
+    error: loadError,
+    reload: load,
+    saving,
+    handleSaveVersion,
+    handlePublish,
+    handleDelete,
+  } = useAgent(agentId);
 
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   if (loading && !detail) {
     return <div className="flex h-full items-center justify-center text-sm text-muted">Loading agent…</div>;
   }

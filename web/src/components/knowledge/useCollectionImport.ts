@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
+import { useCallback, useState } from "react";
 import { toast } from "@/src/design";
 import { formatProblem, type ImportJob } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -8,17 +9,16 @@ import { POLL_MS, isImportBusy } from "./state";
 export function useCollectionImport(collectionId: string, reload: () => Promise<void>) {
   const { workspace } = useAuth();
   const api = useAgentsApi();
-  const { importing, setImporting, importResult, setImportResult, follow } = useImportProgress(
-    collectionId,
-    reload,
-  );
-  /** Without a connection, the volume is one that this server keeps itself. */
+  const { importing, setImporting, importResult, setImportResult, importError, retryImport, follow } =
+    useImportProgress(collectionId, reload);
+  const [progressError, setProgressError] = useState("");
   const runImport = async ({
     connectionId,
     volume,
     path,
   }: Omit<VolumeFolder, "connectionId"> & { connectionId?: string }) => {
     if (!api) return null;
+    setProgressError("");
     const res = await api.POST("/api/v1/workspaces/{ws}/collections/{id}/import", {
       params: { path: { ws: workspace, id: collectionId } },
       body: { connection_id: connectionId, volume, path },
@@ -27,7 +27,11 @@ export function useCollectionImport(collectionId: string, reload: () => Promise<
       toast.error(formatProblem(res.error, "Import failed"));
       return null;
     }
-    const job = await follow(res.data);
+    const job = await follow(res.data).catch((reason) => {
+      setProgressError(formatProblem(reason, "Could not read import progress"));
+      return null;
+    });
+    if (!job) return null;
     if (job.state === "failed") toast.error(job.error || "Import failed");
     else toast.success(`${job.indexed} indexed, ${job.unchanged} unchanged`);
     await reload();
@@ -52,6 +56,12 @@ export function useCollectionImport(collectionId: string, reload: () => Promise<
   );
   return {
     importing,
+    importError: progressError || importError,
+    retryImport: async () => {
+      setProgressError("");
+      await retryImport();
+      await reload();
+    },
     importResult,
     handleImport,
     handleUpload,
@@ -73,11 +83,11 @@ function useImportProgress(collectionId: string, reload: () => Promise<void>) {
       setImportResult(job);
       while (isImportBusy(job) && alive()) {
         await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+        if (!alive()) break;
         const res = await api.GET("/api/v1/workspaces/{ws}/collections/{id}/imports/{import}", {
           params: { path: { ws: workspace, id: collectionId, import: job.id } },
         });
-        if (!res.data) break;
-        job = res.data;
+        job = requireData(res, "Could not read import progress");
         if (alive()) setImportResult(job);
       }
       return job;
@@ -86,28 +96,34 @@ function useImportProgress(collectionId: string, reload: () => Promise<void>) {
   );
 
   // An import started earlier is still shown when the page is opened again.
-  useEffect(() => {
-    if (!api) return;
-    let alive = true;
-    void (async () => {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
       const res = await api.GET("/api/v1/workspaces/{ws}/collections/{id}/imports", {
         params: { path: { ws: workspace, id: collectionId } },
       });
-      const running = res.data?.find(isImportBusy);
-      if (!running || !alive) return;
-      setImporting(true);
-      await follow(running, () => alive);
-      if (alive) {
-        setImporting(false);
-        await reload();
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [api, workspace, collectionId, follow, reload]);
 
-  return { importing, setImporting, importResult, setImportResult, follow };
+      if (!isCurrent()) return;
+      const jobs = requireData(res, "Could not load imports");
+      const running = jobs.find(isImportBusy);
+      if (!running) {
+        setImportResult((current) =>
+          current && isImportBusy(current) ? (jobs.find((job) => job.id === current.id) ?? null) : current,
+        );
+        return;
+      }
+      setImporting(true);
+      try {
+        await follow(running, isCurrent);
+        if (isCurrent()) await reload();
+      } finally {
+        if (isCurrent()) setImporting(false);
+      }
+    },
+    [api, workspace, collectionId, follow, reload],
+  );
+  const { error: importError, reload: retryImport } = useWorkspaceLoad(!!api, read);
+  return { importing, setImporting, importResult, setImportResult, importError, retryImport, follow };
 }
 
 function useCollectionFiles(

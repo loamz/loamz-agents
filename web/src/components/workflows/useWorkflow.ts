@@ -1,16 +1,16 @@
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useRouter } from "@/src/lib/router";
 import { useCallback, useState } from "react";
 import { confirmAction, toast } from "@/src/design";
 import { formatProblem, type AgentView, type WorkflowDefinition, type WorkflowDetail } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
-import { useWorkspaceLoad } from "@/src/lib/useWorkspaceLoad";
 
 export function useWorkflow(workflowId: string) {
   const router = useRouter();
   const { workspace } = useAuth();
   const api = useAgentsApi();
   const [saving, setSaving] = useState(false);
-  const { detail, agents, loading, reload } = useWorkflowData(workflowId);
+  const { detail, agents, loading, error, reload } = useWorkflowData(workflowId);
   const handleSaveVersion = async (definition: WorkflowDefinition) => {
     if (!api || !detail) return;
     setSaving(true);
@@ -64,7 +64,7 @@ export function useWorkflow(workflowId: string) {
     router.replace("/workflows");
   };
 
-  return { loading, reload, detail, agents, saving, handleSaveVersion, handlePublish, handleDelete };
+  return { loading, error, reload, detail, agents, saving, handleSaveVersion, handlePublish, handleDelete };
 }
 
 function useWorkflowData(workflowId: string) {
@@ -84,16 +84,13 @@ function useWorkflowData(workflowId: string) {
         }),
       ]);
       if (!isCurrent()) return;
-      if (workflowResponse.error || !workflowResponse.data) {
-        toast.error(formatProblem(workflowResponse.error, "Could not load workflow"));
-        setDetail(null);
-        return;
-      }
-      setDetail(workflowResponse.data);
-      if (agentsResponse.data) setAgents(agentsResponse.data.items);
+      const detail = requireData(workflowResponse, "Could not load workflow");
+      const agents = requireData(agentsResponse, "Could not load agents");
+      setDetail(detail);
+      setAgents(agents.items);
     },
     [api, workspace, workflowId],
   );
-  const { loading, reload } = useWorkspaceLoad(!!api, read);
-  return { detail, agents, loading, reload };
+  const { loading, error, reload } = useWorkspaceLoad(!!api, read);
+  return { detail, agents, loading, error, reload };
 }

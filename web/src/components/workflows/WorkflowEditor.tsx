@@ -1,15 +1,8 @@
+import { useCallback, useMemo, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Code2, Plus, Save, UploadCloud } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import {
-  Button,
-  Input,
-  Menu,
-  MenuContent,
-  MenuItem,
-  MenuTrigger,
-  Segmented,
-  Textarea,
-} from "@/src/design";
+import { Button, Input, Menu, MenuContent, MenuItem, MenuTrigger, Segmented, Textarea } from "@/src/design";
 import type { AgentView, Step, WorkflowDefinition } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { StepPanel } from "./StepPanel";
@@ -49,20 +42,15 @@ export function WorkflowEditor({
   const [fetchedAgents, setFetchedAgents] = useState<AgentView[]>([]);
   const agents = providedAgents ?? fetchedAgents;
 
-  useEffect(() => {
-    if (providedAgents || !api) return;
-    let cancelled = false;
-    void (async () => {
-      const res = await api.GET("/api/v1/workspaces/{ws}/agents", {
-        params: { path: { ws: workspace } },
-      });
-      if (!cancelled && res.data) setFetchedAgents(res.data.items);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace, providedAgents]);
-
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/agents", { params: { path: { ws: workspace } } });
+      if (isCurrent()) setFetchedAgents(requireData(result, "Could not load agents").items);
+    },
+    [api, workspace],
+  );
+  const { error: loadError, reload: load } = useWorkspaceLoad(!!api && !providedAgents, read);
   const [draft, setDraft] = useState<WorkflowDefinition>(initial);
   const [selected, setSelected] = useState<string | null>(initial.steps[0]?.id ?? null);
   const [view, setView] = useState<"graph" | "code">("graph");
@@ -106,6 +94,7 @@ export function WorkflowEditor({
     e.preventDefault();
     if (!readOnly) void onSubmit(draft);
   };
+  if (loadError) return <LoadError message={loadError} retry={load} />;
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3">

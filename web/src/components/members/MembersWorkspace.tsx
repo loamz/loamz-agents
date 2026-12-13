@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
+import { useCallback, useState } from "react";
 import { Plus, Trash2, Users } from "lucide-react";
 import {
   Badge,
@@ -21,52 +23,27 @@ export function MembersWorkspace() {
   const api = useAgentsApi();
 
   const [members, setMembers] = useState<MemberView[]>([]);
-  const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [subject, setSubject] = useState("");
   const [role, setRole] = useState("member");
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    setLoading(true);
-    try {
-      const res = await api.GET("/api/v1/workspaces/{ws}/members", {
-        params: { path: { ws: workspace } },
-      });
-      if (res.data) setMembers(res.data.items);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, workspace]);
-
-  useEffect(() => {
-    if (!api || !isWorkspaceAdmin) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.GET("/api/v1/workspaces/{ws}/members", {
-          params: { path: { ws: workspace } },
-        });
-        if (!cancelled && res.data) setMembers(res.data.items);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace, isWorkspaceAdmin]);
-
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/members", { params: { path: { ws: workspace } } });
+      if (isCurrent()) setMembers(requireData(result, "Could not load members").items);
+    },
+    [api, workspace],
+  );
+  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api && isWorkspaceAdmin, read);
   if (!isWorkspaceAdmin) {
     return (
       <div className="flex h-full flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
           <h1 className="text-sm font-semibold text-foreground">Members</h1>
         </header>
-        <div className="p-6 text-sm text-muted">
-          Members are managed by the admins of the workspace.
-        </div>
+        <div className="p-6 text-sm text-muted">Members are managed by the admins of the workspace.</div>
       </div>
     );
   }
@@ -161,7 +138,9 @@ export function MembersWorkspace() {
       </header>
 
       <div className="flex-1 overflow-y-auto p-6">
-        {loading && members.length === 0 ? (
+        {loadError ? (
+          <LoadError message={loadError} retry={load} />
+        ) : loading && members.length === 0 ? (
           <p className="text-sm text-muted">Loading members…</p>
         ) : (
           <DataTable rows={members} columns={columns} rowKey={(m) => m.subject} />

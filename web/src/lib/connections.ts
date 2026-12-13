@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { formatProblem, type Connection, type ConnectionKind } from "./api";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
+import { useCallback, useState } from "react";
+import { type Connection, type ConnectionKind } from "./api";
 import { useAgentsApi, useAuth } from "./auth";
 
 /** What stands in front of the names of a connection's tools, and what an agent's parts of it are saved under. */
@@ -26,38 +27,22 @@ export function useConnections(): WorkspaceConnections {
   const api = useAgentsApi();
   const [kinds, setKinds] = useState<ConnectionKind[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const reload = useCallback(
-    async (stillShown: () => boolean = () => true) => {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
       if (!api) return;
-      try {
-        const [kindsRes, connectionsRes] = await Promise.all([
-          api.GET("/api/v1/connection-kinds"),
-          api.GET("/api/v1/workspaces/{ws}/connections", { params: { path: { ws: workspace } } }),
-        ]);
-        if (!stillShown()) return;
-        if (kindsRes.data) setKinds(kindsRes.data.items);
-        if (connectionsRes.data) setConnections(connectionsRes.data.items);
-        const refused = kindsRes.error ?? connectionsRes.error;
-        setError(refused ? formatProblem(refused, "Could not load the connections") : null);
-      } finally {
-        if (stillShown()) setLoading(false);
-      }
+      const [kindsRes, connectionsRes] = await Promise.all([
+        api.GET("/api/v1/connection-kinds"),
+        api.GET("/api/v1/workspaces/{ws}/connections", { params: { path: { ws: workspace } } }),
+      ]);
+
+      if (!isCurrent()) return;
+      const kinds = requireData(kindsRes, "Could not load connection types");
+      const connections = requireData(connectionsRes, "Could not load connections");
+      setKinds(kinds.items);
+      setConnections(connections.items);
     },
     [api, workspace],
   );
-
-  useEffect(() => {
-    let shown = true;
-    void (async () => {
-      await reload(() => shown);
-    })();
-    return () => {
-      shown = false;
-    };
-  }, [reload]);
-
+  const { loading, error, reload } = useWorkspaceLoad(!!api, read);
   return { kinds, connections, loading, error, reload };
 }

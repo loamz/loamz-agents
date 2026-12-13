@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { BookOpen, GraduationCap, TriangleAlert, Wrench } from "lucide-react";
 import { Button, Checkbox, Input, Section, Textarea } from "@/src/design";
 import type { CollectionView, SkillSummary, ToolView } from "@/src/lib/api";
@@ -34,7 +36,13 @@ export function AgentForm({
 }) {
   const { workspace } = useAuth();
   const api = useAgentsApi();
-  const { kinds, connections, loading: loadingConnections, error: connectionsError } = useConnections();
+  const {
+    kinds,
+    connections,
+    loading: loadingConnections,
+    error: connectionsError,
+    reload: reloadConnections,
+  } = useConnections();
 
   const [name, setName] = useState(initial.name);
   const [instructions, setInstructions] = useState(initial.instructions);
@@ -45,35 +53,31 @@ export function AgentForm({
   const [availableSkills, setAvailableSkills] = useState<SkillSummary[]>([]);
 
   const [availableTools, setAvailableTools] = useState<ToolView[]>([]);
-  const [toolsLoaded, setToolsLoaded] = useState(false);
+
   const [availableCollections, setAvailableCollections] = useState<CollectionView[]>([]);
 
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-
-    void (async () => {
-      const [tRes, kRes, sRes] = await Promise.all([
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const [toolsResponse, collectionsResponse, skillsResponse] = await Promise.all([
         api.GET("/api/v1/workspaces/{ws}/tools", { params: { path: { ws: workspace } } }),
         api.GET("/api/v1/workspaces/{ws}/collections", { params: { path: { ws: workspace } } }),
         api.GET("/api/v1/workspaces/{ws}/skills", { params: { path: { ws: workspace } } }),
       ]);
-      if (!cancelled) {
-        if (tRes.data) {
-          setAvailableTools(tRes.data.items);
-          setToolsLoaded(true);
-        }
-        if (kRes.data) setAvailableCollections(kRes.data);
-        // Only what the workspace can read can be attached.
-        if (sRes.data) setAvailableSkills(sRes.data.items.filter((s) => s.builtin || s.published_version > 0));
-      }
-    })();
 
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace]);
-
+      if (!isCurrent()) return;
+      const available = requireData(toolsResponse, "Could not load tools");
+      const collections = requireData(collectionsResponse, "Could not load knowledge");
+      const skills = requireData(skillsResponse, "Could not load skills");
+      setAvailableTools(available.items);
+      setAvailableCollections(collections);
+      setAvailableSkills(skills.items.filter((skill) => skill.builtin || skill.published_version > 0));
+    },
+    [api, workspace],
+  );
+  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
+  const toolsLoaded = !loading && !loadError;
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   const connectionsKnown = !loadingConnections && !connectionsError; // Saving before would take its data away
   const withParts = connections.flatMap((connection) => {
     const kind = kinds.find((k) => k.kind === connection.kind);
@@ -95,6 +99,7 @@ export function AgentForm({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!connectionsKnown || !toolsLoaded) return;
     void onSubmit({
       name: name.trim(),
       instructions: instructions.trim(),
@@ -121,7 +126,10 @@ export function AgentForm({
         </Section>
       )}
 
-      <Section title="Instructions" description="Describe what the agent does, how it should answer, and any constraints.">
+      <Section
+        title="Instructions"
+        description="Describe what the agent does, how it should answer, and any constraints."
+      >
         <Textarea
           aria-label="Instructions"
           value={instructions}
@@ -153,9 +161,7 @@ export function AgentForm({
                     label={
                       <div>
                         <div className="font-mono text-xs font-medium text-foreground">{t.name}</div>
-                        {t.description && (
-                          <div className="mt-0.5 text-2xs text-muted">{t.description}</div>
-                        )}
+                        {t.description && <div className="mt-0.5 text-2xs text-muted">{t.description}</div>}
                       </div>
                     }
                   />
@@ -167,9 +173,15 @@ export function AgentForm({
       </section>
 
       {webAndPrivate(tools, knowledge, givenParts) && (
-        <p role="note" className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground">
+        <p
+          role="note"
+          className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground"
+        >
           <TriangleAlert className="shrink-0 text-warning" />
-          <span>This agent can reach the web and read private material. A page or document it reads could talk it into sending that material out in a web address.</span>
+          <span>
+            This agent can reach the web and read private material. A page or document it reads could talk it
+            into sending that material out in a web address.
+          </span>
         </p>
       )}
 
@@ -237,11 +249,7 @@ export function AgentForm({
         )}
       </section>
 
-      {connectionsError && (
-        <p role="alert" className="px-1 text-xs text-danger">
-          {connectionsError}
-        </p>
-      )}
+      {connectionsError && <LoadError message={connectionsError} retry={reloadConnections} />}
       {withParts.map(({ connection, title, prefix }) => (
         <ConnectionParts
           key={connection.id}
@@ -258,7 +266,16 @@ export function AgentForm({
             Cancel
           </Button>
         )}
-        <Button type="submit" disabled={submitting || !connectionsKnown || !instructions.trim() || (nameEditable && !name.trim())}>
+        <Button
+          type="submit"
+          disabled={
+            submitting ||
+            !toolsLoaded ||
+            !connectionsKnown ||
+            !instructions.trim() ||
+            (nameEditable && !name.trim())
+          }
+        >
           {submitting ? "Saving…" : submitLabel}
         </Button>
       </div>

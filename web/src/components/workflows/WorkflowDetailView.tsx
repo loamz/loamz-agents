@@ -1,3 +1,4 @@
+import { LoadError } from "../LoadError";
 import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useMemo } from "react";
 import { ShieldCheck, Waypoints } from "lucide-react";
@@ -36,6 +37,7 @@ export function WorkflowDetailView({ workflowId }: { workflowId: string }) {
 
   const back = () => router.push("/workflows");
 
+  if (workflow.error) return <LoadError message={workflow.error} retry={workflow.reload} />;
   if (!detail) return <MissingWorkflow loading={loading} back={back} />;
   return (
     <Body>

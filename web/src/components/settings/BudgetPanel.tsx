@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Gauge } from "lucide-react";
 import { Button, Input, Meter, SettingGroup, SettingRow, toast } from "@/src/design";
 import { formatProblem, type BudgetView } from "@/src/lib/api";
@@ -13,22 +15,15 @@ export function BudgetPanel() {
   const { workspace } = useAuth();
   const api = useAgentsApi();
   const [windows, setWindows] = useState<WindowView[] | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    void (async () => {
-      const res = await api.GET("/api/v1/workspaces/{ws}/budget", { params: { path: { ws: workspace } } });
-      if (cancelled) return;
-      if (res.data) setWindows(res.data.windows);
-      setFailed(res.data ? null : formatProblem(res.error, "Could not load the limits"));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace]);
-
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/budget", { params: { path: { ws: workspace } } });
+      if (isCurrent()) setWindows(requireData(result, "Could not load limits").windows);
+    },
+    [api, workspace],
+  );
+  const { error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
   const save = async (window: string, limit: number | null) => {
     if (!api) return false;
     const res = await api.PUT("/api/v1/workspaces/{ws}/budget/{window}", {
@@ -44,7 +39,7 @@ export function BudgetPanel() {
     return true;
   };
 
-  if (failed) return <p className="text-xs text-danger">{failed}</p>;
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   if (!windows) return <p className="text-xs text-muted">Loading limits…</p>;
   return (
     <SettingGroup
@@ -52,13 +47,23 @@ export function BudgetPanel() {
       description="Tokens the workspace may use in each rolling window. A run that would pass any limit is refused."
     >
       {windows.map((w) => (
-        <WindowLimit key={`${w.window}:${w.limit_tokens ?? ""}`} view={w} onSave={(limit) => save(w.window, limit)} />
+        <WindowLimit
+          key={`${w.window}:${w.limit_tokens ?? ""}`}
+          view={w}
+          onSave={(limit) => save(w.window, limit)}
+        />
       ))}
     </SettingGroup>
   );
 }
 
-function WindowLimit({ view, onSave }: { view: WindowView; onSave: (limit: number | null) => Promise<boolean> }) {
+function WindowLimit({
+  view,
+  onSave,
+}: {
+  view: WindowView;
+  onSave: (limit: number | null) => Promise<boolean>;
+}) {
   const [input, setInput] = useState(view.limit_tokens != null ? String(view.limit_tokens) : "");
   const [saving, setSaving] = useState(false);
   const name = NAMES[view.window] ?? view.window;
@@ -87,7 +92,9 @@ function WindowLimit({ view, onSave }: { view: WindowView; onSave: (limit: numbe
         label={name}
         description={`Used ${view.used_tokens.toLocaleString()} tokens${limit !== null ? ` of ${limit.toLocaleString()}` : " (no limit)"}`}
       >
-        {limit !== null && <Meter icon={Gauge} label={`${name} tokens`} used={view.used_tokens} limit={limit} />}
+        {limit !== null && (
+          <Meter icon={Gauge} label={`${name} tokens`} used={view.used_tokens} limit={limit} />
+        )}
         <Input
           type="number"
           min={1}

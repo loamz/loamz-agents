@@ -1,3 +1,4 @@
+import { LoadError } from "../LoadError";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Badge } from "@/src/design";
 import { Composer } from "./Composer";
@@ -50,7 +51,7 @@ export function Conversation({
 
   const session = talk.detail;
   const agentId = session ? session.agent_id : (newConversation?.agentId ?? "");
-  const agent = useAgentInfo(agentId);
+  const { agent, error: agentError, reload: retryAgent } = useAgentInfo(agentId);
   const ownTitle = session?.title;
 
   useEffect(() => {
@@ -78,6 +79,8 @@ export function Conversation({
         </header>
       )}
 
+      {talk.loadError && <LoadError message={talk.loadError} retry={talk.retry} />}
+      {agentError && <LoadError message={agentError} retry={retryAgent} />}
       <div className="min-h-0 flex-1">
         {welcome &&
         session &&

@@ -23,14 +23,27 @@ function groupByDate(threads: SessionView[]): [string, SessionView[]][] {
   return [...groups].filter(([, items]) => items.length > 0);
 }
 
-function Row({ icon: Icon, label, onClick, collapsed }: { icon: typeof SquarePen; label: string; onClick: () => void; collapsed?: boolean }) {
+function Row({
+  icon: Icon,
+  label,
+  onClick,
+  collapsed,
+}: {
+  icon: typeof SquarePen;
+  label: string;
+  onClick: () => void;
+  collapsed?: boolean;
+}) {
   return (
     <Button
       variant="ghost"
       onClick={onClick}
       aria-label={label}
       title={collapsed ? label : undefined}
-      className={cn("h-control-lg justify-start gap-3 rounded-lg px-3 text-sm font-medium text-foreground hover:bg-card-hover", collapsed ? "w-8 justify-center px-0" : "w-full")}
+      className={cn(
+        "h-control-lg justify-start gap-3 rounded-lg px-3 text-sm font-medium text-foreground hover:bg-card-hover",
+        collapsed ? "w-8 justify-center px-0" : "w-full",
+      )}
     >
       <Icon />
       {!collapsed && <span>{label}</span>}
@@ -58,6 +71,7 @@ function readCollapsed(): boolean {
 
 export function ThreadSidebar({
   threads,
+  failure,
   loading,
   selected,
   onSelect,
@@ -66,6 +80,7 @@ export function ThreadSidebar({
   onDelete,
 }: {
   threads: SessionView[];
+  failure?: React.ReactNode;
   loading: boolean;
   selected: string | null;
   onSelect: (id: string) => void;
@@ -88,11 +103,18 @@ export function ThreadSidebar({
 
   const groups = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return groupByDate(query ? threads.filter((t) => (t.title || "New conversation").toLowerCase().includes(query)) : threads);
+    return groupByDate(
+      query ? threads.filter((t) => (t.title || "New conversation").toLowerCase().includes(query)) : threads,
+    );
   }, [threads, search]);
 
   const toggle = (
-    <Button variant="ghost" size="icon" onClick={() => collapse(!collapsed)} aria-label={collapsed ? "Open conversations" : "Collapse conversations"}>
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={() => collapse(!collapsed)}
+      aria-label={collapsed ? "Open conversations" : "Collapse conversations"}
+    >
       <PanelLeft />
     </Button>
   );
@@ -126,7 +148,12 @@ export function ThreadSidebar({
             className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
           />
           {search && (
-            <button type="button" onClick={() => setSearch("")} aria-label="Clear search" className="cursor-pointer rounded-lg p-1 hover:bg-card-hover">
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              aria-label="Clear search"
+              className="cursor-pointer rounded-lg p-1 hover:bg-card-hover"
+            >
               <X className="size-3" />
             </button>
           )}
@@ -134,76 +161,81 @@ export function ThreadSidebar({
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
         <p className="px-1 pb-2 text-2xs font-semibold uppercase tracking-wider text-muted">Recents</p>
-        {groups.length === 0 ? (
-          <p className="px-3 py-8 text-center text-xs text-muted">{loading ? "Loading…" : search ? "Nothing matches" : "No conversations yet"}</p>
-        ) : (
-          groups.map(([label, items]) => (
-            <div key={label} className="pb-3">
-              <p className="px-1 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted">{label}</p>
-              <ul className="space-y-0.5">
-                {items.map((t) => (
-                  <li key={t.id} className="group relative">
-                    {editing?.id === t.id ? (
-                      <input
-                        autoFocus
-                        aria-label="Conversation title"
-                        value={editing.title}
-                        maxLength={200}
-                        onChange={(e) => setEditing({ id: t.id, title: e.target.value })}
-                        onBlur={() => setEditing(null)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Escape") setEditing(null);
-                          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-                            const title = editing.title.trim();
-                            setEditing(null);
-                            if (title && title !== t.title) onRename(t.id, title);
-                          }
-                        }}
-                        className="h-control-lg w-full rounded-lg border border-border bg-background px-2 text-sm font-medium text-foreground outline-none focus:border-accent"
-                      />
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onSelect(t.id)}
-                          aria-current={t.id === selected ? "page" : undefined}
-                          title={t.title || "New conversation"}
-                          className={cn(
-                            "flex h-control-lg w-full cursor-pointer items-center rounded-lg px-2 pr-8 text-left text-sm font-medium transition-colors",
-                            t.id === selected ? "bg-accent/20 text-foreground" : "text-foreground hover:bg-card-hover",
-                          )}
-                        >
-                          <span className="truncate">{t.title || "New conversation"}</span>
-                        </button>
-                        <Menu>
-                          <MenuTrigger asChild>
-                            <button
-                              type="button"
-                              aria-label={`Actions for ${t.title || "New conversation"}`}
-                              className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted opacity-0 transition-opacity hover:bg-card-hover hover:text-foreground focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
-                            >
-                              <MoreHorizontal className="size-4" />
-                            </button>
-                          </MenuTrigger>
-                          <MenuContent align="end">
-                            <MenuItem onSelect={() => setEditing({ id: t.id, title: t.title })}>
-                              <Pencil />
-                              <span>Rename</span>
-                            </MenuItem>
-                            <MenuItem tone="danger" onSelect={() => onDelete(t.id)}>
-                              <Trash2 />
-                              <span>Delete</span>
-                            </MenuItem>
-                          </MenuContent>
-                        </Menu>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))
-        )}
+        {failure ??
+          (groups.length === 0 ? (
+            <p className="px-3 py-8 text-center text-xs text-muted">
+              {loading ? "Loading…" : search ? "Nothing matches" : "No conversations yet"}
+            </p>
+          ) : (
+            groups.map(([label, items]) => (
+              <div key={label} className="pb-3">
+                <p className="px-1 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted">{label}</p>
+                <ul className="space-y-0.5">
+                  {items.map((t) => (
+                    <li key={t.id} className="group relative">
+                      {editing?.id === t.id ? (
+                        <input
+                          autoFocus
+                          aria-label="Conversation title"
+                          value={editing.title}
+                          maxLength={200}
+                          onChange={(e) => setEditing({ id: t.id, title: e.target.value })}
+                          onBlur={() => setEditing(null)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setEditing(null);
+                            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                              const title = editing.title.trim();
+                              setEditing(null);
+                              if (title && title !== t.title) onRename(t.id, title);
+                            }
+                          }}
+                          className="h-control-lg w-full rounded-lg border border-border bg-background px-2 text-sm font-medium text-foreground outline-none focus:border-accent"
+                        />
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onSelect(t.id)}
+                            aria-current={t.id === selected ? "page" : undefined}
+                            title={t.title || "New conversation"}
+                            className={cn(
+                              "flex h-control-lg w-full cursor-pointer items-center rounded-lg px-2 pr-8 text-left text-sm font-medium transition-colors",
+                              t.id === selected
+                                ? "bg-accent/20 text-foreground"
+                                : "text-foreground hover:bg-card-hover",
+                            )}
+                          >
+                            <span className="truncate">{t.title || "New conversation"}</span>
+                          </button>
+                          <Menu>
+                            <MenuTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label={`Actions for ${t.title || "New conversation"}`}
+                                className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted opacity-0 transition-opacity hover:bg-card-hover hover:text-foreground focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100"
+                              >
+                                <MoreHorizontal className="size-4" />
+                              </button>
+                            </MenuTrigger>
+                            <MenuContent align="end">
+                              <MenuItem onSelect={() => setEditing({ id: t.id, title: t.title })}>
+                                <Pencil />
+                                <span>Rename</span>
+                              </MenuItem>
+                              <MenuItem tone="danger" onSelect={() => onDelete(t.id)}>
+                                <Trash2 />
+                                <span>Delete</span>
+                              </MenuItem>
+                            </MenuContent>
+                          </Menu>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          ))}
       </div>
     </aside>
   );

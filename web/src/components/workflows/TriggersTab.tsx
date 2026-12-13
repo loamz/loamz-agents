@@ -1,5 +1,7 @@
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Plus, Trash2, Zap } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Button, Input, Section, toast } from "@/src/design";
 import { formatProblem, type TriggerView, type WorkflowDetail } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -9,27 +11,21 @@ export function TriggersTab({ workflow }: { workflow: WorkflowDetail }) {
   const api = useAgentsApi();
 
   const [triggers, setTriggers] = useState<TriggerView[]>([]);
-  const [loading, setLoading] = useState(true);
   const [newTopic, setNewTopic] = useState("");
   const [saving, setSaving] = useState(false);
   const topics = triggers.map((t) => t.topic ?? "");
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    try {
-      const res = await api.GET("/api/v1/workspaces/{ws}/triggers", {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/triggers", {
         params: { path: { ws: workspace }, query: { workflow_id: workflow.id } },
       });
-      if (res.data) setTriggers(res.data.items);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, workspace, workflow.id]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
+      if (isCurrent()) setTriggers(requireData(result, "Could not load triggers").items);
+    },
+    [api, workspace, workflow.id],
+  );
+  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
   const addTopic = async (topic: string) => {
     if (!api || !workflow.mine) return;
     setSaving(true);
@@ -75,6 +71,7 @@ export function TriggersTab({ workflow }: { workflow: WorkflowDetail }) {
     void addTopic(t);
   };
 
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   if (loading) {
     return <p className="text-sm text-muted">Loading triggers…</p>;
   }
@@ -94,7 +91,11 @@ export function TriggersTab({ workflow }: { workflow: WorkflowDetail }) {
               className="max-w-sm font-mono"
               disabled={saving}
             />
-            <Button type="submit" variant="secondary" disabled={saving || !newTopic.trim() || topics.includes(newTopic.trim())}>
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={saving || !newTopic.trim() || topics.includes(newTopic.trim())}
+            >
               <Plus />
               <span>Add topic</span>
             </Button>

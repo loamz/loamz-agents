@@ -1,10 +1,10 @@
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useRouter } from "@/src/lib/router";
 import { useCallback, useState } from "react";
 import { toast } from "@/src/design";
 import { formatProblem, type AgentDetail } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { type AgentFormValues } from "./AgentForm";
-import { useWorkspaceLoad } from "@/src/lib/useWorkspaceLoad";
 
 import { useDeleteAgent } from "./useDeleteAgent";
 
@@ -16,7 +16,7 @@ export function useAgent(agentId: string) {
 
   const [saving, setSaving] = useState(false);
 
-  const { detail, loading, reload } = useAgentData(agentId);
+  const { detail, loading, error, reload } = useAgentData(agentId);
   const handleSaveVersion = async (values: AgentFormValues) => {
     if (!api || !detail) return;
     setSaving(true);
@@ -63,7 +63,7 @@ export function useAgent(agentId: string) {
     router.replace("/agents/");
   };
 
-  return { loading, reload, detail, saving, handleSaveVersion, handlePublish, handleDelete };
+  return { loading, error, reload, detail, saving, handleSaveVersion, handlePublish, handleDelete };
 }
 
 function useAgentData(agentId: string) {
@@ -77,15 +77,10 @@ function useAgentData(agentId: string) {
         params: { path: { ws: workspace, id: agentId } },
       });
       if (!isCurrent()) return;
-      if (res.error || !res.data) {
-        toast.error(formatProblem(res.error, "Could not load agent"));
-        setDetail(null);
-      } else {
-        setDetail(res.data);
-      }
+      setDetail(requireData(res, "Could not load agent"));
     },
     [api, workspace, agentId],
   );
-  const { loading, reload } = useWorkspaceLoad(!!api, read);
-  return { detail, loading, reload };
+  const { loading, error, reload } = useWorkspaceLoad(!!api, read);
+  return { detail, loading, error, reload };
 }

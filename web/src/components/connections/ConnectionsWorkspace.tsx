@@ -1,3 +1,5 @@
+import { LoadError } from "../LoadError";
+import { requireData } from "@/src/lib/useWorkspaceLoad";
 import { useState } from "react";
 import { KeyRound, Plug, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
 import { Button, DataTable, Page, PageEmpty, Section, confirmAction, toast, type Column } from "@/src/design";
@@ -25,6 +27,7 @@ export function ConnectionsWorkspace() {
   });
   const kindOfChanging = changingSecret && kindOf(changingSecret);
 
+  const [toolErrors, setToolErrors] = useState<Record<string, string>>({});
   const loadTools = async (connId: string) => {
     if (!api) return;
     setLoadingTools((p) => ({ ...p, [connId]: true }));
@@ -32,13 +35,11 @@ export function ConnectionsWorkspace() {
       const res = await api.GET("/api/v1/workspaces/{ws}/connections/{id}/tools", {
         params: { path: { ws: workspace, id: connId } },
       });
-      if (res.error) {
-        toast.error(formatProblem(res.error, "Could not list tools"));
-        return;
-      }
-      if (res.data) {
-        setToolsByConn((p) => ({ ...p, [connId]: res.data!.items }));
-      }
+      const tools = requireData(res, "Could not list tools");
+      setToolsByConn((previous) => ({ ...previous, [connId]: tools.items }));
+      setToolErrors((previous) => ({ ...previous, [connId]: "" }));
+    } catch (reason) {
+      setToolErrors((previous) => ({ ...previous, [connId]: formatProblem(reason, "Could not list tools") }));
     } finally {
       setLoadingTools((p) => ({ ...p, [connId]: false }));
     }
@@ -173,17 +174,11 @@ export function ConnectionsWorkspace() {
   );
 
   return (
-    <Page
-      title="Connections"
-      subtitle="What agents of this workspace can call."
-      actions={addButton}
-    >
+    <Page title="Connections" subtitle="What agents of this workspace can call." actions={addButton}>
       {loading && connections.length === 0 ? (
         <p className="text-sm text-muted">Loading connections…</p>
       ) : error ? (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
+        <LoadError message={error} retry={reload} />
       ) : connections.length === 0 ? (
         <PageEmpty icon={Plug} title="No connections yet" action={addButton}>
           {kinds.length > 0
@@ -199,11 +194,14 @@ export function ConnectionsWorkspace() {
           {connections.map((c) => {
             const tools = toolsByConn[c.id];
             const busy = Boolean(loadingTools[c.id]);
-            if (!busy && !tools) return null;
+            const toolError = toolErrors[c.id];
+            if (!busy && !tools && !toolError) return null;
             return (
               <Section key={c.id} title={`Callable tools · ${c.name}`}>
                 {busy ? (
                   <p className="text-sm text-muted">Loading tools…</p>
+                ) : toolError ? (
+                  <LoadError message={toolError} retry={() => loadTools(c.id)} />
                 ) : tools && tools.length === 0 ? (
                   <p className="text-sm text-muted">It offers no tools now.</p>
                 ) : tools ? (

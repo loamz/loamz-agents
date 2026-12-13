@@ -1,3 +1,6 @@
+import { useWorkflowRun } from "./useWorkflowRun";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Link } from "@/src/lib/router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Ban, Check, ExternalLink, RefreshCw, X } from "lucide-react";
@@ -50,27 +53,26 @@ function RunList({ workflowId, onSelect }: { workflowId: string; onSelect: (runI
   const api = useAgentsApi();
 
   const [runs, setRuns] = useState<RunView[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    try {
-      const res = await api.GET("/api/v1/workspaces/{ws}/workflow-runs", {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/workflow-runs", {
         params: { path: { ws: workspace } },
       });
-      if (res.data) {
-        setRuns(res.data.items.filter((r) => r.workflow_id === workflowId));
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [api, workspace, workflowId]);
-
+      if (isCurrent())
+        setRuns(
+          requireData(result, "Could not load runs").items.filter((run) => run.workflow_id === workflowId),
+        );
+    },
+    [api, workspace, workflowId],
+  );
+  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
   useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 4000);
-    return () => clearInterval(t);
-  }, [load]);
+    if (loading || loadError) return;
+    const timer = setTimeout(() => void load(), 4000);
+    return () => clearTimeout(timer);
+  }, [loading, loadError, load]);
 
   const columns: Column<RunView>[] = [
     {
@@ -97,12 +99,11 @@ function RunList({ workflowId, onSelect }: { workflowId: string; onSelect: (runI
     {
       key: "state",
       header: "State",
-      cell: (r) => (
-        <Badge tone={stateTone(r.state)}>{runLabel[r.state] ?? r.state}</Badge>
-      ),
+      cell: (r) => <Badge tone={stateTone(r.state)}>{runLabel[r.state] ?? r.state}</Badge>,
     },
   ];
 
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   if (loading && runs.length === 0) {
     return <p className="text-sm text-muted">Loading runs…</p>;
   }
@@ -132,33 +133,10 @@ function InlineRunView({
   const { workspace } = useAuth();
   const api = useAgentsApi();
 
-  const [run, setRun] = useState<RunView | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { run, loading, load, loadError } = useWorkflowRun(runId);
   const [selectedStep, setSelectedStep] = useState<string | null>(null);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!api) return;
-    try {
-      const res = await api.GET("/api/v1/workspaces/{ws}/workflow-runs/{run}", {
-        params: { path: { ws: workspace, run: runId } },
-      });
-      if (res.data) setRun(res.data);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, workspace, runId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  useEffect(() => {
-    if (run?.state !== "running") return;
-    const t = setInterval(() => void load(), 2500);
-    return () => clearInterval(t);
-  }, [run?.state, load]);
 
   const steps: Step[] = useMemo(() => {
     if (definition?.steps?.length) return definition.steps;
@@ -228,6 +206,7 @@ function InlineRunView({
     }
   };
 
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   if (loading && !run) {
     return (
       <div className="space-y-2">
@@ -265,8 +244,8 @@ function InlineRunView({
           {hasWaiting ? "Waiting for approval" : (runLabel[run.state] ?? run.state)}
         </Badge>
         <span className="text-xs text-muted">
-          Run <span className="font-mono">{short(run.id)}</span> · v{run.version} · Started by {run.started_by} ·{" "}
-          {formatTime(run.created_ms)}
+          Run <span className="font-mono">{short(run.id)}</span> · v{run.version} · Started by {run.started_by}{" "}
+          · {formatTime(run.created_ms)}
         </span>
         <span className="flex-1" />
         <Button size="sm" variant="ghost" onClick={() => void load()} aria-label="Refresh run">

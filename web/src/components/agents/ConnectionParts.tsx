@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Database } from "lucide-react";
 import { Checkbox } from "@/src/design";
-import { formatProblem, type Connection, type ConnectionPart } from "@/src/lib/api";
+import { type Connection, type ConnectionPart } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 
 /** What an agent may use of one connection, such as catalogs of Loamz Data. Of what is not ticked it sees nothing. */
@@ -19,24 +21,17 @@ export function ConnectionParts({
   const { workspace } = useAuth();
   const api = useAgentsApi();
   const [parts, setParts] = useState<ConnectionPart[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!api) return;
-    let cancelled = false;
-    void (async () => {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
       const res = await api.GET("/api/v1/workspaces/{ws}/connections/{id}/parts", {
         params: { path: { ws: workspace, id: connection.id } },
       });
-      if (cancelled) return;
-      setParts(res.data?.items ?? null);
-      setError(res.data ? null : formatProblem(res.error, `${title} does not answer`));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace, connection.id, title]);
-
+      if (isCurrent()) setParts(requireData(res, title + " does not answer").items);
+    },
+    [api, workspace, connection.id, title],
+  );
+  const { error, reload } = useWorkspaceLoad(!!api, read);
   const toggle = (id: string, ticked: boolean) =>
     onChange(ticked ? [...chosen, id] : chosen.filter((other) => other !== id));
 
@@ -52,7 +47,7 @@ export function ConnectionParts({
         </p>
       </div>
       {error ? (
-        <Note>{error} (You can still save the agent.)</Note>
+        <LoadError message={error + " You can still save the agent."} retry={reload} />
       ) : parts === null ? (
         <Note>Loading…</Note>
       ) : parts.length === 0 ? (
@@ -80,5 +75,7 @@ export function ConnectionParts({
 }
 
 function Note({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">{children}</p>;
+  return (
+    <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">{children}</p>
+  );
 }
