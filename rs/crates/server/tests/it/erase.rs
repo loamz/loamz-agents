@@ -22,18 +22,9 @@ async fn make(s: &Server, who: &str, path: &str, body: Value) -> String {
     made.json()["id"].as_str().expect("id").to_owned()
 }
 
-async fn say(s: &Server, who: &str, text: &str) -> String {
-    let thread = make(s, who, "threads", json!({})).await;
-    let said = s
-        .call(
-            "POST",
-            &format!("{BASE}/threads/{thread}/messages"),
-            Some(&token(who)),
-            Some(json!({"text": text})),
-        )
-        .await;
-    assert_eq!(said.status, StatusCode::OK, "{}", said.body);
-    thread
+async fn say(s: &Server, who: &str, text: &str) {
+    let said = s.ask(BASE, &token(who), &Value::Null, text).await;
+    assert!(said.body.contains("run.completed"), "{}", said.body);
 }
 
 async fn count(s: &Server, who: &str, path: &str) -> usize {
@@ -123,9 +114,9 @@ async fn a_person_is_erased_by_themselves_or_an_admin_and_nobody_else_loses_anyt
         json!({"conversations": 1, "workflow_runs": 1, "agents_deleted": 1, "workflows_deleted": 0})
     );
 
-    assert_eq!(count(&s, "bob", "threads").await, 0);
+    assert_eq!(count(&s, "bob", "sessions").await, 0);
     assert_eq!(count(&s, "bob", "workflow-runs").await, 0);
-    assert_eq!(count(&s, "ana", "threads").await, 1);
+    assert_eq!(count(&s, "ana", "sessions").await, 1);
     // The unpublished agent is gone; the published one is the workspace's, and not bob's any more.
     assert_eq!(
         s.call("GET", &format!("{BASE}/agents/{draft}"), Some(&ana), None)

@@ -3,7 +3,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
     time::Duration,
 };
 
@@ -47,7 +47,7 @@ struct Running {
 
 pub(crate) struct Inner {
     pub(crate) store: Arc<dyn TaskStore>,
-    pub(crate) executors: HashMap<Kind, Arc<dyn Executor>>,
+    executors: OnceLock<HashMap<Kind, Arc<dyn Executor>>>,
     places: Places,
     pub(crate) timing: Timing,
     /// This start of the server: a restarted server is another one.
@@ -67,15 +67,10 @@ pub struct Runtime(Arc<Inner>);
 
 impl Runtime {
     #[must_use]
-    pub fn new(
-        store: Arc<dyn TaskStore>,
-        executors: HashMap<Kind, Arc<dyn Executor>>,
-        places: Places,
-        timing: Timing,
-    ) -> Self {
+    pub fn new(store: Arc<dyn TaskStore>, places: Places, timing: Timing) -> Self {
         Self(Arc::new(Inner {
             store,
-            executors,
+            executors: OnceLock::new(),
             places,
             timing,
             server: uuid::Uuid::new_v4().to_string(),
@@ -94,8 +89,15 @@ impl Runtime {
         &self.0.server
     }
 
-    /// Starts taking tasks.
-    pub fn start(&self) {
+    /// Tells the other servers that this one is here, and starts taking tasks. Once: what runs them does not change while the server is
+    /// up.
+    pub async fn start(&self, executors: HashMap<Kind, Arc<dyn Executor>>) {
+        if self.0.executors.set(executors).is_err() {
+            return;
+        }
+        if let Err(error) = self.0.beat().await {
+            tracing::warn!(%error, "could not say hello to the other servers");
+        }
         let (claims, beats, listens) = (self.0.clone(), self.0.clone(), self.0.clone());
         self.0
             .claiming
@@ -108,6 +110,11 @@ impl Runtime {
     /// Asks for a task to stop, wherever it runs.
     pub async fn stop(&self, workspace: &str, id: &str) -> Result<Stopping, TaskError> {
         self.0.store.stop(workspace, id).await
+    }
+
+    /// Waits until the server begins to shut down.
+    pub async fn closing(&self) {
+        self.0.closing.cancelled().await;
     }
 
     /// Takes nothing more, lets every task reach a saved step, and hands the rest to the other servers.
@@ -124,10 +131,17 @@ impl Runtime {
         )
         .await;
         inner.closed.cancel();
+        if let Err(error) = inner.store.leave(&inner.server).await {
+            tracing::warn!(%error, "could not say goodbye to the other servers");
+        }
     }
 }
 
 impl Inner {
+    pub(crate) fn executor(&self, kind: Kind) -> Option<&Arc<dyn Executor>> {
+        self.executors.get()?.get(&kind)
+    }
+
     fn running(&self) -> MutexGuard<'_, HashMap<String, Running>> {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -315,7 +329,7 @@ impl Inner {
             let work = self.hold(task, self.timing.grace);
             let me = self.clone();
             self.tasks.spawn(async move {
-                if let Some(executor) = me.executors.get(&work.task.kind) {
+                if let Some(executor) = me.executor(work.task.kind) {
                     let ended = executor.give_up(&work, why.reason()).await;
                     me.settle(&work, ended).await;
                 }

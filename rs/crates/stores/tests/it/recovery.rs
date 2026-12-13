@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use loamz_agents_kernel::{Approval, ModelRequest, Recovery, Role, TurnLimits};
+use loamz_agents_kernel::{Approval, ModelRequest, Recovery, Role, ToolError, TurnLimits};
 use loamz_agents_runtime::State;
 
-use crate::stage::{Doer, Reply, Script, Stage, newest, text};
+use crate::stage::{Doer, Reply, Script, Stage, newest, text, words};
 
 fn brain(request: &ModelRequest) -> Reply {
     let answers = request.messages.iter().filter(|m| m.role == Role::Tool);
@@ -105,26 +105,27 @@ async fn what_may_have_happened_is_not_run_again_by_itself() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_write_that_never_answers_is_a_question_not_a_failure() {
-    let write = Doer::acting(
-        "write",
-        Recovery::Ask,
-        Approval::Never,
-        Duration::from_mins(1),
-        |_, _| Ok("late".to_owned().into()),
-    );
-    let mut script = Script::new(|_| Reply::Calls(vec![("a", "write")])).tool(write.clone());
-    script.limits = TurnLimits {
-        tool_timeout: Duration::from_millis(50),
-        ..TurnLimits::default()
-    };
-    let stage = Stage::new(script).await;
-    let chat = stage.chat().await;
-    stage.say(&chat, "m1", "go").await;
-    assert_eq!(stage.rest(&chat).await.0, State::Waiting);
-    assert_eq!(write.made().len(), 1);
-    let waits = stage.sessions.waiting("w1").await.expect("waiting");
-    assert!(waits[0].question.contains("not known whether"));
-    stage.runtime.close().await;
+    // It is still at it when its time is over, or it says itself that no answer came.
+    for takes in [Duration::from_mins(1), Duration::ZERO] {
+        let (recovery, approval) = (Recovery::Ask, Approval::Never);
+        let write = Doer::acting("write", recovery, approval, takes, |_, _| {
+            Err(ToolError::NoAnswer)
+        });
+        let script = Script::new(|_| Reply::Calls(vec![("a", "write")]));
+        let mut script = script.tool(write.clone());
+        script.limits = TurnLimits {
+            tool_timeout: Duration::from_millis(50),
+            ..TurnLimits::default()
+        };
+        let stage = Stage::new(script).await;
+        let chat = stage.chat().await;
+        stage.say(&chat, "m1", "go").await;
+        assert_eq!(stage.rest(&chat).await.0, State::Waiting);
+        assert_eq!(write.made().len(), 1);
+        let waits = stage.sessions.waiting("w1", None).await.expect("waiting");
+        assert!(waits[0].question.contains("not known whether"));
+        stage.runtime.close().await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -146,14 +147,20 @@ async fn a_server_that_shuts_down_hands_over_after_the_step_it_is_at() {
     let named = first
         .session(loamz_agents_stores::SessionKind::Named, None)
         .await;
-    let sent = first.sessions.send("w1", &named, "m1", "go", None).await;
-    assert_eq!(sent.expect("send"), loamz_agents_stores::Sent::Accepted);
+    let sent = first
+        .sessions
+        .send("w1", &named, &words("m1", "go"), None)
+        .await;
+    assert!(matches!(
+        sent.expect("send"),
+        loamz_agents_stores::Sent::Accepted(_)
+    ));
     while look.made().is_empty() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     first.runtime.close().await;
 
-    let second = Stage::on(first.db.clone(), script().tool(look.clone()));
+    let second = Stage::on(first.db.clone(), script().tool(look.clone())).await;
     assert_eq!(second.rest(&named).await.0, State::Done);
     // The look that was under way was finished and saved: neither it nor the model's first answer was needed again.
     assert_eq!(look.made().len(), 1);

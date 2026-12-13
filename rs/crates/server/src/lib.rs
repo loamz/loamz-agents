@@ -20,12 +20,12 @@ pub mod member;
 pub mod openapi;
 pub mod platform;
 mod prepare;
+pub mod sessions;
 pub mod settings;
 pub mod skills;
 pub mod spaces;
 pub mod startup;
 pub mod state;
-pub mod threads;
 pub mod tools;
 pub mod topics;
 pub mod voice;
@@ -39,7 +39,7 @@ use state::Shared;
 /// Every route the server has. A test holds this list to the `OpenAPI` document.
 #[must_use]
 pub fn routes() -> Routes {
-    threads::routes()
+    sessions::routes()
         .merge(agents::routes())
         .merge(workflows::routes())
         .merge(audit::routes())

@@ -2,13 +2,14 @@
 #![allow(clippy::expect_used)]
 
 mod bus;
+mod chats;
 mod concurrent;
+mod records;
 mod recovery;
 mod runtime;
 mod sessions;
 mod stage;
 mod tasks;
-mod threads;
 
 use loamz_agents_stores::Db;
 

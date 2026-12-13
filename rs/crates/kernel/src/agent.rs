@@ -6,10 +6,11 @@ use async_trait::async_trait;
 use loamz_agents_runtime::{Ended, Executor, Lives, Task, TaskError, Work};
 
 use crate::{
-    drive::{Cut, Turn, close, tell, within},
+    drive::{Cut, Turn, close, ended, taken, tell, within},
     event::Event,
-    model::Model,
-    session::{Conversation, SessionStore, Step, Then},
+    model::{Model, Usage},
+    next::Todo,
+    session::{Entry, Session, SessionStore, Step, Then},
     tool::Tool,
 };
 
@@ -53,8 +54,14 @@ pub struct Agent {
 /// Makes an agent ready: its instructions, model and tools, with the rights of whoever it works for as they are today.
 #[async_trait]
 pub trait Prepare: Send + Sync + 'static {
-    /// An error is why it cannot work now, as people are told. Files in the conversation can be attached on the way.
-    async fn prepare(&self, task: &Task, talk: &mut Conversation) -> Result<Agent, String>;
+    /// An error is why it cannot work now, as people are told. When `session.pinned` says a version, that one has calls which are still
+    /// open, and has to finish them.
+    async fn prepare(&self, task: &Task, session: &Session) -> Result<Agent, String>;
+
+    /// Gives what came with files what is in them.
+    async fn attach(&self, _task: &Task, _entries: &mut [Entry]) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Runs the turns of every agent.
@@ -71,23 +78,31 @@ const FIRST_RESERVE: i64 = 12_000;
 impl Executor for AgentLoop {
     async fn run(&self, work: &Work) -> Result<Ended, TaskError> {
         let owned = &work.task.owned;
+        let (store, prepare) = (self.store.as_ref(), self.prepare.as_ref());
         let live = self.lives.of(&work.task.subject);
-        let saved = self.store.save(owned, &Step::Look, FIRST_RESERVE).await?;
-        if matches!(saved.then, Then::Over { .. }) {
-            return Ok(Ended::Closed);
-        }
-        let mut talk = self.store.conversation(&work.task.subject).await?;
-        let prepared = within(work, self.prepare.prepare(&work.task, &mut talk)).await;
-        let agent = match prepared.and_then(|agent| agent.map_err(Cut::Failed)) {
-            Ok(agent) => agent,
-            Err(cut) => return close(self.store.as_ref(), work, &live, cut, "").await,
-        };
-        live.at(saved.position, owned.generation);
+        let saved = store.save(owned, &Step::Look, FIRST_RESERVE).await?;
         if owned.generation > 1 {
+            live.at(saved.before(), owned.generation);
             tell(&live, &Event::Reset);
         }
-        let store = self.store.as_ref();
-        let mut turn = Turn::new(store, work, &live, agent, talk, saved.position);
+        taken(&live, owned, &saved);
+        if let Then::Over { state, reason } = &saved.then {
+            tell(&live, &ended(*state, reason, "", Usage::default()));
+            return Ok(Ended::Closed);
+        }
+        let mut talk = store.conversation(&work.task.subject).await?;
+        if matches!(&saved.then, Then::Go(Todo::Think(open)) if open.is_empty()) {
+            talk.session.pinned.clear();
+        }
+        let prepared = within(work, async {
+            prepare.attach(&work.task, &mut talk.entries).await?;
+            prepare.prepare(&work.task, &talk.session).await
+        });
+        let agent = match prepared.await.and_then(|agent| agent.map_err(Cut::Failed)) {
+            Ok(agent) => agent,
+            Err(cut) => return close(store, work, &live, cut, "").await,
+        };
+        let mut turn = Turn::new(store, prepare, work, &live, agent, talk, saved.position);
         match turn.go_on(saved.then).await {
             Ok(ended) => Ok(ended),
             Err(cut) => close(store, work, &live, cut, turn.said()).await,

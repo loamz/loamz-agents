@@ -30,6 +30,7 @@ loamz-agents-mcp = { path = "../mcp" }
 loamz-agents-kernel = { path = "../kernel" }
 loamz-sandbox = { path = "../sandbox", default-features = false }
 loamz-agents-providers = { path = "../providers" }
+loamz-agents-runtime = { path = "../runtime" }
 loamz-agents-stores = { path = "../stores", default-features = false }
 loamz-agents-workflows = { path = "../workflows" }
 axum = "0.8"
@@ -55,7 +56,6 @@ clap = { version = "4", features = ["derive", "env"] }
 yaml_serde = "0.10"
 
 [dev-dependencies]
-loamz-agents-runtime = { path = "../runtime" }
 loamz-agents-mcp = { path = "../mcp", features = ["test-support"] }
 rmcp = { version = "3.12", default-features = false, features = ["server", "transport-streamable-http-server"] }
 aws-lc-rs = "1"

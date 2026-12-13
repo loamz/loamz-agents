@@ -38,6 +38,8 @@ pub struct NewTask<'a> {
 #[derive(Clone)]
 pub struct Tasks {
     db: Db,
+    /// Where the other servers reach this one; empty when they do not.
+    address: String,
 }
 
 pub(crate) fn failed(error: impl Into<DbError>) -> TaskError {
@@ -118,7 +120,17 @@ fn state(row: &sqlx::any::AnyRow) -> Result<State, sqlx::Error> {
 impl Tasks {
     #[must_use]
     pub fn new(db: Db) -> Self {
-        Self { db }
+        Self {
+            db,
+            address: String::new(),
+        }
+    }
+
+    /// Tells the other servers where this one is.
+    #[must_use]
+    pub fn at(mut self, address: String) -> Self {
+        self.address = address;
+        self
     }
 
     pub async fn queue(&self, new: &NewTask<'_>) -> Result<String, DbError> {
@@ -138,14 +150,17 @@ impl Tasks {
             .transpose()
     }
 
-    /// The task of a line that runs now.
-    pub async fn running(&self, line: &str) -> Result<Option<String>, DbError> {
-        sqlx::query("SELECT id FROM tasks WHERE line = $1 AND state = 'running'")
-            .bind(line)
-            .fetch_optional(self.db.pool())
-            .await?
-            .map(|row| Ok(row.try_get("id")?))
-            .transpose()
+    /// The task of a line that runs now, or else the one that waits for a place.
+    pub async fn current(&self, line: &str) -> Result<Option<String>, DbError> {
+        let now = self.db.engine.now();
+        sqlx::query(AssertSqlSafe(format!(
+            "SELECT id FROM tasks WHERE line = $1 AND (state = 'running' OR (state = 'queued' AND due_ms <= {now})) ORDER BY state DESC LIMIT 1"
+        )))
+        .bind(line)
+        .fetch_optional(self.db.pool())
+        .await?
+        .map(|row| Ok(row.try_get("id")?))
+        .transpose()
     }
 
     /// A person is back, at `server`: what waits for their sign-in in this line can go on there. A server that still runs it keeps it.
@@ -173,9 +188,10 @@ impl Tasks {
     async fn beats(&self, server: &str) -> Result<Vec<Beat>, sqlx::Error> {
         let now = self.db.engine.now();
         sqlx::query(AssertSqlSafe(format!(
-            "INSERT INTO servers (id, seen_ms) VALUES ($1, {now}) ON CONFLICT (id) DO UPDATE SET seen_ms = excluded.seen_ms"
+            "INSERT INTO servers (id, seen_ms, address) VALUES ($1, {now}, $2) ON CONFLICT (id) DO UPDATE SET seen_ms = excluded.seen_ms"
         )))
         .bind(server)
+        .bind(&self.address)
         .execute(self.db.pool())
         .await?;
         sqlx::query(AssertSqlSafe(format!(
@@ -300,6 +316,19 @@ impl TaskStore for Tasks {
 
     async fn beat(&self, server: &str) -> Result<Vec<Beat>, TaskError> {
         self.beats(server).await.map_err(failed)
+    }
+
+    async fn leave(&self, server: &str) -> Result<(), TaskError> {
+        // As one that was lost: its row still says for how long the people who were there have been away.
+        let now = self.db.engine.now();
+        sqlx::query(AssertSqlSafe(format!(
+            "UPDATE servers SET seen_ms = {now} - {LEASE_MS} WHERE id = $1"
+        )))
+        .bind(server)
+        .execute(self.db.pool())
+        .await
+        .map(drop)
+        .map_err(failed)
     }
 
     async fn finish(&self, owned: &Owned, ended: &End) -> Result<State, TaskError> {

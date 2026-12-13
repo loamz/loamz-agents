@@ -41,9 +41,10 @@ use base64::{
 use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use loamz_agents_kernel::{
-    Limits, Model, ModelEvent, ModelRequest, Role, ToolCall, Usage, model::ModelStream,
+    Limits, Model, ModelEvent, ModelRequest, Role, ToolCall, TurnLimits, Usage, model::ModelStream,
 };
 use loamz_agents_knowledge::{EmbedError, Embedder};
+use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
 use loamz_agents_server::{
     auth::Verifier,
     knowledge::KnowledgeApi,
@@ -52,12 +53,13 @@ use loamz_agents_server::{
         data::{Data, Exchange},
     },
     router,
-    state::App,
+    sessions::{self, Peers, SignIns},
+    state::{App, Shared},
     web::Web,
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Feed, Identities, Knowledge, Threads,
-    Workflows,
+    Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Feed, Identities, Knowledge, Sessions,
+    Tasks, Workflows,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -65,6 +67,13 @@ use tower::ServiceExt;
 
 pub const ISSUER: &str = "http://keycloak.test/realms/loamz";
 pub const AUDIENCE: &str = "loamz-agents";
+
+/// Nothing in a test waits for seconds.
+const QUICK: Timing = Timing {
+    beat: Duration::from_millis(200),
+    look: Duration::from_millis(50),
+    grace: Duration::from_millis(500),
+};
 
 struct Keys {
     good_pem: String,
@@ -486,6 +495,7 @@ async fn fake_world(
 
 pub struct Server {
     pub router: Router,
+    pub app: Shared,
     /// What Data was asked, in order.
     pub seen: Arc<Mutex<Vec<Seen>>>,
     /// The forms the token endpoint received.
@@ -496,6 +506,41 @@ pub struct Server {
     pub folders: std::path::PathBuf,
 }
 
+type Mcp = Option<(
+    loamz_agents_mcp::Endpoints,
+    Arc<dyn loamz_agents_server::mcp::SecretStore>,
+)>;
+
+/// What a test's server is made of. Left out: with Loamz Data, a model that counts, and a database of its own.
+pub struct Setup {
+    pub gate: Option<Arc<Notify>>,
+    pub mode: Mode,
+    pub mcp: Mcp,
+    /// Without Loamz Data: its own workspaces, `ana` the installation's admin.
+    pub alone: bool,
+    pub web: Web,
+    pub runner: Option<Arc<dyn loamz_sandbox::CodeRunner>>,
+    /// Shared with another server.
+    pub db: Option<Db>,
+    /// Where the other servers reach this one.
+    pub address: String,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            gate: None,
+            mode: Mode::Count,
+            mcp: None,
+            alone: false,
+            web: Web::default(),
+            runner: None,
+            db: None,
+            address: String::new(),
+        }
+    }
+}
+
 pub async fn server(gate: Option<Arc<Notify>>) -> Server {
     server_with(gate, Mode::Count).await
 }
@@ -504,57 +549,79 @@ pub async fn server_with(gate: Option<Arc<Notify>>, mode: Mode) -> Server {
     server_with_mcp(gate, mode, None).await
 }
 
-type Mcp = Option<(
-    loamz_agents_mcp::Endpoints,
-    Arc<dyn loamz_agents_server::mcp::SecretStore>,
-)>;
-
 pub async fn server_with_mcp(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp) -> Server {
-    build(gate, mode, mcp, false, Web::default()).await
+    let setup = Setup::default();
+    build(Setup {
+        gate,
+        mode,
+        mcp,
+        ..setup
+    })
+    .await
 }
 
 /// A server with no Loamz Data: its own workspaces, `ana` the installation's admin.
 pub async fn standalone(mode: Mode) -> Server {
-    build(None, mode, None, true, Web::default()).await
+    let alone = true;
+    build(Setup {
+        mode,
+        alone,
+        ..Setup::default()
+    })
+    .await
 }
 
 /// A server without Data whose code interpreter is `runner`.
 pub async fn standalone_with_code(runner: Arc<dyn loamz_sandbox::CodeRunner>) -> Server {
-    build_with(
-        None,
-        Mode::RunsPythonThenSays,
-        None,
-        true,
-        Web::default(),
-        Some(runner),
-    )
+    build(Setup {
+        mode: Mode::RunsPythonThenSays,
+        alone: true,
+        runner: Some(runner),
+        ..Setup::default()
+    })
     .await
 }
 
 pub async fn server_with_web(mode: Mode, web: Web) -> Server {
-    build(None, mode, None, false, web).await
+    build(Setup {
+        mode,
+        web,
+        ..Setup::default()
+    })
+    .await
 }
 
-async fn build(gate: Option<Arc<Notify>>, mode: Mode, mcp: Mcp, alone: bool, web: Web) -> Server {
-    build_with(gate, mode, mcp, alone, web, None).await
-}
-
-async fn build_with(
-    gate: Option<Arc<Notify>>,
-    mode: Mode,
-    mcp: Mcp,
-    alone: bool,
-    web: Web,
-    runner: Option<Arc<dyn loamz_sandbox::CodeRunner>>,
-) -> Server {
-    let dir = std::env::temp_dir().join(format!("loamz-agents-api-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("dir");
-    let file = dir.join(format!("{}.db", uuid_like()));
-    let db = match std::env::var("LOAMZ_TEST_POSTGRES") {
+/// A database of its own: a file, or a schema of the PostgreSQL that the environment names.
+pub async fn database() -> Db {
+    let file = scratch().join(format!("{}.db", uuid_like()));
+    match std::env::var("LOAMZ_TEST_POSTGRES") {
         Ok(url) => Db::connect_scratch(&url).await.expect("db"),
         Err(_) => Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
             .await
             .expect("db"),
+    }
+}
+
+fn scratch() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("loamz-agents-api-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("dir");
+    dir
+}
+
+pub async fn build(setup: Setup) -> Server {
+    let Setup {
+        gate,
+        mode,
+        mcp,
+        alone,
+        web,
+        runner,
+        db,
+        address,
+    } = setup;
+    let db = match db {
+        Some(shared) => shared,
+        None => database().await,
     };
     let verifier = Verifier::new(ISSUER, AUDIENCE);
     verifier.set_keys(&keys().jwks).expect("keys");
@@ -570,7 +637,7 @@ async fn build_with(
         ),
         None => loamz_agents_server::mcp::Mcp::new(Connections::new(db.clone()), vec![], None),
     });
-    let folders = dir.join(format!("files-{}", uuid_like()));
+    let folders = scratch().join(format!("files-{}", uuid_like()));
     let platform: Arc<dyn Platform> = if alone {
         let workspaces = Workspaces {
             directory: loamz_agents_stores::Directory::new(db.clone()),
@@ -591,6 +658,12 @@ async fn build_with(
         let identities = Identities::new(db.clone());
         Arc::new(LoamzData::new(client, identities, mcp.clone()))
     };
+    let tasks = Tasks::new(db.clone()).at(address);
+    let lane = |places| loamz_agents_runtime::Limits {
+        places,
+        time: Duration::from_secs(20),
+    };
+    let places = Places::new(lane(8), lane(8), lane(2));
     let app = Arc::new(App {
         web,
         skills: loamz_agents_stores::Skills::new(db.clone()),
@@ -607,7 +680,13 @@ async fn build_with(
             importing: Arc::new(tokio::sync::Semaphore::new(2)),
             embedder: Arc::new(TestEmbedder),
         },
-        threads: Threads::new(db.clone()).reserving(1000),
+        sessions: Sessions::new(db.clone()),
+        runtime: Runtime::new(Arc::new(tasks.clone()), places, QUICK),
+        tasks,
+        lives: Lives::default(),
+        sign_ins: SignIns::default(),
+        peers: Peers::default(),
+        turns: TurnLimits::default(),
         budgets: Budgets::new(db.clone()),
         bus: Bus::new(db.clone()),
         eraser: Eraser::new(db.clone()),
@@ -637,12 +716,13 @@ async fn build_with(
             timeout: Duration::from_secs(20),
             ..Limits::default()
         },
-        wake: tokio::sync::broadcast::channel(256).0,
     });
+    sessions::start(&app).await;
     loamz_agents_server::events::spawn(app.clone(), std::time::Duration::from_millis(50));
     loamz_agents_server::engine::spawn(app.clone(), Duration::from_millis(30));
     Server {
-        router: router(app),
+        router: router(app.clone()),
+        app,
         seen,
         exchanges,
         requests,
@@ -724,8 +804,13 @@ impl Server {
             .await
     }
 
+    /// A call whose answer is not read yet.
+    pub async fn open(&self, req: Request<Body>) -> axum::response::Response {
+        self.router.clone().oneshot(req).await.expect("response")
+    }
+
     async fn send(&self, req: Request<Body>) -> Reply {
-        let response = self.router.clone().oneshot(req).await.expect("response");
+        let response = self.open(req).await;
         let status = response.status();
         let content_type = response
             .headers()

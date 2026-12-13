@@ -8,7 +8,7 @@ pub const COMMITTED: &str = include_str!("../../../../specs/agents/v1/openapi.ya
 
 #[must_use]
 pub fn generated() -> utoipa::openapi::OpenApi {
-    let mut doc = crate::threads::Doc::openapi();
+    let mut doc = crate::sessions::openapi();
     doc.merge(crate::agents::Doc::openapi());
     doc.merge(crate::workflows::Doc::openapi());
     doc.merge(crate::audit::Doc::openapi());

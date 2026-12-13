@@ -134,26 +134,10 @@ async fn a_server_without_data_has_its_own_workspaces_and_never_calls_data() {
         )
         .await;
     assert_eq!(agent.status, StatusCode::CREATED, "{}", agent.body);
-    let thread = s
-        .call(
-            "POST",
-            &format!("{base}/threads"),
-            Some(&bob),
-            Some(json!({"agent_id": agent.json()["id"]})),
-        )
-        .await
-        .json()["id"]
-        .as_str()
-        .expect("thread")
-        .to_owned();
-    let said = s
-        .call(
-            "POST",
-            &format!("{base}/threads/{thread}/messages"),
-            Some(&bob),
-            Some(json!({"text": "tulips?"})),
-        )
+    let chat = s
+        .chat(&base, &bob, json!({"agent_id": agent.json()["id"]}))
         .await;
+    let said = s.say(&chat, &bob, json!({"text": "tulips?"})).await;
     assert!(said.body.contains("Red tulips"), "{}", said.body);
     assert!(said.body.contains("run.completed"), "{}", said.body);
 
@@ -177,9 +161,7 @@ async fn a_server_without_data_has_its_own_workspaces_and_never_calls_data() {
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        s.call("GET", &format!("{base}/threads/{thread}"), Some(&bob), None)
-            .await
-            .status,
+        s.call("GET", &chat, Some(&bob), None).await.status,
         StatusCode::NOT_FOUND
     );
     // Erasing a person takes them out of the workspace too.

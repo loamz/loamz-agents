@@ -3,6 +3,7 @@
 
 use async_trait::async_trait;
 use loamz_agents_runtime::{End, Owned, State, TaskError};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     model::{Message, ToolCall, Usage},
@@ -48,14 +49,27 @@ impl Cause {
     }
 }
 
+/// A file that came with a message. The kernel does not know where files are: whoever prepares the agent attaches them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SentFile {
+    /// Its path in the conversation's folder.
+    pub path: String,
+    /// What the model reads of a file it cannot take as it is, read once when it was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
 /// One thing in the conversation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
+    /// Stays the same from when it was sent.
+    pub id: String,
     /// Its place. Goes up by one.
     pub seq: i64,
     pub cause: Cause,
     pub at_ms: i64,
     pub message: Message,
+    pub files: Vec<SentFile>,
 }
 
 /// The facts of a session that a turn needs.
@@ -219,6 +233,14 @@ pub struct Saved {
     pub then: Then,
 }
 
+impl Saved {
+    /// The place of what came before the things it took in.
+    pub(crate) fn before(&self) -> i64 {
+        let new = i64::try_from(self.taken.len()).unwrap_or(i64::MAX);
+        self.position.saturating_sub(new)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Then {
     Go(Todo),
@@ -229,6 +251,14 @@ pub enum Then {
         state: State,
         reason: String,
     },
+}
+
+/// A turn that was cut short.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Closed {
+    pub state: State,
+    /// The place of the newest thing in the conversation.
+    pub position: i64,
 }
 
 /// Where sessions are kept. Everything a turn changes goes through here, and only while its server holds the task: otherwise
@@ -246,5 +276,5 @@ pub trait SessionStore: Send + Sync + 'static {
 
     /// Closes a turn that did not come to its own end, keeping what the model had said so far. Calls that were not made never will
     /// be; those that wait for a person go on waiting.
-    async fn close(&self, owned: &Owned, end: &End, said: &str) -> Result<State, TaskError>;
+    async fn close(&self, owned: &Owned, end: &End, said: &str) -> Result<Closed, TaskError>;
 }

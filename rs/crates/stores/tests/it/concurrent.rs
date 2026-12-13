@@ -3,9 +3,7 @@
 #![allow(clippy::expect_used)]
 
 use crate::db;
-use loamz_agents_stores::{
-    Agents, Audit, BudgetWindow, Budgets, Busy, NewVersion, RunAgent, Saved, Threads,
-};
+use loamz_agents_stores::{Agents, Audit, NewVersion, Saved};
 
 const AT_ONCE: usize = 24;
 
@@ -34,69 +32,6 @@ async fn changes_made_at_once_all_happen_and_the_audit_chain_stays_whole() {
     let audit = Audit::new(database);
     assert_eq!(audit.verify("w1").await.expect("verify"), None);
     assert_eq!(audit.list("w1", 0, 500).await.expect("list").len(), AT_ONCE);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-async fn a_thread_takes_one_run_however_many_ask_at_once() {
-    let threads = Threads::new(db().await);
-    let thread = threads.create("w1", "ana", "", "").await.expect("thread");
-    let asked: Vec<_> = (0..AT_ONCE)
-        .map(|_| {
-            let (threads, id) = (threads.clone(), thread.id.clone());
-            tokio::spawn(async move {
-                threads
-                    .begin_run("w1", "ana", &id, "hi", "m", &RunAgent::default())
-                    .await
-            })
-        })
-        .collect();
-    let mut started = 0;
-    for one in asked {
-        match one.await.expect("task").expect("no database error") {
-            Ok(_) => started += 1,
-            Err(why) => assert_eq!(why, Busy::Running),
-        }
-    }
-    assert_eq!(started, 1);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
-async fn runs_asked_for_at_once_cannot_together_pass_the_budget() {
-    let database = db().await;
-    Budgets::new(database.clone())
-        .set("w1", "ana", BudgetWindow::FiveHours, Some(3000))
-        .await
-        .expect("budget");
-    let threads = Threads::new(database).reserving(1000);
-    let mut ids = vec![];
-    for _ in 0..AT_ONCE {
-        ids.push(
-            threads
-                .create("w1", "ana", "", "")
-                .await
-                .expect("thread")
-                .id,
-        );
-    }
-    let asked: Vec<_> = ids
-        .into_iter()
-        .map(|id| {
-            let threads = threads.clone();
-            tokio::spawn(async move {
-                threads
-                    .begin_run("w1", "ana", &id, "hi", "m", &RunAgent::default())
-                    .await
-            })
-        })
-        .collect();
-    let mut started = 0;
-    for one in asked {
-        match one.await.expect("task").expect("no database error") {
-            Ok(_) => started += 1,
-            Err(why) => assert_eq!(why, Busy::OverBudget(BudgetWindow::FiveHours)),
-        }
-    }
-    assert_eq!(started, 3);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 8)]

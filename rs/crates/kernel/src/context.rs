@@ -203,10 +203,12 @@ mod tests {
 
     fn entry(seq: i64, cause: Cause, message: Message) -> Entry {
         Entry {
+            id: seq.to_string(),
             seq,
             cause,
             at_ms: 1_765_530_000_000,
             message,
+            files: Vec::new(),
         }
     }
 

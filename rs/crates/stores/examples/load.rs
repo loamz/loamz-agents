@@ -11,11 +11,11 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use futures_util::{StreamExt as _, future::join_all};
 use loamz_agents_kernel::{
-    Agent, AgentLoop, Answer, Conversation, Model, ModelEvent, ModelRequest, Prepare, Role, Rules,
-    Tool, ToolCall, ToolError, ToolSpec, TurnLimits, Usage, model::ModelStream,
+    Agent, AgentLoop, Answer, Model, ModelEvent, ModelRequest, Prepare, Role, Rules, Session, Tool,
+    ToolCall, ToolError, ToolSpec, TurnLimits, Usage, model::ModelStream,
 };
 use loamz_agents_runtime::{Executor, Kind, Limits, Lives, Places, Runtime, Seen, Task, Timing};
-use loamz_agents_stores::{Db, NewSession, Sent, SessionKind, Sessions, Tasks, When};
+use loamz_agents_stores::{Db, NewMessage, NewSession, Sent, SessionKind, Sessions, Tasks, When};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
@@ -91,10 +91,10 @@ struct Crew;
 
 #[async_trait]
 impl Prepare for Crew {
-    async fn prepare(&self, _: &Task, talk: &mut Conversation) -> Result<Agent, String> {
+    async fn prepare(&self, _: &Task, session: &Session) -> Result<Agent, String> {
         Ok(Agent {
             version: "1".into(),
-            instructions: talk.session.agent.clone(),
+            instructions: session.agent.clone(),
             model: Arc::new(Slow),
             tools: vec![Arc::new(Look)],
             identity: String::new(),
@@ -124,16 +124,28 @@ async fn server(url: &str) -> Result<Server, Failure> {
     };
     let runtime = Runtime::new(
         Arc::new(Tasks::new(db)),
-        HashMap::from([(Kind::Agent, Arc::new(agents) as Arc<dyn Executor>)]),
         Places::new(limits(600, 5), limits(150, 30), limits(4, 30)),
         Timing::default(),
     );
-    runtime.start();
+    runtime
+        .start(HashMap::from([(
+            Kind::Agent,
+            Arc::new(agents) as Arc<dyn Executor>,
+        )]))
+        .await;
     Ok(Server {
         runtime,
         lives,
         sessions,
     })
+}
+
+const fn words(text: &str) -> NewMessage<'_> {
+    NewMessage {
+        id: "m",
+        text,
+        files: &[],
+    }
 }
 
 fn report(what: &str, mut took: Vec<Duration>) {
@@ -203,9 +215,9 @@ async fn chat(server: &Server, n: usize) -> Result<(Duration, Duration, bool), F
     let person = Some(("ana", server.runtime.server()));
     let sent = server
         .sessions
-        .send(&workspace, &session, "m", "hello", person)
+        .send(&workspace, &session, &words("hello"), person)
         .await?;
-    assert_eq!(sent, Sent::Accepted);
+    assert!(matches!(sent, Sent::Accepted(_)));
     let accepted = begun.elapsed();
     let (mut started, mut ok) = (None, false);
     loop {
@@ -271,7 +283,7 @@ async fn flood(server: &Server) -> Result<(), Failure> {
         let id = n.to_string();
         let begun = Instant::now();
         let sent = server.sessions.publish("flood", "t", &id, "{}");
-        assert_eq!(sent.await?, Sent::Accepted);
+        assert!(matches!(sent.await?, Sent::Accepted(_)));
         took.push(begun.elapsed());
     }
     report("an event to 1000 agents", took);
@@ -286,7 +298,7 @@ async fn lose_a_server(left: &Server, db: &Db, url: &str) -> Result<(), Failure>
         let workspace = format!("long{n}");
         let session = named(left, &workspace, "long", n).await?;
         left.sessions
-            .send(&workspace, &session, "m", "go", None)
+            .send(&workspace, &session, &words("go"), None)
             .await?;
     }
     sleep(Duration::from_secs(8)).await;
@@ -319,7 +331,7 @@ async fn lose_a_server(left: &Server, db: &Db, url: &str) -> Result<(), Failure>
         sleep(Duration::from_millis(200)).await;
     }
     let done = "SELECT COUNT(*) FROM tasks WHERE workspace LIKE 'long%' AND state = 'done'";
-    let twice = "SELECT COUNT(*) FROM (SELECT session_id FROM session_messages WHERE role = 'assistant' AND session_id IN (SELECT id FROM sessions WHERE agent = 'long') GROUP BY session_id HAVING COUNT(*) <> 3) x";
+    let twice = "SELECT COUNT(*) FROM (SELECT session_id FROM messages WHERE role = 'assistant' AND session_id IN (SELECT id FROM sessions WHERE agent = 'long') GROUP BY session_id HAVING COUNT(*) <> 3) x";
     println!(
         "{} of {LONG} finished, {} with a step lost or doubled",
         number(db, done).await?,

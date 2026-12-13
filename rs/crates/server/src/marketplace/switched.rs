@@ -14,7 +14,7 @@ use super::{
     api::installed,
     catalog::{Choice, Group, Kind, Listing, find},
 };
-use crate::{error::Result, member::Member, state::Shared};
+use crate::{error::Result, state::Shared};
 
 /// The engine tool a marketplace tool is, where the engine has one. A marketplace tool the engine does not have is not given.
 pub(crate) const ENGINE_TOOLS: [(&str, &str); 2] =
@@ -30,10 +30,10 @@ pub(crate) struct Switched {
     pub skill_tool: Option<Arc<dyn Tool>>,
 }
 
-pub(crate) async fn switched_on(app: &Shared, m: &Member) -> Result<Switched> {
+pub(crate) async fn switched_on(app: &Shared, workspace: &str, person: &str) -> Result<Switched> {
     let mut tool_names = vec![];
     let mut skills: Vec<&'static Listing> = vec![];
-    for install in app.installs.list(&m.ws, &m.caller.subject).await? {
+    for install in app.installs.list(workspace, person).await? {
         let (Some(listing), true) = (find(&install.item), install.enabled) else {
             continue;
         };
@@ -96,6 +96,6 @@ impl Tool for UseSkill {
             .iter()
             .find(|s| s.id == wanted || s.name.to_lowercase() == wanted)
             .map(|s| s.instructions.clone().into())
-            .ok_or_else(|| ToolError("the person has not switched that skill on".into()))
+            .ok_or_else(|| ToolError::Failed("the person has not switched that skill on".into()))
     }
 }

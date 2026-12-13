@@ -102,7 +102,7 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
     let shared = std::env::temp_dir().join(Uuid::new_v4().to_string());
     fs::create_dir(&shared).unwrap();
     let files = QueryFiles::open(&shared, runner.as_ref()).await.unwrap();
-    let run = files.run();
+    let run = files.run(runner.clone());
     let code = Arc::new(super::super::Code::new(runner.clone(), None));
     let conversation = super::super::Session::Conversation("conversation".into());
     let tool = code.tool_for_run("workspace", &conversation, Some(run.clone()));
@@ -150,7 +150,7 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
     );
     assert_eq!(*runner.closed.lock().unwrap(), vec![run.id.clone()]);
     assert!(
-        code.tool_for_run("workspace", &conversation, Some(files.run()))
+        code.tool_for_run("workspace", &conversation, Some(files.run(runner.clone())))
             .call("op", json!({"code":"print('hello')"}))
             .await
             .unwrap()
@@ -160,7 +160,7 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
     );
 
     // Run folders and an interrupted staging file are cleaned following a restart.
-    let leftover = files.run();
+    let leftover = files.run(runner.clone());
     fs::create_dir(files.root.join(&leftover.id)).unwrap();
     let pending = files.root.join(format!("{}.pending", leftover.id));
     fs::write(&pending, b"abandoned").unwrap();
@@ -176,11 +176,7 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
 
 #[tokio::test]
 async fn concurrent_reservations_share_the_run_budget() {
-    let run = FileRun {
-        id: String::new(),
-        root: PathBuf::new(),
-        state: Mutex::new(Delivery::default()),
-    };
+    let run = Mutex::new(Delivery::default());
     let (first, second) = tokio::join!(async { run.lock().await.charge(BUDGET - 1) }, async {
         run.lock().await.charge(BUDGET - 1)
     });

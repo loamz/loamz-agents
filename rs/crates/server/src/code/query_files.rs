@@ -56,18 +56,21 @@ impl QueryFiles {
         Ok(Self { root, _lock: lock })
     }
 
-    pub(crate) fn run(&self) -> Arc<FileRun> {
+    pub(crate) fn run(&self, runner: Arc<dyn CodeRunner>) -> Arc<FileRun> {
         Arc::new(FileRun {
             id: Uuid::new_v4().to_string(),
             root: self.root.clone(),
+            runner,
             state: Mutex::new(Delivery::default()),
         })
     }
 }
 
+/// It lives as long as the tools that use it: when the last of them is gone, so are its files and its interpreter.
 pub(crate) struct FileRun {
     id: String,
     root: PathBuf,
+    runner: Arc<dyn CodeRunner>,
     state: Mutex<Delivery>,
 }
 
@@ -87,7 +90,9 @@ impl Source {
             return Ok(());
         }
         tracing::warn!(query = %self.path, "query file access was denied");
-        Err(ToolError("the query file is no longer available".into()))
+        Err(ToolError::Failed(
+            "the query file is no longer available".into(),
+        ))
     }
 }
 
@@ -106,7 +111,7 @@ impl Delivery {
 
     pub(crate) fn charge(&mut self, bytes: usize) -> Result<(), ToolError> {
         if bytes > BUDGET - self.used {
-            return Err(ToolError("the run's query result byte budget is exhausted. Request fewer rows or columns, or aggregate in SQL.".into()));
+            return Err(ToolError::Failed("the run's query result byte budget is exhausted. Request fewer rows or columns, or aggregate in SQL.".into()));
         }
         self.used += bytes;
         Ok(())
@@ -114,7 +119,9 @@ impl Delivery {
 
     async fn check(&self) -> Result<(), ToolError> {
         if self.denied {
-            return Err(ToolError("the query file is no longer available".into()));
+            return Err(ToolError::Failed(
+                "the query file is no longer available".into(),
+            ));
         }
         for source in &self.sources {
             source.check().await?;
@@ -150,7 +157,7 @@ impl FileRun {
             .data
             .arrow(&source.token, &source.path, &source.catalogs, size)
             .await
-            .map_err(|e| ToolError(e.to_string()))?;
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
         validate(&bytes)?;
         source.check().await?;
         let folder = self.root.join(&self.id);
@@ -187,11 +194,10 @@ impl FileRun {
     pub(super) async fn python(
         &self,
         state: &mut Delivery,
-        runner: &dyn CodeRunner,
         request: ExecRequest,
     ) -> Result<ExecResult, ToolError> {
-        self.check_python(state, runner).await?;
-        runner
+        self.check_python(state).await?;
+        self.runner
             .open(OpenSession {
                 id: self.id.clone(),
                 mounts: vec![Mount {
@@ -202,8 +208,8 @@ impl FileRun {
             })
             .await
             .map_err(super::failure)?;
-        let mut result = runner.exec(&self.id, request).await;
-        self.check_python(state, runner).await?;
+        let mut result = self.runner.exec(&self.id, request).await;
+        self.check_python(state).await?;
         if let Ok(output) = &mut result {
             // These are private inputs, not downloadable conversation attachments.
             output.files.clear();
@@ -211,36 +217,42 @@ impl FileRun {
         result.map_err(super::failure)
     }
 
-    async fn check_python(
-        &self,
-        state: &mut Delivery,
-        runner: &dyn CodeRunner,
-    ) -> Result<(), ToolError> {
+    async fn check_python(&self, state: &mut Delivery) -> Result<(), ToolError> {
         if let Err(e) = state.check().await {
             state.denied = true;
-            self.cleanup(state, runner).await;
+            if state.created && clean(self.runner.as_ref(), &self.id, &self.root).await {
+                state.created = false;
+            }
             return Err(e);
         }
         Ok(())
     }
+}
 
-    pub(super) async fn finish(&self, runner: &dyn CodeRunner) {
-        self.cleanup(&mut *self.lock().await, runner).await;
-    }
-
-    async fn cleanup(&self, state: &mut Delivery, runner: &dyn CodeRunner) {
-        if state.created {
-            if let Err(error) = close(runner, &self.id).await {
-                tracing::error!(%error, run = %self.id, "could not stop the query interpreter");
-                return;
-            }
-            if let Err(error) = fs::remove_dir_all(self.root.join(&self.id)) {
-                tracing::error!(%error, run = %self.id, "could not delete query files");
-            } else {
-                state.created = false;
-            }
+impl Drop for FileRun {
+    fn drop(&mut self) {
+        if !self.state.get_mut().created {
+            return;
+        }
+        let (id, root, runner) = (self.id.clone(), self.root.clone(), self.runner.clone());
+        // What is left when the server stops is deleted when it starts again.
+        if let Ok(server) = tokio::runtime::Handle::try_current() {
+            server.spawn(async move { clean(runner.as_ref(), &id, &root).await });
         }
     }
+}
+
+/// Stops the interpreter of a run and deletes its files, and says whether that worked.
+async fn clean(runner: &dyn CodeRunner, id: &str, root: &Path) -> bool {
+    if let Err(error) = close(runner, id).await {
+        tracing::error!(%error, run = %id, "could not stop the query interpreter");
+        return false;
+    }
+    if let Err(error) = fs::remove_dir_all(root.join(id)) {
+        tracing::error!(%error, run = %id, "could not delete query files");
+        return false;
+    }
+    true
 }
 
 async fn close(runner: &dyn CodeRunner, id: &str) -> Result<(), Error> {
@@ -251,12 +263,12 @@ async fn close(runner: &dyn CodeRunner, id: &str) -> Result<(), Error> {
 }
 
 fn unreadable() -> ToolError {
-    ToolError("Data returned an unreadable Arrow result".into())
+    ToolError::Failed("Data returned an unreadable Arrow result".into())
 }
 
 fn file_error(error: &io::Error) -> ToolError {
     tracing::warn!(%error, "could not save query file");
-    ToolError("the query file could not be saved".into())
+    ToolError::Failed("the query file could not be saved".into())
 }
 
 /// The stream's framing only: a continuation marker first and the end-of-stream marker last. The bytes come from Data, with the

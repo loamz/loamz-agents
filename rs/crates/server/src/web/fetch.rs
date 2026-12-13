@@ -194,14 +194,14 @@ impl Tool for Fetch {
     ) -> Result<loamz_agents_kernel::Answer, ToolError> {
         let url = arguments["url"]
             .as_str()
-            .ok_or_else(|| ToolError("a URL is required".into()))?;
+            .ok_or_else(|| ToolError::Failed("a URL is required".into()))?;
         let result = tokio::time::timeout(TIMEOUT, self.fetch(url))
             .await
-            .map_err(|_| ToolError(Error::Timeout.to_string()))?
-            .map_err(|e| ToolError(e.to_string()))?;
+            .map_err(|_| ToolError::Failed(Error::Timeout.to_string()))?
+            .map_err(|e| ToolError::Failed(e.to_string()))?;
         serde_json::to_string(&result)
             .map(Into::into)
-            .map_err(|_| ToolError(Error::Unavailable.to_string()))
+            .map_err(|_| ToolError::Failed(Error::Unavailable.to_string()))
     }
 }
 

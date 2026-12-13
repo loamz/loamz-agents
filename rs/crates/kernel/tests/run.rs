@@ -98,7 +98,7 @@ impl Tool for Add {
         let (a, b) = (arguments["a"].as_i64(), arguments["b"].as_i64());
         match (a, b) {
             (Some(a), Some(b)) => Ok((a + b).to_string().into()),
-            _ => Err(ToolError("a and b must be integers".into())),
+            _ => Err(ToolError::Failed("a and b must be integers".into())),
         }
     }
 }

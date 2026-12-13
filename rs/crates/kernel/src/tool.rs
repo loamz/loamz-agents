@@ -92,10 +92,16 @@ impl Default for Rules {
     }
 }
 
-/// Why a tool call did not give an answer. The text goes back to the model, so it must be safe to show.
+/// Why a tool call did not give an answer.
 #[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
-#[error("{0}")]
-pub struct ToolError(pub String);
+pub enum ToolError {
+    /// It did not happen, and why. The text goes back to the model, so it must be safe to show.
+    #[error("{0}")]
+    Failed(String),
+    /// It was asked for and no answer came: it may have happened. What is done about it is the tool's `Recovery`.
+    #[error("the tool did not answer")]
+    NoAnswer,
+}
 
 /// What a tool gave back: text for the model (JSON is fine), and any pictures or documents it should look at.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

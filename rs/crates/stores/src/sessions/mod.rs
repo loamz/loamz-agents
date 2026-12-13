@@ -1,22 +1,29 @@
 //! Agents' sessions in the database: who they are, what wakes them, what a person has to decide, and every step of their turns.
 
 mod approvals;
+mod chats;
 mod save;
 mod triggers;
 mod wakes;
 mod writer;
 
 pub use approvals::{Decision, Waits};
+pub use chats::{Deletion, Doing, Talk};
 pub use triggers::{Trigger, When};
-pub use wakes::{MAX_WAITING, Sent};
+pub use wakes::{MAX_WAITING, NewMessage, Sent};
 
 use loamz_agents_kernel::{
-    Cause, Conversation, Entry, Message, Operation, Recovery, Role, Session, Standing, ToolCall,
+    Cause, Conversation, Entry, Message, Operation, Recovery, Role, SentFile, Session, Standing,
+    ToolCall,
 };
 use loamz_agents_runtime::{Kind, Lane};
 use sqlx::{AnyConnection, AssertSqlSafe, Row, any::AnyRow};
 
-use crate::{Db, DbError, clock::new_id, tasks::NewTask};
+use crate::{
+    Db, DbError,
+    clock::new_id,
+    tasks::{NewTask, Tasks},
+};
 
 /// Whose work a session is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,7 +79,23 @@ pub struct SessionRow {
     pub kind: SessionKind,
     pub owner: String,
     pub title: String,
+    pub created_ms: i64,
     pub updated_ms: i64,
+}
+
+const ROW: &str = "id, agent, key, kind, owner, title, created_ms, updated_ms";
+
+fn session_row(row: &AnyRow) -> Result<SessionRow, DbError> {
+    Ok(SessionRow {
+        id: row.try_get("id")?,
+        agent: row.try_get("agent")?,
+        key: row.try_get("key")?,
+        kind: SessionKind::parse(&row.try_get::<String, _>("kind")?),
+        owner: row.try_get("owner")?,
+        title: row.try_get("title")?,
+        created_ms: row.try_get("created_ms")?,
+        updated_ms: row.try_get("updated_ms")?,
+    })
 }
 
 #[derive(Clone)]
@@ -85,7 +108,6 @@ struct Known {
     kind: SessionKind,
     owner: String,
     agent: String,
-    title: String,
 }
 
 /// A turn of a session.
@@ -116,8 +138,8 @@ async fn say(
     entry: &Entry,
 ) -> Result<(), DbError> {
     let m = &entry.message;
-    sqlx::query("INSERT INTO session_messages (id, session_id, seq, role, cause, body, calls, call_id, failed, task_id, created_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)")
-        .bind(new_id())
+    sqlx::query("INSERT INTO messages (id, session_id, seq, role, cause, body, calls, call_id, failed, task_id, created_ms, files) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)")
+        .bind(&entry.id)
         .bind(session)
         .bind(entry.seq)
         .bind(m.role.as_str())
@@ -128,9 +150,14 @@ async fn say(
         .bind(i64::from(m.failed))
         .bind(task)
         .bind(entry.at_ms)
+        .bind(serde_json::to_string(&entry.files)?)
         .execute(tx)
         .await?;
     Ok(())
+}
+
+fn files(row: &AnyRow) -> Result<Vec<SentFile>, DbError> {
+    Ok(serde_json::from_str(&row.try_get::<String, _>("files")?)?)
 }
 
 fn entry(row: &AnyRow) -> Result<Entry, DbError> {
@@ -143,14 +170,16 @@ fn entry(row: &AnyRow) -> Result<Entry, DbError> {
     message.call_id = (!call_id.is_empty()).then_some(call_id);
     message.failed = row.try_get::<i64, _>("failed")? != 0;
     Ok(Entry {
+        id: row.try_get("id")?,
         seq: row.try_get("seq")?,
         cause: Cause::parse(&row.try_get::<String, _>("cause")?).unwrap_or(Cause::Event),
         at_ms: row.try_get("created_ms")?,
         message,
+        files: files(row)?,
     })
 }
 
-const ENTRY: &str = "seq, role, cause, body, calls, call_id, failed, created_ms";
+const ENTRY: &str = "id, seq, role, cause, body, calls, call_id, failed, created_ms, files";
 
 /// The calls of a session that are not answered yet, in the order they were asked for.
 async fn open(tx: &mut AnyConnection, session: &str) -> Result<Vec<Operation>, DbError> {
@@ -184,6 +213,10 @@ impl Sessions {
         Self { db }
     }
 
+    fn tasks(&self) -> Tasks {
+        Tasks::new(self.db.clone())
+    }
+
     /// The session with this key, made if there is none yet.
     pub async fn create(&self, new: &NewSession<'_>) -> Result<String, DbError> {
         let id = new_id();
@@ -212,31 +245,23 @@ impl Sessions {
         kind: SessionKind,
         owner: Option<&str>,
     ) -> Result<Vec<SessionRow>, DbError> {
-        sqlx::query("SELECT id, agent, key, kind, owner, title, updated_ms FROM sessions WHERE workspace = $1 AND kind = $2 AND ($3 = '' OR owner = $3) ORDER BY updated_ms DESC, id")
-            .bind(workspace)
-            .bind(kind.as_str())
-            .bind(owner.unwrap_or_default())
-            .fetch_all(self.db.pool())
-            .await?
-            .iter()
-            .map(|row| {
-                Ok(SessionRow {
-                    id: row.try_get("id")?,
-                    agent: row.try_get("agent")?,
-                    key: row.try_get("key")?,
-                    kind: SessionKind::parse(&row.try_get::<String, _>("kind")?),
-                    owner: row.try_get("owner")?,
-                    title: row.try_get("title")?,
-                    updated_ms: row.try_get("updated_ms")?,
-                })
-            })
-            .collect()
+        sqlx::query(AssertSqlSafe(format!(
+            "SELECT {ROW} FROM sessions WHERE workspace = $1 AND kind = $2 AND ($3 = '' OR owner = $3) ORDER BY updated_ms DESC, id"
+        )))
+        .bind(workspace)
+        .bind(kind.as_str())
+        .bind(owner.unwrap_or_default())
+        .fetch_all(self.db.pool())
+        .await?
+        .iter()
+        .map(session_row)
+        .collect()
     }
 
     /// Everything that was said after `seq`, in order.
     pub async fn said_after(&self, session: &str, seq: i64) -> Result<Vec<Entry>, DbError> {
         sqlx::query(AssertSqlSafe(format!(
-            "SELECT {ENTRY} FROM session_messages WHERE session_id = $1 AND seq > $2 ORDER BY seq"
+            "SELECT {ENTRY} FROM messages WHERE session_id = $1 AND seq > $2 ORDER BY seq"
         )))
         .bind(session)
         .bind(seq)
@@ -273,7 +298,7 @@ async fn known(
     workspace: &str,
     session: &str,
 ) -> Result<Option<Known>, DbError> {
-    sqlx::query("SELECT kind, owner, agent, title FROM sessions WHERE id = $1 AND workspace = $2")
+    sqlx::query("SELECT kind, owner, agent FROM sessions WHERE id = $1 AND workspace = $2")
         .bind(session)
         .bind(workspace)
         .fetch_optional(tx)
@@ -283,7 +308,6 @@ async fn known(
                 kind: SessionKind::parse(&row.try_get::<String, _>("kind")?),
                 owner: row.try_get("owner")?,
                 agent: row.try_get("agent")?,
-                title: row.try_get("title")?,
             })
         })
         .transpose()

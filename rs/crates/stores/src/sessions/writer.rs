@@ -10,7 +10,7 @@ use super::{
     approvals, open, say,
     wakes::{self, Wake},
 };
-use crate::{DbError, budgets, db::Engine, tasks::Held};
+use crate::{DbError, budgets, clock::new_id, db::Engine, tasks::Held};
 
 const fn number(unread: Unread) -> i64 {
     match unread {
@@ -52,13 +52,12 @@ impl<'a> Writer<'a> {
         held: &'a Held,
         task: &'a str,
     ) -> Result<Self, DbError> {
-        let seq = sqlx::query(
-            "SELECT COALESCE(MAX(seq), 0) AS n FROM session_messages WHERE session_id = $1",
-        )
-        .bind(&held.subject)
-        .fetch_one(&mut *tx)
-        .await?
-        .try_get("n")?;
+        let seq =
+            sqlx::query("SELECT COALESCE(MAX(seq), 0) AS n FROM messages WHERE session_id = $1")
+                .bind(&held.subject)
+                .fetch_one(&mut *tx)
+                .await?
+                .try_get("n")?;
         Ok(Self {
             engine,
             tx,
@@ -71,10 +70,12 @@ impl<'a> Writer<'a> {
     pub async fn say(&mut self, message: Message) -> Result<(), DbError> {
         self.seq += 1;
         let entry = Entry {
+            id: new_id(),
             seq: self.seq,
             cause: Cause::Agent,
             at_ms: self.held.now_ms,
             message,
+            files: Vec::new(),
         };
         say(self.tx, &self.held.subject, self.task, &entry).await
     }
@@ -188,6 +189,7 @@ impl<'a> Writer<'a> {
                 trigger: "",
                 event: "",
                 body: &later.body,
+                files: &[],
                 due_ms: Some(self.held.now_ms.saturating_add(later.in_ms)),
             };
             wakes::put(self.engine, self.tx, &wake).await?;

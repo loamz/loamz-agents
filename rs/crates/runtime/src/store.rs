@@ -80,6 +80,9 @@ pub trait TaskStore: Send + Sync + 'static {
     /// Says that `server` is alive, renews its leases and tells what it still holds.
     async fn beat(&self, server: &str) -> Result<Vec<Beat>, TaskError>;
 
+    /// Says that `server` shuts down: others need not wait to see that it is gone.
+    async fn leave(&self, server: &str) -> Result<(), TaskError>;
+
     /// Ends a task. A stop that was asked before this wins: the answer is the state the task has now.
     async fn finish(&self, owned: &Owned, end: &End) -> Result<State, TaskError>;
 

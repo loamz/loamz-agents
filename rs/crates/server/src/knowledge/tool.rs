@@ -47,7 +47,7 @@ impl loamz_agents_kernel::Tool for SearchTool {
         let question = args["question"]
             .as_str()
             .and_then(|q| label(q, 4096).ok())
-            .ok_or_else(|| ToolError("provide a question of up to 4096 bytes".into()))?;
+            .ok_or_else(|| ToolError::Failed("provide a question of up to 4096 bytes".into()))?;
         let access = SearchAccess {
             files: self.files.as_deref(),
             token: &self.token,
@@ -60,13 +60,14 @@ impl loamz_agents_kernel::Tool for SearchTool {
                 self.api
                     .search(&access, id, question, 5)
                     .await
-                    .map_err(|_| ToolError("knowledge search did not finish".into()))?,
+                    .map_err(|_| ToolError::Failed("knowledge search did not finish".into()))?,
             );
         }
         hits.sort_by(|a, b| b.score.total_cmp(&a.score));
         let passages: Vec<PassageView> = hits.into_iter().take(10).map(Into::into).collect();
-        let text = serde_json::to_string(&passages)
-            .map_err(|_| ToolError("knowledge search could not return its answer".into()))?;
+        let text = serde_json::to_string(&passages).map_err(|_| {
+            ToolError::Failed("knowledge search could not return its answer".into())
+        })?;
         Ok(crate::tools::clip(text).into())
     }
 }
@@ -105,15 +106,15 @@ impl loamz_agents_kernel::Tool for PageTool {
         use loamz_agents_kernel::{Attachment, ToolError, ToolOutput};
         let source = args["source"]
             .as_str()
-            .ok_or_else(|| ToolError("a source is needed".into()))?;
+            .ok_or_else(|| ToolError::Failed("a source is needed".into()))?;
         let page = args["page"]
             .as_u64()
             .and_then(|p| u32::try_from(p).ok())
             .filter(|p| *p > 0)
-            .ok_or_else(|| ToolError("a page number from 1 is needed".into()))?;
-        let failed = || ToolError("the original could not be opened".into());
+            .ok_or_else(|| ToolError::Failed("a page number from 1 is needed".into()))?;
+        let failed = || ToolError::Failed("the original could not be opened".into());
         let search = &self.0;
-        let none = || ToolError("there is no original file to open for that source".into());
+        let none = || ToolError::Failed("there is no original file to open for that source".into());
         let files = search.files.as_ref().ok_or_else(none)?;
         let access = Access {
             workspace: &search.workspace,
@@ -152,12 +153,12 @@ impl loamz_agents_kernel::Tool for PageTool {
                             .reader
                             .render_page(&document.file_path, data, page)
                             .await
-                            .map_err(|why| ToolError(why.to_string()))?;
+                            .map_err(|why| ToolError::Failed(why.to_string()))?;
                         ("image/png", png)
                     }
                     Some(picture) => (picture, data),
                     None => {
-                        return Err(ToolError(
+                        return Err(ToolError::Failed(
                             "only PDF pages and pictures can be shown; the search has this file's text".into(),
                         ));
                     }

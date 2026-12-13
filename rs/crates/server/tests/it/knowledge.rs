@@ -111,27 +111,7 @@ async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
     }))).await;
     assert_eq!(a.status, StatusCode::CREATED, "{}", a.body);
     let a = a.json();
-    let thread = s
-        .call(
-            "POST",
-            &format!("{base}/threads"),
-            Some(&ana),
-            Some(json!({
-                "title": "Plants", "agent_id": a["id"]
-            })),
-        )
-        .await;
-    assert_eq!(thread.status, StatusCode::CREATED, "{}", thread.body);
-    let thread = thread.json();
-    let thread = thread["id"].as_str().expect("thread id");
-    let sent = s
-        .call(
-            "POST",
-            &format!("{base}/threads/{thread}/messages"),
-            Some(&ana),
-            Some(json!({"text": "Tell me about tulips"})),
-        )
-        .await;
+    let sent = s.ask(base, &ana, &a["id"], "Tell me about tulips").await;
     assert!(sent.body.contains("flowers/tulips.md"), "{}", sent.body);
     assert!(sent.body.contains("run.completed"), "{}", sent.body);
 }
@@ -181,25 +161,8 @@ async fn an_agent_opens_the_page_a_passage_came_from() {
         )
         .await
         .json();
-    let thread = s
-        .call(
-            "POST",
-            &format!("{base}/threads"),
-            Some(&ana),
-            Some(json!({"agent_id": agent["id"]})),
-        )
-        .await
-        .json();
     let sent = s
-        .call(
-            "POST",
-            &format!(
-                "{base}/threads/{}/messages",
-                thread["id"].as_str().expect("thread")
-            ),
-            Some(&ana),
-            Some(json!({"text": "What does the table say?"})),
-        )
+        .ask(base, &ana, &agent["id"], "What does the table say?")
         .await;
     assert!(sent.body.contains("run.completed"), "{}", sent.body);
     let requests = s.requests.lock().expect("lock");

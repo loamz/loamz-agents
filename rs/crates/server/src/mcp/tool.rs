@@ -1,11 +1,9 @@
 //! One tool of a remote MCP server, as an agent calls it.
 
-//! MCP connections and the write-only credentials held for them in `OpenBao`.
-
 use async_trait::async_trait;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use loamz_agents_kernel::{Attachment, Tool, ToolError, ToolOutput, ToolSpec};
-use loamz_agents_mcp::Tool as RemoteTool;
+use loamz_agents_mcp::{Error as McpError, Tool as RemoteTool};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -35,9 +33,9 @@ impl Tool for RunTool {
         args: Value,
     ) -> std::result::Result<loamz_agents_kernel::Answer, ToolError> {
         let Value::Object(args) = args else {
-            return Err(ToolError("tool arguments must be an object".into()));
+            return Err(ToolError::Failed("tool arguments must be an object".into()));
         };
-        let unavailable = || ToolError("the MCP tool is not available".into());
+        let unavailable = || ToolError::Failed("the MCP tool is not available".into());
         let connection = self
             .mcp
             .connections
@@ -60,7 +58,10 @@ impl Tool for RunTool {
                 args,
             )
             .await
-            .map_err(|error| ToolError(error.to_string()))?;
+            .map_err(|error| match error {
+                McpError::NoAnswer => ToolError::NoAnswer,
+                error => ToolError::Failed(error.to_string()),
+            })?;
         let attachments = reply
             .images
             .into_iter()

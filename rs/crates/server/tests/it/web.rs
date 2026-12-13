@@ -65,24 +65,8 @@ async fn tools_follow_operator_settings_and_selected_search_runs_through_the_mod
     let agent = active.call("POST", &format!("{BASE}/agents"), Some(&caller),
         Some(json!({"name": "Web research", "instructions": "Search only public datasets.", "tools": ["web_search"]}))).await;
     assert_eq!(agent.status, 201, "{}", agent.body);
-    let thread = active
-        .call(
-            "POST",
-            &format!("{BASE}/threads"),
-            Some(&caller),
-            Some(json!({"title": "Sources", "agent_id": agent.json()["id"]})),
-        )
-        .await;
-    assert_eq!(thread.status, 201, "{}", thread.body);
-    let thread = thread.json();
-    let id = thread["id"].as_str().expect("thread");
     let answer = active
-        .call(
-            "POST",
-            &format!("{BASE}/threads/{id}/messages"),
-            Some(&caller),
-            Some(json!({"text": "Find a public dataset."})),
-        )
+        .ask(BASE, &caller, &agent.json()["id"], "Find a public dataset.")
         .await;
     assert!(
         answer.body.contains("https://example.org/stats"),

@@ -1,11 +1,11 @@
 //! What wakes an agent. Whoever sends something adds a wake-up and makes sure that the session has a turn in time, in one transaction.
 //! The turn takes it into the conversation. The same wake-up counts once, however often it is sent.
 
-use loamz_agents_kernel::{Cause, Entry, Message, Role};
+use loamz_agents_kernel::{Cause, Entry, Message, Role, SentFile};
 use loamz_agents_runtime::Lane;
 use sqlx::{AnyConnection, AssertSqlSafe, Row};
 
-use super::{SessionKind, Sessions, known, say, triggers, turn};
+use super::{SessionKind, Sessions, files, known, say, triggers, turn};
 use crate::{
     DbError,
     clock::new_id,
@@ -22,12 +22,22 @@ const TAKE: i64 = 50;
 const TAKE_BYTES: usize = 64 * 1024;
 const TITLE: usize = 60;
 
+/// Something a person writes.
+#[derive(Clone, Copy, Debug)]
+pub struct NewMessage<'a> {
+    /// The sender's own id for it, so sending it again is harmless.
+    pub id: &'a str,
+    pub text: &'a str,
+    pub files: &'a [SentFile],
+}
+
 /// What became of something sent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Sent {
-    Accepted,
-    /// It was sent before.
-    Already,
+    /// Its id here, which it keeps in the conversation.
+    Accepted(String),
+    /// It was sent before, and has this id.
+    Already(String),
     /// Too much is waiting.
     Full,
     /// There is none, or it is another person's conversation.
@@ -42,32 +52,34 @@ pub(super) struct Wake<'a> {
     pub trigger: &'a str,
     pub event: &'a str,
     pub body: &'a str,
+    pub files: &'a [SentFile],
     /// By the database's clock; nothing for now.
     pub due_ms: Option<i64>,
 }
 
-/// Adds a wake-up, unless it is there already.
+/// Adds a wake-up and gives its id, unless it is there already.
 pub(super) async fn put(
     engine: Engine,
     tx: &mut AnyConnection,
     wake: &Wake<'_>,
-) -> Result<bool, sqlx::Error> {
-    let now = engine.now();
+) -> Result<Option<String>, DbError> {
+    let (id, now) = (new_id(), engine.now());
     let added = sqlx::query(AssertSqlSafe(format!(
-        "INSERT INTO wakes (id, session_id, origin, cause, trigger_id, event_id, body, due_ms, taken_ms) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, COALESCE($8, {now}), 0) ON CONFLICT (session_id, origin) DO NOTHING"
+        "INSERT INTO wakes (id, session_id, origin, cause, trigger_id, event_id, body, files, due_ms, taken_ms) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, {now}), 0) ON CONFLICT (session_id, origin) DO NOTHING"
     )))
-    .bind(new_id())
+    .bind(&id)
     .bind(wake.session)
     .bind(wake.origin)
     .bind(wake.cause.as_str())
     .bind(wake.trigger)
     .bind(wake.event)
     .bind(wake.body)
+    .bind(serde_json::to_string(wake.files)?)
     .bind(wake.due_ms)
     .execute(tx)
     .await?;
-    Ok(added.rows_affected() > 0)
+    Ok((added.rows_affected() > 0).then_some(id))
 }
 
 /// Takes what is due into the conversation, after the place `seq`.
@@ -78,7 +90,7 @@ pub(super) async fn take(
     task: &str,
     mut seq: i64,
 ) -> Result<Vec<Entry>, DbError> {
-    let rows = sqlx::query("SELECT w.id, w.cause, w.trigger_id, w.body, COALESCE(e.topic, '') AS topic, COALESCE(e.body, '') AS event FROM wakes w LEFT JOIN events e ON e.id = w.event_id WHERE w.session_id = $1 AND w.taken_ms = 0 AND w.due_ms <= $2 ORDER BY w.due_ms, w.id LIMIT $3")
+    let rows = sqlx::query("SELECT w.id, w.cause, w.trigger_id, w.body, w.files, COALESCE(e.topic, '') AS topic, COALESCE(e.body, '') AS event FROM wakes w LEFT JOIN events e ON e.id = w.event_id WHERE w.session_id = $1 AND w.taken_ms = 0 AND w.due_ms <= $2 ORDER BY w.due_ms, w.id LIMIT $3")
         .bind(&held.subject)
         .bind(held.now_ms)
         .bind(TAKE)
@@ -102,15 +114,17 @@ pub(super) async fn take(
         }
         seq += 1;
         let entry = Entry {
+            id: row.try_get("id")?,
             seq,
             cause,
             at_ms: held.now_ms,
             message: Message::new(Role::User, text),
+            files: files(row)?,
         };
         say(&mut *tx, &held.subject, task, &entry).await?;
         sqlx::query("UPDATE wakes SET taken_ms = $1 WHERE id = $2")
             .bind(held.now_ms)
-            .bind(row.try_get::<String, _>("id")?)
+            .bind(&entry.id)
             .execute(&mut *tx)
             .await?;
         if cause == Cause::Schedule {
@@ -128,14 +142,12 @@ pub(super) async fn take(
 }
 
 impl Sessions {
-    /// Writes to a session. `message` is the sender's own id for it, so sending it again is harmless. `person` is who writes and which
-    /// server has their sign-in, for a session that works with it.
+    /// Writes to a session. `person` is who writes and which server has their sign-in, for a session that works with it.
     pub async fn send(
         &self,
         workspace: &str,
         session: &str,
-        message: &str,
-        text: &str,
+        message: &NewMessage<'_>,
         person: Option<(&str, &str)>,
     ) -> Result<Sent, DbError> {
         let mut tx = self.db.pool().begin().await?;
@@ -157,29 +169,41 @@ impl Sessions {
         }
         let wake = Wake {
             session,
-            origin: &format!("message/{message}"),
+            origin: &format!("message/{}", message.id),
             cause: Cause::Message,
             trigger: "",
             event: "",
-            body: text,
+            body: message.text,
+            files: message.files,
             due_ms: None,
         };
-        if !put(self.db.engine, &mut tx, &wake).await? {
-            return Ok(Sent::Already);
-        }
-        if found.title.is_empty() {
-            sqlx::query("UPDATE sessions SET title = $1 WHERE id = $2")
-                .bind(text.trim().chars().take(TITLE).collect::<String>())
+        let Some(id) = put(self.db.engine, &mut tx, &wake).await? else {
+            let row = sqlx::query("SELECT id FROM wakes WHERE session_id = $1 AND origin = $2")
                 .bind(session)
-                .execute(&mut *tx)
+                .bind(wake.origin)
+                .fetch_one(&mut *tx)
                 .await?;
-        }
+            return Ok(Sent::Already(row.try_get("id")?));
+        };
+        // A conversation is called by what was first said in it.
+        let first = match (message.text.trim(), message.files) {
+            ("", [file, ..]) => &file.path,
+            (text, _) => text,
+        };
+        let now = self.db.engine.now();
+        sqlx::query(AssertSqlSafe(format!(
+            "UPDATE sessions SET title = CASE WHEN title = '' THEN $1 ELSE title END, updated_ms = {now} WHERE id = $2"
+        )))
+        .bind(first.chars().take(TITLE).collect::<String>())
+        .bind(session)
+        .execute(&mut *tx)
+        .await?;
         // An agent that works by itself does not borrow the sign-in of whoever writes to it.
         let person = person.filter(|_| found.kind == SessionKind::Chat);
         let turn = turn(workspace, session, found.kind.lane(), None, person);
         queue(&self.db, &mut tx, &turn).await?;
         tx.commit().await?;
-        Ok(Sent::Accepted)
+        Ok(Sent::Accepted(id))
     }
 
     /// Something happened: wakes every session that listens to the topic. `event` is the publisher's own id for it.
@@ -214,7 +238,15 @@ impl Sessions {
         .execute(&mut *tx)
         .await?;
         if added.rows_affected() == 0 {
-            return Ok(Sent::Already);
+            let row = sqlx::query(
+                "SELECT id FROM events WHERE workspace = $1 AND topic = $2 AND origin = $3",
+            )
+            .bind(workspace)
+            .bind(topic)
+            .bind(event)
+            .fetch_one(&mut *tx)
+            .await?;
+            return Ok(Sent::Already(row.try_get("id")?));
         }
         // Always in the same order, so that two events at once do not wait for each other.
         let listening = sqlx::query("SELECT DISTINCT t.session_id, (SELECT COUNT(*) FROM wakes w WHERE w.session_id = t.session_id AND w.taken_ms = 0) AS waiting FROM triggers t WHERE t.workspace = $1 AND t.topic = $2 ORDER BY t.session_id")
@@ -236,6 +268,7 @@ impl Sessions {
                 trigger: "",
                 event: &id,
                 body: "",
+                files: &[],
                 due_ms: None,
             };
             put(self.db.engine, &mut tx, &wake).await?;
@@ -243,6 +276,6 @@ impl Sessions {
             queue(&self.db, &mut tx, &turn).await?;
         }
         tx.commit().await?;
-        Ok(Sent::Accepted)
+        Ok(Sent::Accepted(id))
     }
 }

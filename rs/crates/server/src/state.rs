@@ -1,17 +1,31 @@
 use std::sync::Arc;
 
-use loamz_agents_kernel::{Limits, Model, Voice};
+use loamz_agents_kernel::{Limits, Model, TurnLimits, Voice};
+use loamz_agents_runtime::{Lives, Runtime};
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Eraser, Feed, Identities, Installs, Skills, Threads, Workflows,
+    Agents, Audit, Budgets, Bus, Eraser, Feed, Identities, Installs, Sessions, Skills, Tasks,
+    Workflows,
 };
-use tokio::sync::{Semaphore, broadcast};
+use tokio::sync::Semaphore;
 
-use crate::{auth::Verifier, platform::Platform};
+use crate::{
+    auth::Verifier,
+    platform::Platform,
+    sessions::{Peers, SignIns},
+};
 
-/// Nothing a person could lose is held here: runs, their events, stops and the audit are in the database. What is here is how to reach
-/// the database, Data and the model, and a nudge for streams that are waiting (the database is read again on a timer either way).
+/// Nothing a person could lose is held here: conversations, what has to happen next and the audit are in the database. What is here is how
+/// to reach the database, Data and the model, the text that is just being written, and the sign-ins of people who are here.
 pub struct App {
-    pub threads: Threads,
+    pub sessions: Sessions,
+    pub tasks: Tasks,
+    /// Does the work that is due, on as many places as this server has.
+    pub runtime: Runtime,
+    pub lives: Lives,
+    pub sign_ins: SignIns,
+    pub peers: Peers,
+    /// The bounds of one turn of an agent.
+    pub turns: TurnLimits,
     pub agents: Agents,
     pub skills: Skills,
     pub web: crate::web::Web,
@@ -35,9 +49,8 @@ pub struct App {
     pub platform: Arc<dyn Platform>,
     /// The code interpreter, when a sandbox service is configured.
     pub code: Option<Arc<crate::code::Code>>,
+    /// The bounds of an agent in a workflow step.
     pub limits: Limits,
-    /// The id of a run that has new events, so a stream that waits wakes at once.
-    pub wake: broadcast::Sender<String>,
 }
 
 pub type Shared = Arc<App>;

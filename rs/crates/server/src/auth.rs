@@ -2,7 +2,11 @@
 //! checked against its published keys. Exactly RS256 (never the algorithm a token asks for, which is how
 //! forged tokens get accepted), the issuer and this service's audience, and an expiry.
 
-use std::{collections::HashMap, sync::RwLock, time::Duration};
+use std::{
+    collections::HashMap,
+    sync::RwLock,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 use axum::{extract::FromRequestParts, http::request::Parts};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
@@ -16,6 +20,8 @@ pub struct Caller {
     pub name: String,
     /// The bearer token itself, kept to act for the person against Data (C2).
     pub token: String,
+    /// When the token is over.
+    pub expires: SystemTime,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -27,6 +33,7 @@ pub enum AuthError {
 #[derive(Deserialize)]
 struct Claims {
     sub: String,
+    exp: u64,
     name: Option<String>,
     preferred_username: Option<String>,
 }
@@ -154,6 +161,7 @@ impl Verifier {
             name: c.name.or(c.preferred_username).unwrap_or_default(),
             subject: c.sub,
             token: token.to_owned(),
+            expires: UNIX_EPOCH + Duration::from_secs(c.exp),
         })
     }
 }

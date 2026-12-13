@@ -22,6 +22,8 @@ pub struct Part {
 
 #[derive(Default)]
 struct Buffer {
+    /// Whether anybody has said yet at which place this begins.
+    began: bool,
     parts: VecDeque<Part>,
     bytes: usize,
     /// The id of the newest part.
@@ -59,6 +61,11 @@ impl Live {
     pub fn at(&self, position: i64, generation: i64) {
         let base = saved_id(position) + generation.clamp(0, SERVERS - 1) * PARTS;
         let mut buffer = lock(&self.buffer);
+        if !buffer.began {
+            buffer.began = true;
+            // What happened before was never here: whoever has not seen it reads what was saved.
+            buffer.gone = saved_id(position);
+        }
         buffer.last = buffer.last.max(base);
     }
 
@@ -119,6 +126,12 @@ pub struct Watch {
 }
 
 impl Watch {
+    /// The id of the last part it was given, or of the last one that is gone.
+    #[must_use]
+    pub const fn seen(&self) -> i64 {
+        self.seen
+    }
+
     /// Waits until there is something new.
     pub async fn next(&mut self) -> Seen {
         loop {
@@ -198,6 +211,11 @@ mod tests {
         second.at(4, 2);
         second.push("delta", "d");
         assert_eq!(texts(second.watch(saved_id(4)).next().await), ["d"]);
+
+        // A server that begins at a later place does not have what came before it.
+        let third = Lives::default().of("s");
+        third.at(4, 3);
+        assert_eq!(third.watch(seen).next().await, Seen::Behind);
     }
 
     #[tokio::test]
