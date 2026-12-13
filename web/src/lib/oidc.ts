@@ -4,7 +4,6 @@
 import { runtimeConfig } from "./config";
 
 const KEY = "chat.oidc";
-const SEEN = "chat.signed-in";
 
 const CALLBACK = "/auth/callback";
 const RETURN = "chat.return";
@@ -23,7 +22,7 @@ async function challengeFor(verifier: string): Promise<string> {
   return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
 }
 
-async function authorizeUrl(origin: string, email: string, verifier: string, state: string, idp = "", action = "", silent = false): Promise<string> {
+async function authorizeUrl(origin: string, verifier: string, state: string): Promise<string> {
   const { authority, clientId } = await runtimeConfig();
   const q = new URLSearchParams({
     client_id: clientId,
@@ -34,21 +33,19 @@ async function authorizeUrl(origin: string, email: string, verifier: string, sta
     code_challenge: await challengeFor(verifier),
     code_challenge_method: "S256",
   });
-  if (email) q.set("login_hint", email);
-  if (idp) q.set("kc_idp_hint", idp);
-  if (action) q.set("kc_action", action);
-  if (silent) q.set("prompt", "none");
   return `${authority}/protocol/openid-connect/auth?${q}`;
 }
 
-export async function beginSignIn(email = "", idp = "", action = "", silent = false): Promise<void> {
+/** Opens the sign-in page. Whoever still has a session there comes straight back without being asked.
+ * It takes this page's place in the history, so Back does not land here and open it again. */
+export async function beginSignIn(): Promise<void> {
   const verifier = random(48);
   const state = random(24);
   // where to come back to: Keycloak always returns to the callback address
   const here = window.location.pathname + window.location.search;
   if (!here.startsWith("/auth/")) sessionStorage.setItem(RETURN, here);
   sessionStorage.setItem(KEY, JSON.stringify({ verifier, state }));
-  window.location.assign(await authorizeUrl(window.location.origin, email.trim(), verifier, state, idp, action, silent));
+  window.location.replace(await authorizeUrl(window.location.origin, verifier, state));
 }
 
 async function logoutUrl(idToken: string | null = null): Promise<string> {
@@ -59,11 +56,6 @@ async function logoutUrl(idToken: string | null = null): Promise<string> {
 }
 
 export async function endSignIn(idToken: string | null = null): Promise<void> {
-  try {
-    localStorage.removeItem(SEEN);
-  } catch {
-    /* nothing to forget */
-  }
   window.location.assign(await logoutUrl(idToken));
 }
 
@@ -72,15 +64,6 @@ export function takeReturnPath(): string {
   const saved = sessionStorage.getItem(RETURN);
   sessionStorage.removeItem(RETURN);
   return saved && saved.startsWith("/") && !saved.startsWith("//") && saved !== "/" ? saved : "/chat/";
-}
-
-/** True if someone signed in on this browser and has not signed out: Keycloak likely still knows them. */
-export function signedInBefore(): boolean {
-  try {
-    return localStorage.getItem(SEEN) === "1";
-  } catch {
-    return false;
-  }
 }
 
 export interface Token {
@@ -115,27 +98,11 @@ export async function finishSignIn(href: string): Promise<Token | null> {
   const saved = sessionStorage.getItem(KEY);
   sessionStorage.removeItem(KEY);
   const code = url.searchParams.get("code");
-  if (["login_required", "interaction_required", "consent_required"].includes(url.searchParams.get("error") ?? "")) {
-    try {
-      localStorage.removeItem(SEEN);
-    } catch {
-      /* nothing to forget */
-    }
-    throw new Error("Signed out. Sign in again.");
-  }
   if (url.searchParams.has("error") || !code || !saved) throw new Error("Sign-in did not complete. Try again.");
   const { verifier, state } = JSON.parse(saved) as { verifier: string; state: string };
   if (stateParam !== state) throw new Error("That sign-in did not start here. Try again.");
 
-  const promise = (async () => {
-    const got = await tokens({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: url.origin + CALLBACK });
-    try {
-      localStorage.setItem(SEEN, "1");
-    } catch {
-      /* private window */
-    }
-    return got;
-  })();
+  const promise = tokens({ grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: url.origin + CALLBACK });
   inflight.set(stateParam, promise);
   return promise;
 }

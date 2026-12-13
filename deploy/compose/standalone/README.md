@@ -14,6 +14,14 @@ Models: chat `gpt-5.4-mini`, embeddings `text-embedding-3-small`; change them wi
 
 Open <http://localhost:8001> and sign in as `admin`. The password is in `secrets/admin_password`.
 
+## The sign-in page
+
+- **Your name:** set it before the first start: `SIGN_IN_NAME="Acme" ./gen-secrets.sh`. Later, change **Display name** in Keycloak's realm settings.
+- **Your mark:** replace `deploy/sign-in-theme/loamz/login/resources/img/mark.svg`. The colours are at the top of `css/loamz.css` beside it.
+- **Google, Microsoft and others:** add them in Keycloak under **Identity providers**. Each gets a button on the page.
+
+Keycloak's admin page is <http://localhost:8082/admin>: user `admin`, password in `secrets/keycloak_admin_password`. Choose the `loamz` realm.
+
 ## Local embeddings and speech
 
 ```sh

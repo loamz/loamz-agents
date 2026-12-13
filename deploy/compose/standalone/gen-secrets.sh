@@ -74,6 +74,7 @@ CONSOLE_HOST=$console_host
 KEYCLOAK_HOST=$keycloak_host
 CONSOLE_URL=$console_url
 KEYCLOAK_URL=$keycloak_url
+SIGN_IN_NAME="${SIGN_IN_NAME:-Loamz}"
 ENV
 
 echo "Done. Start with: docker compose up -d --build"

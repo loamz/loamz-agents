@@ -54,8 +54,10 @@ services:
       ADMIN_SUBJECT: ${ADMIN_SUBJECT:?run ./gen-secrets.sh}
       ADMIN_PASSWORD_FILE: /run/secrets/admin_password
       CONSOLE_URL: ${CONSOLE_URL}
+      SIGN_IN_NAME: ${SIGN_IN_NAME:-Loamz}
     volumes:
       - ./realm-loamz.json:/opt/keycloak/data/import/realm-loamz.json:ro
+      - ../../sign-in-theme/loamz:/opt/keycloak/themes/loamz:ro
       - ./secret-env.sh:/opt/secret-env.sh:ro
     secrets: [postgres_password, keycloak_admin_password, admin_password]
     ports:

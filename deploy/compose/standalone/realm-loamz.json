@@ -1,6 +1,7 @@
 {
   "realm": "loamz",
-  "displayName": "Loamz",
+  "displayName": "${SIGN_IN_NAME}",
+  "loginTheme": "loamz",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

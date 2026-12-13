@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createAgentsClient, type MeInfo, type SpaceView } from "./api";
 import { isFramed, linkToHost, type HostLink } from "./hostFrame";
-import { beginSignIn, endSignIn, finishSignIn, renew, signedInBefore, type Token } from "./oidc";
+import { beginSignIn, endSignIn, finishSignIn, renew, type Token } from "./oidc";
 import { applyTheme, startTheme } from "./theme";
 import { pickWorkspace, rememberWorkspace, rememberedWorkspace, workspaceMeantByHost } from "./workspaceSelection";
 
@@ -28,8 +28,7 @@ interface AuthState {
   /** One client for as long as the same person is signed in: screens reload for a new person, not a renewed token. */
   api: ReturnType<typeof createAgentsClient> | null;
   error: string | null;
-  /** Signs in, straight through `provider` (such as `google`) when one is named. */
-  signIn: (provider?: string) => void;
+  signIn: () => void;
   signOut: () => void;
   setWorkspace: (ws: string) => void;
   refreshWorkspaces: () => Promise<void>;
@@ -148,13 +147,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setReady(true);
           return;
         }
-        // A reload forgets the token, which is only held in memory. Keycloak's own session gives a new one without asking;
-        // if that has ended too, it comes back saying so and the sign-in card is shown.
-        if (signedInBefore()) {
-          await beginSignIn("", "", "", true);
-          return;
-        }
-        setReady(true);
+        // A first visit, or a reload, which forgets the token because it is only held in memory.
+        await beginSignIn();
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : "Sign-in failed");
@@ -225,9 +219,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [token]);
   const api = useMemo(() => (person === null ? null : createAgentsClient(() => latestToken)), [person]);
 
-  const signIn = useCallback((provider = "") => {
+  const signIn = useCallback(() => {
     setError(null);
-    void beginSignIn("", provider);
+    beginSignIn().catch((err: unknown) => setError(err instanceof Error ? err.message : "Sign-in failed"));
   }, []);
 
   const signOut = useCallback(() => {

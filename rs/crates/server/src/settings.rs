@@ -190,8 +190,4 @@ pub struct Settings {
     /// The origins, comma separated, that may frame the console.
     #[arg(long, env = "LOAMZ_AGENTS_FRAME_ORIGINS", help_heading = "Console")]
     frame_origins: Option<String>,
-    /// Sign-in providers that get a button of their own, comma separated, such as google,microsoft: each is the name of an identity
-    /// provider in the sign-in service (an alias in Keycloak). Left out, there is one Sign in button, and the service shows its choices.
-    #[arg(long, env = "LOAMZ_AGENTS_SIGN_IN_PROVIDERS", help_heading = "Console")]
-    sign_in_providers: Option<String>,
 }
