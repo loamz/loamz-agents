@@ -22,6 +22,8 @@ export function useConversation(session: string | null) {
   const api = useAgentsApi();
   const [at, setAt] = useState<Conversation | null>(null);
   const [sending, setSending] = useState<Sending[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const [failure, setFailure] = useState<{ session: string; message: string } | null>(null);
   const [ended, setEnded] = useState(0);
 
   // The token is renewed while a conversation is open; the next stream takes the one there is then.
@@ -90,15 +92,28 @@ export function useConversation(session: string | null) {
       const now = base.current;
       return now !== null && busy(conversation(now.detail, now.since).detail.state);
     };
-    follow({ signal: leave.signal, read: () => read(session, true), live, busy: waits }).catch((error: unknown) => {
-      if (!leave.signal.aborted) toast.error(formatProblem(error, "Could not open the conversation"));
+    // Keep reconnecting automatically while also letting the reader retry immediately.
+    const readSession = async () => {
+      try {
+        const cursor = await read(session, true);
+        if (!leave.signal.aborted) setFailure(null);
+        return cursor;
+      } catch (error) {
+        if (!leave.signal.aborted)
+          setFailure({ session, message: formatProblem(error, "Could not open the conversation") });
+        throw error;
+      }
+    };
+    void follow({ signal: leave.signal, read: readSession, live, busy: waits }).catch((error) => {
+      if (!leave.signal.aborted)
+        setFailure({ session, message: formatProblem(error, "Could not open the conversation") });
     });
     return () => {
       leave.abort();
       showing.current = null;
       base.current = null;
     };
-  }, [session, api, workspace, read, again, show]);
+  }, [session, api, workspace, read, again, show, attempt]);
 
   /** Says something; `false` when the server did not take it. */
   const send = async (id: string, text: string, files: string[]): Promise<boolean> => {
@@ -114,7 +129,9 @@ export function useConversation(session: string | null) {
       if (error) {
         const why = formatProblem(error, "Could not send");
         // The server says which limit (5 hours, 7 days or 30 days) is used up.
-        toast.error(response.status === 429 ? `${why}. A workspace admin can raise or clear the limit in Settings.` : why);
+        toast.error(
+          response.status === 429 ? `${why}. A workspace admin can raise or clear the limit in Settings.` : why,
+        );
         return false;
       }
       await read(id, false).catch(() => {});
@@ -130,7 +147,9 @@ export function useConversation(session: string | null) {
   const stop = async () => {
     if (!api || !session) return;
     // When it has just ended there is nothing to stop, and nothing to tell.
-    await api.POST("/api/v1/workspaces/{ws}/sessions/{id}/stop", { params: { path: { ws: workspace, id: session } } });
+    await api.POST("/api/v1/workspaces/{ws}/sessions/{id}/stop", {
+      params: { path: { ws: workspace, id: session } },
+    });
     again(session);
   };
 
@@ -147,9 +166,18 @@ export function useConversation(session: string | null) {
   const shown = at && at.detail.id === session ? at : null;
   const arrived = (m: Sending) =>
     shown?.detail.messages.some(
-      (has) => has.role === "user" && !m.known.has(has.id) && has.text === m.text && has.files.join() === m.files.join(),
+      (has) =>
+        has.role === "user" &&
+        !m.known.has(has.id) &&
+        has.text === m.text &&
+        has.files.join() === m.files.join(),
     );
   return {
+    loadError: failure?.session === session ? failure.message : "",
+    retry: () => {
+      setFailure(null);
+      setAttempt((value) => value + 1);
+    },
     detail: shown?.detail ?? null,
     writing: shown?.writing ?? null,
     sending: sending.filter((m) => m.session === session && !arrived(m)),

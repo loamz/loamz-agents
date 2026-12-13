@@ -1,5 +1,6 @@
+import { useWorkflowRun } from "./useWorkflowRun";
+import { LoadError } from "../LoadError";
 import { useRouter, useSearchParams } from "@/src/lib/router";
-import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, Waypoints, XOctagon } from "lucide-react";
 import {
   Badge,
@@ -14,7 +15,7 @@ import {
   toast,
 } from "@/src/design";
 import { Markdown } from "@/src/components/Markdown";
-import { formatProblem, formatTime, type RunView } from "@/src/lib/api";
+import { formatProblem, formatTime } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { stateTone } from "@/src/lib/state-tone";
 import { runLabel } from "./model";
@@ -26,31 +27,7 @@ export function WorkflowRunView() {
   const { workspace } = useAuth();
   const api = useAgentsApi();
 
-  const [run, setRun] = useState<RunView | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  const load = useCallback(async () => {
-    if (!api || !runId) return;
-    try {
-      const res = await api.GET("/api/v1/workspaces/{ws}/workflow-runs/{run}", {
-        params: { path: { ws: workspace, run: runId } },
-      });
-      if (res.data) setRun(res.data);
-    } finally {
-      setLoading(false);
-    }
-  }, [api, workspace, runId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  useEffect(() => {
-    if (run?.state !== "running") return;
-    const t = setInterval(() => void load(), 2500);
-    return () => clearInterval(t);
-  }, [run?.state, load]);
-
+  const { run, loading, load, loadError } = useWorkflowRun(runId);
   const handleStop = async () => {
     if (!api || !runId) return;
     const ok = await confirmAction({
@@ -79,6 +56,7 @@ export function WorkflowRunView() {
     );
   }
 
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   if (loading && !run) {
     return (
       <Body>
@@ -163,9 +141,7 @@ export function WorkflowRunView() {
                     <span className="font-mono font-semibold text-foreground">{s.id}</span>
                     <Badge tone={stateTone(s.state)}>{s.state}</Badge>
                   </div>
-                  {s.decided_by && (
-                    <span className="text-2xs text-muted">Decided by {s.decided_by}</span>
-                  )}
+                  {s.decided_by && <span className="text-2xs text-muted">Decided by {s.decided_by}</span>}
                 </div>
                 {s.error && (
                   <pre className="whitespace-pre-wrap rounded-md border border-danger/30 bg-danger/10 p-2 font-mono text-2xs text-danger">

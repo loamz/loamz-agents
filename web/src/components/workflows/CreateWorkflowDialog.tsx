@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Button, Dialog, DialogContent, DialogFooter, Input, Select, toast } from "@/src/design";
 import { formatProblem, type AgentView, type WorkflowView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -10,7 +12,7 @@ interface CreateWorkflowProps {
 }
 export function CreateWorkflowDialog(props: CreateWorkflowProps) {
   const { open, onOpenChange } = props;
-  const { name, setName, agentId, setAgentId, agents, loadingAgents, busy, handleCreate } =
+  const { name, setName, agentId, setAgentId, agents, load, loadError, loadingAgents, busy, handleCreate } =
     useNewWorkflow(props);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -32,13 +34,17 @@ export function CreateWorkflowDialog(props: CreateWorkflowProps) {
           </label>
           <label className="block space-y-1">
             <span className="text-xs font-medium text-foreground">First agent</span>
-            <Select
-              value={agentId || agents[0]?.id || ""}
-              onValueChange={setAgentId}
-              options={agents.map((a) => ({ value: a.id, label: a.name }))}
-              placeholder={loadingAgents ? "Loading…" : "No agents yet"}
-            />
-            {!loadingAgents && agents.length === 0 && (
+            {loadError ? (
+              <LoadError message={loadError} retry={load} />
+            ) : (
+              <Select
+                value={agentId || agents[0]?.id || ""}
+                onValueChange={setAgentId}
+                options={agents.map((a) => ({ value: a.id, label: a.name }))}
+                placeholder={loadingAgents ? "Loading…" : "No agents yet"}
+              />
+            )}
+            {!loadError && !loadingAgents && agents.length === 0 && (
               <span className="block text-2xs text-muted">
                 Make an agent under Agents first: a step needs one.
               </span>
@@ -48,7 +54,11 @@ export function CreateWorkflowDialog(props: CreateWorkflowProps) {
             <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" disabled={busy || !name.trim() || agents.length === 0}>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={busy || loadingAgents || !!loadError || !name.trim() || agents.length === 0}
+            >
               {busy ? "Creating…" : "Create"}
             </Button>
           </DialogFooter>
@@ -63,12 +73,13 @@ function useNewWorkflow({ open, onOpenChange, onCreated }: CreateWorkflowProps) 
   const api = useAgentsApi();
 
   const [name, setName] = useState("");
-  const { agentId, setAgentId, agents, loadingAgents } = useFirstAgent(open);
+  const { agentId, setAgentId, agents, load, loadError, loadingAgents } = useFirstAgent(open);
   const [busy, setBusy] = useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!api || !name.trim()) return;
+    if (loadingAgents || loadError) return;
     const chosen = agentId || agents[0]?.id || "";
     if (!chosen) return;
     setBusy(true);
@@ -102,7 +113,7 @@ function useNewWorkflow({ open, onOpenChange, onCreated }: CreateWorkflowProps) 
     }
   };
 
-  return { name, setName, agentId, setAgentId, agents, loadingAgents, busy, handleCreate };
+  return { name, setName, agentId, setAgentId, agents, load, loadError, loadingAgents, busy, handleCreate };
 }
 
 function useFirstAgent(open: boolean) {
@@ -110,30 +121,14 @@ function useFirstAgent(open: boolean) {
   const api = useAgentsApi();
   const [agentId, setAgentId] = useState("");
   const [agents, setAgents] = useState<AgentView[]>([]);
-  const [loadingAgents, setLoadingAgents] = useState(false);
-  useEffect(() => {
-    if (!open || !api) return;
-    let cancelled = false;
-    void (async () => {
-      setLoadingAgents(true);
-      try {
-        const res = await api.GET("/api/v1/workspaces/{ws}/agents", {
-          params: { path: { ws: workspace } },
-        });
-        if (!cancelled && res.data) {
-          setAgents(res.data.items);
-          if (!agentId && res.data.items[0]) {
-            setAgentId(res.data.items[0].id);
-          }
-        }
-      } finally {
-        if (!cancelled) setLoadingAgents(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, api, workspace, agentId]);
-
-  return { agentId, setAgentId, agents, loadingAgents };
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/agents", { params: { path: { ws: workspace } } });
+      if (isCurrent()) setAgents(requireData(result, "Could not load agents").items);
+    },
+    [api, workspace],
+  );
+  const { loading: loadingAgents, error: loadError, reload: load } = useWorkspaceLoad(open && !!api, read);
+  return { agentId, setAgentId, agents, load, loadError, loadingAgents };
 }

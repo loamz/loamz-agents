@@ -1,3 +1,4 @@
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useRouter } from "@/src/lib/router";
 import { useCallback, useMemo, useState } from "react";
 import { toast } from "@/src/design";
@@ -11,7 +12,7 @@ export function useMarketplace() {
   const router = useRouter();
   const catalog = useCatalog();
 
-  const { open, back, live, parts, setSelected } = useSelection(catalog);
+  const { open, back, live, parts, setSelected, detailError, retryDetail } = useSelection(catalog);
   const { busy, perform } = useInstallAction(catalog);
   const { installItem, updateInstall, removeItem } = useInstalls();
   const consent = useInstallConsent(catalog, perform);
@@ -42,6 +43,8 @@ export function useMarketplace() {
   const toggle = (id: string, enabled: boolean) => void perform(() => updateInstall(id, { enabled }));
   return {
     ...catalog,
+    detailError,
+    retryDetail,
     busy,
     add,
     open,
@@ -64,20 +67,22 @@ function useSelection({ all, setError }: ReturnType<typeof useCatalog>) {
     (item: Listing) => {
       setError("");
       setSelected(item);
-      if (!api) return;
-      void (async () => {
-        const res = await api.GET("/api/v1/workspaces/{ws}/marketplace/{item}", {
-          params: { path: { ws: workspace, item: item.id } },
-        });
-        if (res.data) {
-          const full = res.data;
-          setSelected((curr) => (curr?.id === full.id ? full : curr));
-        }
-      })();
     },
-    [api, workspace, setError],
+    [setError],
   );
-
+  const selectedId = selected?.id;
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      if (!selectedId) return;
+      const res = await api.GET("/api/v1/workspaces/{ws}/marketplace/{item}", {
+        params: { path: { ws: workspace, item: selectedId } },
+      });
+      if (isCurrent()) setSelected(requireData(res, "Could not load this listing"));
+    },
+    [api, workspace, selectedId],
+  );
+  const { error: detailError, reload: retryDetail } = useWorkspaceLoad(!!api && !!selectedId, read);
   const live = useMemo(() => {
     if (!selected) return null;
     const fromList = all.find((i) => i.id === selected.id);
@@ -97,7 +102,7 @@ function useSelection({ all, setError }: ReturnType<typeof useCatalog>) {
     setSelected(null);
     setError("");
   };
-  return { open, live, parts, back, setSelected };
+  return { open, live, parts, back, detailError, retryDetail, setSelected };
 }
 
 function useInstalls() {

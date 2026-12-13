@@ -44,6 +44,13 @@ its entry in `rs/DEPENDENCIES.toml` (`cargo xtask check-deps`). One way to do ea
 - Names say what a thing is for in the product: `standing`, `publish`, `approve`.
 - Comments say why. If a comment says what, rename instead.
 
+## Console
+
+- Use the shared design components, generated API types and server-provided permissions. Keep keys out of URLs, browser storage and examples.
+- Load workspace data with `useWorkspaceLoad`. Check `isCurrent()` before updating state. Use `requireData` for a required response. Live streams own their reconnect logic.
+- A failed request shows the error and **Try again** where the result belongs. Show an empty state only after a successful read. Retry the read without repeating a write.
+- Check affected screens at 1280 and 390 px in light and dark. Verify keyboard navigation and keep first-load JavaScript under 170 KB gzip.
+
 ## Tests
 
 Through the HTTP API, against real SQLite and real PostgreSQL. No fixed sleeps (`common::eventually`). A bug gets a test that

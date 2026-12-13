@@ -1,3 +1,4 @@
+import { LoadError } from "../LoadError";
 import { useCallback, useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { Button, Input, Page, Segmented, Select } from "@/src/design";
@@ -15,6 +16,12 @@ export function MarketplaceWorkspace() {
   const market = useMarketplace();
   // Filters survive a visit to a listing and its consent dialog.
   const filters = useFilters(market);
+  if (market.loadError)
+    return (
+      <Page title="Marketplace">
+        <LoadError message={market.loadError} retry={market.refresh} />
+      </Page>
+    );
   const { live, currentConsent, permissions, setPermissions, findInstall, busy, cancelConsent, confirm } =
     market;
   return (
@@ -34,6 +41,12 @@ export function MarketplaceWorkspace() {
 }
 function ListingDetail({ market, live }: { market: Marketplace; live: Listing }) {
   const { parts, installed, findInstall, busy, error, back, add, remove, open, openConsent, toggle } = market;
+  if (market.detailError)
+    return (
+      <Page title={live.name} onBack={back}>
+        <LoadError message={market.detailError} retry={market.retryDetail} />
+      </Page>
+    );
   return live.kind === "plugin" ? (
     <PluginDetail
       item={live}

@@ -1,6 +1,8 @@
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { Link } from "@/src/lib/router";
 import { Play, Plus, Square, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Badge, Button, Input, Segmented, SettingGroup, SettingRow, confirmAction, toast } from "@/src/design";
 import { formatProblem, type AgentDetail, type SessionView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -25,29 +27,22 @@ export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
   const [audience, setAudience] = useState<Audience>("owner");
   const [busy, setBusy] = useState(false);
 
-  const fetchRunning = useCallback(async () => {
-    if (!api) return null;
-    const res = await api.GET("/api/v1/workspaces/{ws}/sessions", {
-      params: { path: { ws: workspace }, query: { kind: "always_on" } },
-    });
-    return res.data ? res.data.items.filter((s) => s.agent_id === agent.id) : null;
-  }, [api, workspace, agent.id]);
-
-  const load = useCallback(async () => {
-    const found = await fetchRunning();
-    if (found) setRunning(found);
-  }, [fetchRunning]);
-
-  useEffect(() => {
-    let cancelled = false;
-    void fetchRunning().then((found) => {
-      if (!cancelled && found) setRunning(found);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchRunning]);
-
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/sessions", {
+        params: { path: { ws: workspace }, query: { kind: "always_on" } },
+      });
+      if (isCurrent())
+        setRunning(
+          requireData(result, "Could not load automations").items.filter(
+            (session) => session.agent_id === agent.id,
+          ),
+        );
+    },
+    [api, workspace, agent.id],
+  );
+  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
   const selected = running.find((s) => s.id === selectedId) ?? running[0];
   const canManage = Boolean(selected && (selected.always_on?.owner === me || isWorkspaceAdmin));
 
@@ -113,9 +108,19 @@ export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
   };
 
   const settings = selected?.always_on;
+  if (loading && running.length === 0)
+    return (
+      <p role="status" className="text-sm text-muted">
+        Loading…
+      </p>
+    );
+  if (loadError) return <LoadError message={loadError} retry={load} />;
   return (
     <div className="space-y-6">
-      <SettingGroup title="Runs by itself" description="An always-on agent keeps its own conversation and notes, and works without anyone signed in.">
+      <SettingGroup
+        title="Runs by itself"
+        description="An always-on agent keeps its own conversation and notes, and works without anyone signed in."
+      >
         {running.map((s) => (
           <SettingRow
             key={s.id}
@@ -123,7 +128,11 @@ export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
             description={`${AUDIENCE_LABEL[s.always_on?.audience ?? "owner"]} · ${s.always_on?.owner === me ? "yours" : s.always_on?.owner}`}
           >
             {s.always_on?.paused && <Badge tone="neutral">Switched off</Badge>}
-            <Button size="sm" variant={s.id === selected?.id ? "secondary" : "ghost"} onClick={() => setSelectedId(s.id)}>
+            <Button
+              size="sm"
+              variant={s.id === selected?.id ? "secondary" : "ghost"}
+              onClick={() => setSelectedId(s.id)}
+            >
               Settings
             </Button>
             <Button size="sm" variant="ghost" asChild>
@@ -132,7 +141,13 @@ export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
           </SettingRow>
         ))}
         <form onSubmit={startAgent} className="flex flex-wrap items-center gap-2 px-4 py-3">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name, e.g. Stock keeper" className="min-w-48 flex-1" maxLength={200} />
+          <Input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Name, e.g. Stock keeper"
+            className="min-w-48 flex-1"
+            maxLength={200}
+          />
           <Segmented<Audience>
             label="Who may reach it"
             value={audience}
@@ -153,7 +168,10 @@ export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
         <>
           <WakesUpWhen key={selected.id} agentId={selected.id} canManage={canManage} />
           <SettingGroup title={selected.title}>
-            <SettingRow label="Who may reach it" description="They may write to it, read what it says, and let their agents ask it.">
+            <SettingRow
+              label="Who may reach it"
+              description="They may write to it, read what it says, and let their agents ask it."
+            >
               {canManage ? (
                 <Segmented<Audience>
                   label="Who may reach it"
@@ -177,18 +195,30 @@ export function AlwaysOnTab({ agent }: { agent: AgentDetail }) {
               }
             >
               {isWorkspaceAdmin && (
-                <Button size="sm" variant="secondary" onClick={() => void setToolAccess(!settings.tools_approved_version)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void setToolAccess(!settings.tools_approved_version)}
+                >
                   {settings.tools_approved_version ? "Take back" : "Allow tools"}
                 </Button>
               )}
             </SettingRow>
             {canManage && (
-              <SettingRow label={settings.paused ? "Switched off" : "Switched on"} description="Switched off, nothing wakes it; what comes waits.">
+              <SettingRow
+                label={settings.paused ? "Switched off" : "Switched on"}
+                description="Switched off, nothing wakes it; what comes waits."
+              >
                 <Button size="sm" variant="secondary" onClick={() => void change({ paused: !settings.paused })}>
                   {settings.paused ? <Play /> : <Square />}
                   <span>{settings.paused ? "Switch on" : "Switch off"}</span>
                 </Button>
-                <Button size="icon-sm" variant="danger" aria-label={`Delete ${selected.title}`} onClick={() => void deleteAgent()}>
+                <Button
+                  size="icon-sm"
+                  variant="danger"
+                  aria-label={`Delete ${selected.title}`}
+                  onClick={() => void deleteAgent()}
+                >
                   <Trash2 />
                 </Button>
               </SettingRow>

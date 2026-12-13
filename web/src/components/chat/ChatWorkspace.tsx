@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Select, confirmAction, toast } from "@/src/design";
 import { formatProblem, type AgentView, type SessionView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
@@ -21,30 +23,27 @@ export function ChatWorkspace() {
 
   const [threads, setThreads] = useState<SessionView[]>([]);
   const [agents, setAgents] = useState<AgentView[]>([]);
-  const [loadingList, setLoadingList] = useState(true);
+
   const [chosenAgent, setChosenAgent] = useState(PLAIN_ASSISTANT);
   const boxRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const load = useCallback(async () => {
-    if (!api) return;
-    try {
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api) return;
       const [sessionList, agentList] = await Promise.all([
         api.GET("/api/v1/workspaces/{ws}/sessions", { params: { path: { ws: workspace } } }),
         api.GET("/api/v1/workspaces/{ws}/agents", { params: { path: { ws: workspace } } }),
       ]);
-      if (sessionList.data) setThreads(sessionList.data.items);
-      if (agentList.data) setAgents(agentList.data.items);
-    } catch (err) {
-      toast.error(formatProblem(err, "Could not load conversations"));
-    } finally {
-      setLoadingList(false);
-    }
-  }, [api, workspace]);
 
-  useEffect(() => {
-    void (async () => load())();
-  }, [load]);
-
+      if (!isCurrent()) return;
+      const chats = requireData(sessionList, "Could not load conversations");
+      const available = requireData(agentList, "Could not load agents");
+      setThreads(chats.items);
+      setAgents(available.items);
+    },
+    [api, workspace],
+  );
+  const { loading: loadingList, error: loadError, reload: load } = useWorkspaceLoad(!!api, read);
   const agentChoices = useMemo(
     () => [
       { value: PLAIN_ASSISTANT, label: "Plain assistant" },
@@ -106,6 +105,7 @@ export function ChatWorkspace() {
   return (
     <div className="flex h-full min-h-0 flex-1 overflow-hidden">
       <ThreadSidebar
+        failure={loadError ? <LoadError message={loadError} retry={load} /> : null}
         threads={threads}
         loading={loadingList}
         selected={selectedId}
@@ -135,7 +135,13 @@ export function ChatWorkspace() {
               />
             ),
             agentPicker: (
-              <Select size="sm" value={chosenAgent} onValueChange={setChosenAgent} options={agentChoices} aria-label="Assistant" />
+              <Select
+                size="sm"
+                value={chosenAgent}
+                onValueChange={setChosenAgent}
+                options={agentChoices}
+                aria-label="Assistant"
+              />
             ),
           }}
         />

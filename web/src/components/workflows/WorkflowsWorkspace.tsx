@@ -1,9 +1,10 @@
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useState } from "react";
 import { Plus, Waypoints } from "lucide-react";
 import { Badge, Button, DataTable, Page, PageEmpty, type Column } from "@/src/design";
 import { formatTime, type WorkflowView } from "@/src/lib/api";
-import { useInitialLoad } from "@/src/lib/useWorkspaceLoad";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { WorkflowDetailView } from "./WorkflowDetailView";
 import { CreateWorkflowDialog } from "./CreateWorkflowDialog";
@@ -14,7 +15,7 @@ export function WorkflowsWorkspace() {
   const selectedId = searchParams.get("id");
 
   const [creating, setCreating] = useState(false);
-  const { workflows, loading } = useWorkflowList(selectedId);
+  const { workflows, loading, load, loadError } = useWorkflowList(selectedId);
   if (selectedId) {
     return <WorkflowDetailView workflowId={selectedId} />;
   }
@@ -30,7 +31,9 @@ export function WorkflowsWorkspace() {
         </Button>
       }
     >
-      {loading && workflows.length === 0 ? (
+      {loadError ? (
+        <LoadError message={loadError} retry={load} />
+      ) : loading && workflows.length === 0 ? (
         <p className="text-sm text-muted">Loading workflows…</p>
       ) : workflows.length === 0 ? (
         <PageEmpty
@@ -102,24 +105,17 @@ function useWorkflowList(selectedId: string | null) {
   const api = useAgentsApi();
 
   const [workflows, setWorkflows] = useState<WorkflowView[]>([]);
-  const [loading, setLoading] = useState(true);
 
   const read = useCallback(
     async (isCurrent: () => boolean) => {
-      if (!api || selectedId) return;
-
-      setLoading(true);
-      try {
-        const res = await api.GET("/api/v1/workspaces/{ws}/workflows", {
-          params: { path: { ws: workspace } },
-        });
-        if (isCurrent() && res.data) setWorkflows(res.data.items);
-      } finally {
-        if (isCurrent()) setLoading(false);
-      }
+      if (!api) return;
+      const result = await api.GET("/api/v1/workspaces/{ws}/workflows", {
+        params: { path: { ws: workspace } },
+      });
+      if (isCurrent()) setWorkflows(requireData(result, "Could not load workflows").items);
     },
-    [api, workspace, selectedId],
+    [api, workspace],
   );
-  useInitialLoad(read);
-  return { workflows, loading };
+  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api && !selectedId, read);
+  return { workflows, loading, load, loadError };
 }

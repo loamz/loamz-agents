@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { LoadError } from "../LoadError";
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
+import { useCallback, useState } from "react";
 import { Download, Paperclip, Plus, X } from "lucide-react";
 import { Button, FilePicker, toast } from "@/src/design";
 import { formatProblem } from "@/src/lib/api";
@@ -47,31 +49,31 @@ export function useConversationFiles({
         params: { path: { ws: workspace, volume: `chat-${thread}` } },
       });
       // No folder yet is no files.
-      return res.data?.items ?? [];
+      return res.response.status === 404 ? [] : requireData(res, "Could not load files").items;
     },
     [api, workspace],
   );
 
-  useEffect(() => {
-    if (!api || !threadId) return;
-    let cancelled = false;
-    void (async () => {
-      const res = await api.GET("/api/v1/workspaces/{ws}/files/{volume}", {
-        params: { path: { ws: workspace, volume: `chat-${threadId}` } },
-      });
-      if (!cancelled) setFiles(res.data?.items ?? []);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace, threadId, revision]);
-
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!threadId) return;
+      const next = await load(threadId);
+      if (isCurrent()) setFiles(next);
+    },
+    [load, threadId],
+  );
+  const { error, reload } = useWorkspaceLoad(!!api && !!threadId, read, revision);
   const displayedFiles = threadId ? files : [];
 
   /** Puts the files of a message in the folder; the names they got, or `null` when one could not be put there. */
   const upload = async (thread: string, picked: File[]): Promise<string[] | null> => {
     if (!api) return null;
-    const taken = new Set((await load(thread)).map((f) => f.path));
+    const existing = await load(thread).catch((reason) => {
+      toast.error(formatProblem(reason, "Could not check file names"));
+      return null;
+    });
+    if (!existing) return null;
+    const taken = new Set(existing.map((file) => file.path));
     const names: string[] = [];
     for (const file of picked) {
       const path = freeName(file.name, taken);
@@ -96,7 +98,10 @@ export function useConversationFiles({
 
   const download = async (path: string) => {
     if (!api || !threadId) return;
-    const res = await api.GET("/api/v1/workspaces/{ws}/files/{volume}/{path}", { ...where(path), parseAs: "blob" });
+    const res = await api.GET("/api/v1/workspaces/{ws}/files/{volume}/{path}", {
+      ...where(path),
+      parseAs: "blob",
+    });
     if (res.error || !res.data) {
       toast.error(formatProblem(res.error, "Could not download"));
       return;
@@ -114,10 +119,10 @@ export function useConversationFiles({
     if (!api || !threadId) return;
     const res = await api.DELETE("/api/v1/workspaces/{ws}/files/{volume}/{path}", where(path));
     if (res.error) toast.error(formatProblem(res.error, "Could not delete"));
-    setFiles(await load(threadId));
+    await reload();
   };
 
-  return { files: displayedFiles, upload, download, remove };
+  return { files: displayedFiles, error, reload, upload, download, remove };
 }
 
 type Folder = ReturnType<typeof useConversationFiles>;
@@ -148,7 +153,10 @@ export function PickedChips({ files, onRemove }: { files: File[]; onRemove: (ind
   return (
     <div className="flex flex-wrap items-center gap-1.5 pb-1 pt-1">
       {files.map((f, i) => (
-        <span key={`${f.name}-${i}`} className="flex h-8 items-center gap-1 rounded-md border border-border bg-card pl-2 text-xs">
+        <span
+          key={`${f.name}-${i}`}
+          className="flex h-8 items-center gap-1 rounded-md border border-border bg-card pl-2 text-xs"
+        >
           <span className="max-w-48 truncate text-foreground">{f.name}</span>
           <span className="text-2xs text-muted">{sizeOf(f.size)}</span>
           <Button size="sm" variant="ghost" onClick={() => onRemove(i)} aria-label={`Remove ${f.name}`}>
@@ -181,17 +189,31 @@ export function SentFiles({ paths, onOpen }: { paths: string[]; onOpen: (path: s
 }
 
 export function FileChips({ folder }: { folder: Folder }) {
+  if (folder.error) return <LoadError message={folder.error} retry={folder.reload} />;
   if (folder.files.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5 pb-1 pt-1">
       {folder.files.map((f) => (
-        <span key={f.path} className="flex h-8 items-center gap-1 rounded-md border border-border bg-card pl-2 text-xs">
+        <span
+          key={f.path}
+          className="flex h-8 items-center gap-1 rounded-md border border-border bg-card pl-2 text-xs"
+        >
           <span className="max-w-48 truncate font-mono text-foreground">{f.path}</span>
           <span className="text-2xs text-muted">{sizeOf(f.size)}</span>
-          <Button size="sm" variant="ghost" onClick={() => void folder.download(f.path)} aria-label={`Download ${f.path}`}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void folder.download(f.path)}
+            aria-label={`Download ${f.path}`}
+          >
             <Download />
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => void folder.remove(f.path)} aria-label={`Delete ${f.path}`}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => void folder.remove(f.path)}
+            aria-label={`Delete ${f.path}`}
+          >
             <X />
           </Button>
         </span>

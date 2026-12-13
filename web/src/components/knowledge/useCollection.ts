@@ -1,16 +1,16 @@
+import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useRouter } from "@/src/lib/router";
 import { useCallback, useState } from "react";
 import { confirmAction, toast } from "@/src/design";
 import { formatProblem, type CollectionView, type DocumentView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
-import { useWorkspaceLoad } from "@/src/lib/useWorkspaceLoad";
 import { useCollectionImport } from "./useCollectionImport";
 
 export function useCollection(collectionId: string) {
   const router = useRouter();
   const { workspace } = useAuth();
   const api = useAgentsApi();
-  const { collection, docs, loading, reload } = useCollectionData(collectionId);
+  const { collection, docs, loading, error, reload } = useCollectionData(collectionId);
   const { removeFile, ...imports } = useCollectionImport(collectionId, reload);
   const deleteDocument = async (doc: DocumentView) => {
     if (!api) return;
@@ -54,7 +54,7 @@ export function useCollection(collectionId: string) {
     router.replace("/knowledge");
   };
 
-  return { loading, reload, collection, docs, deleteDocument, deleteCollection, ...imports };
+  return { loading, error, reload, collection, docs, deleteDocument, deleteCollection, ...imports };
 }
 
 function useCollectionData(collectionId: string) {
@@ -72,13 +72,13 @@ function useCollectionData(collectionId: string) {
         }),
       ]);
       if (!isCurrent()) return;
-      if (collections.data) {
-        setCollection(collections.data.find((c) => c.id === collectionId) ?? null);
-      }
-      if (documents.data) setDocs(documents.data);
+      const list = requireData(collections, "Could not load collections");
+      const docs = requireData(documents, "Could not load documents");
+      setCollection(list.find((c) => c.id === collectionId) ?? null);
+      setDocs(docs);
     },
     [api, workspace, collectionId],
   );
-  const { loading, reload } = useWorkspaceLoad(!!api, read);
-  return { collection, docs, loading, reload };
+  const { loading, error, reload } = useWorkspaceLoad(!!api, read);
+  return { collection, docs, loading, error, reload };
 }

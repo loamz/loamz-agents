@@ -1,3 +1,4 @@
+import { LoadError } from "../LoadError";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Badge } from "@/src/design";
 import { Composer } from "./Composer";
@@ -41,7 +42,7 @@ export function Conversation({ sessionId, newConversation, title, onChanged, box
 
   const session = talk.detail;
   const agentId = session ? session.agent_id : (newConversation?.agentId ?? "");
-  const agent = useAgentInfo(agentId);
+  const { agent, error: agentError, reload: retryAgent } = useAgentInfo(agentId);
   const ownTitle = session?.title;
 
   useEffect(() => {
@@ -62,13 +63,21 @@ export function Conversation({ sessionId, newConversation, title, onChanged, box
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {session && (
         <header className="flex h-12 shrink-0 items-center gap-2 px-4">
-          <h1 className="truncate text-sm font-semibold text-foreground">{title || ownTitle || "New conversation"}</h1>
+          <h1 className="truncate text-sm font-semibold text-foreground">
+            {title || ownTitle || "New conversation"}
+          </h1>
           <Badge>{session.agent_id ? (agent?.name ?? "Agent") : "Plain assistant"}</Badge>
         </header>
       )}
 
+      {talk.loadError && <LoadError message={talk.loadError} retry={talk.retry} />}
+      {agentError && <LoadError message={agentError} retry={retryAgent} />}
       <div className="min-h-0 flex-1">
-        {sessionId ? <Messages talk={talk} onOpenFile={(path) => void folder.download(path)} /> : newConversation?.welcome}
+        {sessionId ? (
+          <Messages talk={talk} onOpenFile={(path) => void folder.download(path)} />
+        ) : (
+          newConversation?.welcome
+        )}
       </div>
 
       <div className="shrink-0 px-3 pb-3 sm:px-4 sm:pb-4">

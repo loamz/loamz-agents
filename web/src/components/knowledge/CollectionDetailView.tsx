@@ -1,3 +1,4 @@
+import { LoadError } from "../LoadError";
 import { useRouter } from "@/src/lib/router";
 import { useState } from "react";
 import { FileUp, FolderInput, Loader2, Plus, Trash2 } from "lucide-react";
@@ -25,7 +26,7 @@ import { AddDocumentDialog } from "./AddDocumentDialog";
 
 export function CollectionDetailView({ collectionId }: { collectionId: string }) {
   const router = useRouter();
-  const { kinds, connections } = useConnections();
+  const { kinds, connections, error: connectionsError, reload: reloadConnections } = useConnections();
   const withVolumes = connections.filter((c) => kinds.some((k) => k.kind === c.kind && k.has_files));
 
   const [addOpen, setAddOpen] = useState(false);
@@ -36,6 +37,12 @@ export function CollectionDetailView({ collectionId }: { collectionId: string })
   const canImport = withVolumes.length > 0;
   // Keep the query and results across Radix tab unmounts.
   const search = useCollectionSearch(collectionId);
+  if (data.error)
+    return (
+      <Page title={collection?.name ?? "Collection"} onBack={() => router.push("/knowledge")}>
+        <LoadError message={data.error} retry={reload} />
+      </Page>
+    );
   return (
     <Page
       title={collection?.name ?? "Collection"}
@@ -52,7 +59,12 @@ export function CollectionDetailView({ collectionId }: { collectionId: string })
     >
       <WithRail rail={<CollectionInfo data={data} collectionId={collectionId} />}>
         <div className="flex flex-col gap-4">
-          {importResult && <ImportReport job={importResult} onDismiss={dismissReport} />}
+          {connectionsError && <LoadError message={connectionsError} retry={reloadConnections} />}
+          {data.importError ? (
+            <LoadError message={data.importError} retry={data.retryImport} />
+          ) : (
+            importResult && <ImportReport job={importResult} onDismiss={dismissReport} />
+          )}
 
           <Tabs defaultValue="documents">
             <TabsList variant="line">
@@ -149,7 +161,7 @@ function CollectionInfo({
         {collection?.owner && <DetailRow label="Owner">{collection.owner}</DetailRow>}
       </DetailBlock>
 
-      {importResult && <ImportDetails job={importResult} />}
+      {!data.importError && importResult && <ImportDetails job={importResult} />}
     </>
   );
 }
