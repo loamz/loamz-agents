@@ -75,13 +75,21 @@ impl ConnectionKind for Mcp {
     async fn check(&self, new: &NewAddress<'_>) -> Result<String> {
         let refused = || {
             Error::Invalid(
-                "use an approved HTTPS MCP address without credentials or a query".into(),
+                "use an HTTPS address of an MCP server, without credentials or a query".into(),
             )
         };
         if new.address.len() > MAX_ADDRESS_BYTES {
             return Err(refused());
         }
-        let url = self.0.parse(new.address).map_err(|_| refused())?;
+        let host = reqwest::Url::parse(new.address)
+            .ok()
+            .and_then(|url| url.domain().map(str::to_owned));
+        let url = self.0.parse(new.address).map_err(|_| match host {
+            Some(host) if !self.0.allows(&host) => Error::Invalid(format!(
+                "this server may not reach {host} yet: its operator has to allow it (LOAMZ_AGENTS_MCP_HOSTS)"
+            )),
+            _ => refused(),
+        })?;
         Ok(url.into())
     }
 

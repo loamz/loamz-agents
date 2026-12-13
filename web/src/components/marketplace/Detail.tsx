@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { Button, Pane } from "@/src/design";
+import { Badge, Button, Pane } from "@/src/design";
 import type { Installed, Listing } from "@/src/lib/api";
 import { Logo, TrustMark, trustLabel } from "./Logo";
 
@@ -10,6 +10,7 @@ const groupText = { read: "Read", write: "Change", delete: "Delete" } as const;
 export function Detail({
   item,
   install,
+  connected,
   busy,
   error,
   onBack,
@@ -20,6 +21,8 @@ export function Detail({
 }: {
   item: Listing;
   install?: Installed;
+  /** For a connector: whether the workspace reaches it already. */
+  connected: boolean;
   busy: boolean;
   error?: string;
   onBack: () => void;
@@ -31,7 +34,9 @@ export function Detail({
   const connector = item.kind === "connector";
   const isAgentTemplate = item.kind === "agent";
   const toolEntries = Object.entries(item.tools ?? {});
-  const action = install ? (
+  const action = connected ? (
+    <Badge tone="success">Connected</Badge>
+  ) : install ? (
     <Button variant="primary" onClick={onManage}>
       Manage permissions
     </Button>
@@ -43,7 +48,7 @@ export function Detail({
 
   return (
     <Pane>
-      <div className="mx-auto w-full max-w-4xl">
+      <div>
         <Button variant="ghost" onClick={onBack}>
           <ArrowLeft size={16} /> Back
         </Button>
@@ -119,7 +124,7 @@ export function Detail({
                   {install.enabled ? "Turn off" : "Turn on"}
                 </Button>
                 <Button variant="danger" disabled={busy} onClick={onRemove}>
-                  {connector ? "Disconnect" : "Remove"}
+                  Remove
                 </Button>
               </div>
             )}

@@ -1,4 +1,4 @@
-import type { Listing, MarketKind, Permission, PermissionChoice, PermissionGroup } from "@/src/lib/api";
+import type { Connection, Listing, MarketKind, Permission, PermissionChoice, PermissionGroup } from "@/src/lib/api";
 
 export type MarketTab = "skills" | "tools" | "connectors" | "plugins" | "agents";
 export type PermissionMap = Record<string, PermissionChoice>;
@@ -45,4 +45,21 @@ export function inMarketTab(item: { kind: MarketKind }, tab: MarketTab): boolean
   if (tab === "connectors") return item.kind === "connector";
   if (tab === "plugins") return item.kind === "plugin";
   return item.kind === "agent";
+}
+
+/** Whether the catalog item can be used here. A connector without an address needs an account sign-in this server does not have. */
+export function isOffered(item: Pick<Listing, "kind" | "mcp_url">): boolean {
+  return item.kind !== "connector" || Boolean(item.mcp_url);
+}
+
+const sameAddress = (a: string, b: string) => URL.canParse(a) && URL.canParse(b) && new URL(a).href === new URL(b).href;
+
+/** Whether the workspace already reaches the service. Its address is shown only to who may change it, so its name counts too. */
+export function isConnected(
+  item: Pick<Listing, "id" | "mcp_url">,
+  connections: Pick<Connection, "name" | "address">[],
+): boolean {
+  return connections.some(
+    (c) => c.name === item.id || (!!c.address && !!item.mcp_url && sameAddress(c.address, item.mcp_url)),
+  );
 }

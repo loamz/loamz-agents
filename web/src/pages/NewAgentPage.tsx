@@ -1,37 +1,31 @@
-import { ArrowLeft } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { LoadError } from "@/src/components/LoadError";
 import { AgentForm, type AgentFormValues } from "@/src/components/agents/AgentForm";
-import { templateById } from "@/src/components/agents/templates";
-import { toast } from "@/src/design";
+import { Page, toast } from "@/src/design";
 import { formatProblem, type Listing } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
-import { Link, useRouter, useSearchParams } from "@/src/lib/router";
+import { useRouter, useSearchParams } from "@/src/lib/router";
+import { requireData, useWorkspaceLoad } from "@/src/lib/useWorkspaceLoad";
 
 export default function NewAgentPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const template = templateById(searchParams.get("template"));
   const marketId = searchParams.get("market");
   const { workspace } = useAuth();
   const api = useAgentsApi();
   const [submitting, setSubmitting] = useState(false);
-  const [marketTemplate, setMarketTemplate] = useState<Listing | null>(null);
-
-  useEffect(() => {
-    if (!api || !marketId) return;
-    let cancelled = false;
-    void (async () => {
+  const [template, setTemplate] = useState<Listing | null>(null);
+  const read = useCallback(
+    async (isCurrent: () => boolean) => {
+      if (!api || !marketId) return;
       const res = await api.GET("/api/v1/workspaces/{ws}/marketplace/{item}", {
         params: { path: { ws: workspace, item: marketId } },
       });
-      if (!cancelled && res.data) {
-        setMarketTemplate(res.data);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, workspace, marketId]);
+      if (isCurrent()) setTemplate(requireData(res, "Could not load the template"));
+    },
+    [api, workspace, marketId],
+  );
+  const { error, reload } = useWorkspaceLoad(!!api && !!marketId, read);
 
   const handleCreate = async (values: AgentFormValues) => {
     if (!api) return;
@@ -60,36 +54,28 @@ export default function NewAgentPage() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-border px-4">
-        <Link
-          href="/agents/"
-          aria-label="Back to Agents"
-          className="flex size-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-card-hover hover:text-foreground"
-        >
-          <ArrowLeft />
-        </Link>
-        <h1 className="text-sm font-semibold text-foreground">Create agent</h1>
-      </header>
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="mx-auto max-w-2xl">
-          <AgentForm
-            initial={{
-              name: marketTemplate ? (marketTemplate.agent_name || marketTemplate.name) : (template?.name ?? ""),
-              instructions: marketTemplate ? marketTemplate.instructions : (template?.instructions ?? ""),
-              tools: [],
-              connections: {},
-              knowledge: [],
-              skills: [],
-            }}
-            nameEditable={true}
-            submitLabel="Create agent"
-            submitting={submitting}
-            onSubmit={handleCreate}
-            onCancel={() => router.push("/agents/")}
-          />
-        </div>
-      </div>
-    </div>
+    <Page title="New agent" onBack={() => router.push("/agents")}>
+      {error ? (
+        <LoadError message={error} retry={reload} />
+      ) : marketId && !template ? (
+        <p className="text-sm text-muted">Loading the template…</p>
+      ) : (
+        <AgentForm
+          initial={{
+            name: template?.agent_name || template?.name || "",
+            instructions: template?.instructions ?? "",
+            tools: [],
+            connections: {},
+            knowledge: [],
+            skills: [],
+          }}
+          nameEditable={true}
+          submitLabel="Create agent"
+          submitting={submitting}
+          onSubmit={handleCreate}
+          onCancel={() => router.push("/agents")}
+        />
+      )}
+    </Page>
   );
 }

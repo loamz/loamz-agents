@@ -1,11 +1,15 @@
 import { LoadError } from "../LoadError";
 import { useCallback, useMemo, useState } from "react";
-import { Search } from "lucide-react";
+import { Plus, Search } from "lucide-react";
+import { AddConnectionDialog } from "@/src/components/connections/AddConnectionDialog";
+import { skillAddress } from "@/src/components/skills/SkillList";
+import { NEW_SKILL } from "@/src/components/skills/newSkill";
 import { Button, Input, Page, Segmented, Select } from "@/src/design";
 import { type Listing } from "@/src/lib/api";
+import { useRouter, useSearchParams } from "@/src/lib/router";
 import { Consent } from "./Consent";
 import { Detail } from "./Detail";
-import { inMarketTab, isSimpleInstall, type MarketTab } from "./installLogic";
+import { inMarketTab, type MarketTab } from "./installLogic";
 import { PluginDetail } from "./PluginDetail";
 import { type Scope, ALL_CATEGORIES, TABS, words } from "./catalog";
 import { useMarketplace, type Marketplace } from "./useMarketplace";
@@ -22,11 +26,24 @@ export function MarketplaceWorkspace() {
         <LoadError message={market.loadError} retry={market.refresh} />
       </Page>
     );
-  const { live, currentConsent, permissions, setPermissions, findInstall, busy, cancelConsent, confirm } =
-    market;
+  const {
+    live,
+    currentConsent,
+    permissions,
+    setPermissions,
+    findInstall,
+    busy,
+    cancelConsent,
+    confirm,
+    connecting,
+  } = market;
   return (
     <>
-      {live ? <ListingDetail market={market} live={live} /> : <CatalogPage market={market} filters={filters} />}
+      {live ? (
+        <ListingDetail market={market} live={live} />
+      ) : (
+        <CatalogPage market={market} filters={filters} />
+      )}
       <Consent
         item={currentConsent}
         permissions={permissions}
@@ -36,11 +53,18 @@ export function MarketplaceWorkspace() {
         onCancel={cancelConsent}
         onConfirm={() => void confirm()}
       />
+      <AddConnectionDialog
+        kinds={connecting.addableKinds}
+        draft={connecting.adding?.draft}
+        open={!!connecting.adding}
+        onOpenChange={(open) => !open && connecting.close()}
+        onAdded={connecting.connected.reload}
+      />
     </>
   );
 }
 function ListingDetail({ market, live }: { market: Marketplace; live: Listing }) {
-  const { parts, installed, findInstall, busy, error, back, add, remove, open, openConsent, toggle } = market;
+  const { parts, isAdded, findInstall, busy, error, back, add, remove, open, openConsent, toggle } = market;
   if (market.detailError)
     return (
       <Page title={live.name} onBack={back}>
@@ -51,7 +75,7 @@ function ListingDetail({ market, live }: { market: Marketplace; live: Listing })
     <PluginDetail
       item={live}
       parts={parts}
-      installs={installed}
+      isAdded={isAdded}
       installed={!!findInstall(live.id)}
       busy={busy}
       error={error}
@@ -63,11 +87,12 @@ function ListingDetail({ market, live }: { market: Marketplace; live: Listing })
   ) : (
     <Detail
       item={live}
-      install={findInstall(live.id)}
+      install={live.kind === "connector" ? undefined : findInstall(live.id)}
+      connected={live.kind === "connector" && isAdded(live)}
       busy={busy}
       error={error}
       onBack={back}
-      onAdd={() => (isSimpleInstall(live) ? add(live) : openConsent(live))}
+      onAdd={() => add(live)}
       onManage={() => openConsent(live, findInstall(live.id))}
       onToggle={() => toggle(live.id, !findInstall(live.id)?.enabled)}
       onRemove={() => remove(live)}
@@ -75,8 +100,15 @@ function ListingDetail({ market, live }: { market: Marketplace; live: Listing })
   );
 }
 function useFilters({ all, categories }: Marketplace) {
-  const [tab, setTab] = useState<MarketTab>("skills");
-  const [scope, setScope] = useState<Scope>("discover");
+  // In the address, so that a skill's page leads back to the list it came from.
+  const params = useSearchParams();
+  const router = useRouter();
+  const tab = TABS.find((t) => t.id === params.get("tab"))?.id ?? "skills";
+  const scope: Scope = params.get("show") === "installed" ? "installed" : "discover";
+  const show = (next: { tab: MarketTab; scope: Scope }) =>
+    router.replace(`/marketplace?${new URLSearchParams({ tab: next.tab, show: next.scope })}`);
+  const setTab = (value: MarketTab) => show({ tab: value, scope });
+  const setScope = (value: Scope) => show({ tab, scope: value });
   const [text, setText] = useState("");
   const [category, setCategory] = useState<string>(ALL_CATEGORIES);
   const query = text.trim().toLowerCase();
@@ -119,8 +151,12 @@ function CatalogPage({ market, filters }: { market: Marketplace; filters: Filter
   const { error, refresh } = market;
   const { tab, scope, setScope, query, category, matches, pool } = filters;
   return (
-    <Page title="Marketplace" subtitle="Discover and manage skills, connectors, and plugins.">
-      <div className="mx-auto w-full max-w-4xl">
+    <Page
+      title="Marketplace"
+      subtitle="Skills, tools and connectors for your agents: ready made, or your own."
+      actions={<OwnItem tab={tab} market={market} />}
+    >
+      <div>
         <MarketTabs filters={filters} />
         <ListingFilters filters={filters} />
         {error && (
@@ -139,6 +175,7 @@ function CatalogPage({ market, filters }: { market: Marketplace; filters: Filter
             <InstalledListings
               market={market}
               tab={tab}
+              query={query}
               filtered={!!query || category !== ALL_CATEGORIES}
               matches={matches}
               onDiscover={() => setScope("discover")}
@@ -150,6 +187,24 @@ function CatalogPage({ market, filters }: { market: Marketplace; filters: Filter
       </div>
     </Page>
   );
+}
+
+/** Adding something of the workspace's own, beside what the catalog has. */
+function OwnItem({ tab, market }: { tab: MarketTab; market: Marketplace }) {
+  const router = useRouter();
+  if (tab === "skills")
+    return (
+      <Button variant="primary" onClick={() => router.push(skillAddress(NEW_SKILL))}>
+        <Plus /> New skill
+      </Button>
+    );
+  if (tab === "connectors" && market.connecting.addableKinds.length > 0)
+    return (
+      <Button variant="primary" onClick={market.connecting.addOther}>
+        <Plus /> Add connector
+      </Button>
+    );
+  return null;
 }
 
 function MarketTabs({ filters }: { filters: Filters }) {
@@ -205,7 +260,7 @@ function ListingFilters({ filters }: { filters: Filters }) {
           className="border-transparent bg-card pl-10"
         />
       </label>
-      {categoryOptions.length > 1 && (
+      {categoryOptions.length > 1 && !(tab === "connectors" && scope === "installed") && (
         <Select
           value={category}
           onValueChange={setCategory}

@@ -4,6 +4,8 @@ import {
   defaultPermissions,
   inMarketTab,
   isBlockedAll,
+  isConnected,
+  isOffered,
   isSimpleInstall,
   mergePermissionChange,
 } from "../components/marketplace/installLogic";
@@ -160,5 +162,27 @@ describe("inMarketTab", () => {
     expect(inMarketTab({ kind: "agent" }, "tools")).toBe(false);
     expect(inMarketTab({ kind: "agent" }, "connectors")).toBe(false);
     expect(inMarketTab({ kind: "agent" }, "plugins")).toBe(false);
+  });
+});
+
+describe("connectors", () => {
+  const exa = { id: "exa", kind: "connector" as const, mcp_url: "https://mcp.exa.ai/mcp" };
+
+  it("offers only those with an address to connect to", () => {
+    expect(isOffered(exa)).toBe(true);
+    expect(isOffered({ kind: "connector", mcp_url: null })).toBe(false);
+    expect(isOffered({ kind: "skill", mcp_url: null })).toBe(true);
+  });
+
+  it("knows a connected service by its address, or by its name when the address is not shown", () => {
+    expect(isConnected(exa, [])).toBe(false);
+    expect(isConnected(exa, [{ name: "search", address: "https://mcp.exa.ai/mcp" }])).toBe(true);
+    expect(isConnected(exa, [{ name: "exa", address: null }])).toBe(true);
+    expect(isConnected(exa, [{ name: "notion", address: "https://mcp.notion.com/mcp" }])).toBe(false);
+  });
+
+  it("treats an address with and without its final slash as one", () => {
+    const stripe = { id: "stripe", mcp_url: "https://mcp.stripe.com" };
+    expect(isConnected(stripe, [{ name: "pay", address: "https://mcp.stripe.com/" }])).toBe(true);
   });
 });

@@ -1,22 +1,22 @@
 import { Check, Plus } from "lucide-react";
 import { Button } from "@/src/design";
-import { type Installed, type Listing } from "@/src/lib/api";
+import { type Listing } from "@/src/lib/api";
 import { type MarketTab } from "./installLogic";
 import { Logo, TrustMark } from "./Logo";
 import { type Marketplace } from "./useMarketplace";
 import { words } from "./catalog";
 
-// One column that may shrink below its longest line, so a long tagline is cut off instead of widening the page on a phone.
-const grid = "grid grid-cols-[minmax(0,1fr)] gap-x-6 sm:grid-cols-2";
+// As many columns as fit. Each may shrink below its longest line, so a long tagline is cut off instead of widening a phone's page.
+const grid = "grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-x-6 gap-y-1";
 
 function ListingRow({
   item,
-  install,
+  added,
   onOpen,
   onAdd,
 }: {
   item: Listing;
-  install?: Installed;
+  added: boolean;
   onOpen: () => void;
   onAdd: () => void;
 }) {
@@ -37,10 +37,10 @@ function ListingRow({
           <span className="block truncate text-xs text-muted">{item.tagline}</span>
         </span>
       </button>
-      {install ? (
+      {added ? (
         <span
           role="img"
-          aria-label={`${item.name} is added`}
+          aria-label={`${item.name} is ${item.kind === "connector" ? "connected" : "added"}`}
           className="grid size-control-md shrink-0 place-items-center text-muted"
         >
           <Check size={18} />
@@ -65,14 +65,14 @@ interface DiscoverProps {
   pool: Listing[];
 }
 export function DiscoverListings({ market, tab, pool }: DiscoverProps) {
-  const { loading, findInstall, open, add } = market;
+  const { loading, isAdded, open, add } = market;
   const rows = (items: Listing[]) => (
     <ul className={grid}>
       {items.map((item) => (
         <ListingRow
           key={item.id}
           item={item}
-          install={findInstall(item.id)}
+          added={isAdded(item)}
           onOpen={() => open(item)}
           onAdd={() => add(item)}
         />
@@ -118,27 +118,19 @@ const sectionHeading = (title: string, hint?: string) => (
 );
 
 function Connectors({ pool, rows }: { pool: Listing[]; rows: (items: Listing[]) => React.ReactNode }) {
-  const builtIn = pool.filter((i) => i.kind === "tool");
-  const outside = pool.filter((i) => i.kind === "connector");
-  const openServices = outside.filter((i) => !i.needs && i.permissions.every((p) => p.group === "read"));
-  const apps = outside.filter((i) => !openServices.includes(i));
+  const openServices = pool.filter((i) => i.permissions.every((p) => p.group === "read"));
+  const apps = pool.filter((i) => !openServices.includes(i));
   return (
     <>
-      {builtIn.length > 0 && (
-        <>
-          {sectionHeading("Built in", "What comes with Loamz.")}
-          {rows(builtIn)}
-        </>
-      )}
       {openServices.length > 0 && (
         <>
-          {sectionHeading("Open services", "No account needed. What you ask is sent to the service.")}
+          {sectionHeading("Open services", "They only read. What you ask is sent to the service.")}
           {rows(openServices)}
         </>
       )}
       {apps.length > 0 && (
         <>
-          {sectionHeading("Apps", "External services and connectors.")}
+          {sectionHeading("Apps", "They read and change things in an account of yours, with its access token.")}
           {rows(apps)}
         </>
       )}

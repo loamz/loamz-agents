@@ -67,7 +67,13 @@ export function ThreadSidebar({
   const toggleLabel = collapsed ? "Open chats" : "Collapse chats";
   const toggle = (
     <Tooltip label={toggleLabel} side="right">
-      <Button variant="ghost" size="icon" onClick={() => setCollapsed(!collapsed)} aria-expanded={!collapsed} aria-label={toggleLabel}>
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => setCollapsed(!collapsed)}
+        aria-expanded={!collapsed}
+        aria-label={toggleLabel}
+      >
         <PanelLeft />
       </Button>
     </Tooltip>

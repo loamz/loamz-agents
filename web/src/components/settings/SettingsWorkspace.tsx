@@ -161,7 +161,7 @@ export function SettingsWorkspace() {
           <TabsTrigger value="erase">Erase</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="budget" className="max-w-3xl">
+        <TabsContent value="budget">
           <BudgetPanel />
         </TabsContent>
 
@@ -203,7 +203,7 @@ export function SettingsWorkspace() {
           )}
         </TabsContent>
 
-        <TabsContent value="erase" className="max-w-3xl space-y-4">
+        <TabsContent value="erase" className="space-y-4">
           <SettingGroup
             title="Erase person from workspace"
             description="Removes what they said and strips their name from workspace records. Cannot be undone."

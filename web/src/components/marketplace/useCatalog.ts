@@ -2,6 +2,7 @@ import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useCallback, useState } from "react";
 import { type Installed, type Listing } from "@/src/lib/api";
 import { useAuth, useAgentsApi } from "@/src/lib/auth";
+import { isOffered } from "./installLogic";
 
 export function useCatalog() {
   const { workspace } = useAuth();
@@ -25,7 +26,7 @@ export function useCatalog() {
 
       const catalog = requireData(catalogRes, "Could not load the Marketplace");
       const installs = requireData(installsRes, "Could not load your installed items");
-      setAll(catalog.items);
+      setAll(catalog.items.filter(isOffered));
       setCategories(catalog.categories);
       setInstalled(installs.items);
       setError("");

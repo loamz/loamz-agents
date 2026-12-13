@@ -17,8 +17,8 @@ export function WorkspaceContent({ children, onCreate }: { children: ReactNode; 
       <div className="m-auto max-w-sm space-y-3 p-6 text-center">
         <h1 className="text-sm font-semibold text-foreground">Agents is not connected to this workspace yet</h1>
         <p className="text-xs text-muted">
-          An admin connects it in the Agents console, under Connections. You have to be a member of the
-          workspace there.
+          An admin connects it in the Agents console, under Marketplace, Connectors. You have to be a member of
+          the workspace there.
         </p>
       </div>
     );

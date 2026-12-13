@@ -2,26 +2,25 @@ import { LoadError } from "../LoadError";
 import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
 import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useState } from "react";
-import { GraduationCap, Plus, Trash2 } from "lucide-react";
+import { GraduationCap, Trash2 } from "lucide-react";
 import {
   Badge,
   Body,
   Button,
-  DataTable,
   DetailBlock,
   DetailRow,
   ObjectHeader,
   Page,
-  PageEmpty,
   Section,
   Textarea,
   WithRail,
   confirmAction,
   toast,
-  type Column,
 } from "@/src/design";
-import { formatProblem, type SkillDetail, type SkillSummary } from "@/src/lib/api";
+import { formatProblem, type SkillDetail } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { NEW_SKILL } from "./newSkill";
+import { skillAddress } from "./SkillList";
 
 const TEMPLATE = `---
 name: my-skill
@@ -33,13 +32,13 @@ description: When an agent should use this, in one sentence.
 Write the steps, the judgement calls and the mistakes to avoid.
 `;
 
-const NEW = "+new";
+const LIST = "/marketplace?tab=skills&show=installed";
 
 function SkillEditor({ name }: { name: string }) {
   const router = useRouter();
   const { workspace } = useAuth();
   const api = useAgentsApi();
-  const creating = name === NEW;
+  const creating = name === NEW_SKILL;
   const [skill, setSkill] = useState<SkillDetail | null>(null);
   const [markdown, setMarkdown] = useState(creating ? TEMPLATE : "");
   const [busy, setBusy] = useState(false);
@@ -79,13 +78,13 @@ function SkillEditor({ name }: { name: string }) {
   if (!api) return null;
   if (loadError && !creating)
     return (
-      <Page title={name} onBack={() => router.push("/skills")}>
+      <Page title={name} onBack={() => router.push(LIST)}>
         <LoadError message={loadError} retry={load} />
       </Page>
     );
   if (!creating && !skill) {
     return (
-      <Page title={name} onBack={() => router.push("/skills")}>
+      <Page title={name} onBack={() => router.push(LIST)}>
         <p className="text-sm text-muted">Loading skill…</p>
       </Page>
     );
@@ -118,7 +117,7 @@ function SkillEditor({ name }: { name: string }) {
         return;
       }
       toast.success(`Created ${res.data.name}`);
-      router.replace(`/skills?name=${encodeURIComponent(res.data.name)}`);
+      router.replace(skillAddress(res.data.name));
     } finally {
       setBusy(false);
     }
@@ -146,7 +145,7 @@ function SkillEditor({ name }: { name: string }) {
     await act(
       () => api.DELETE("/api/v1/workspaces/{ws}/skills/{name}", { params: { path } }),
       "Skill deleted",
-      () => router.replace("/skills"),
+      () => router.replace(LIST),
     );
   };
 
@@ -154,7 +153,7 @@ function SkillEditor({ name }: { name: string }) {
     <Body>
       <ObjectHeader
         crumbs={[
-          { label: "Skills", onClick: () => router.push("/skills") },
+          { label: "Skills", onClick: () => router.push(LIST) },
           { label: creating ? "New skill" : name },
         ]}
         icon={GraduationCap}
@@ -249,94 +248,8 @@ function SkillEditor({ name }: { name: string }) {
   );
 }
 
-export function SkillsWorkspace() {
-  const router = useRouter();
-  const selected = useSearchParams().get("name");
-  const { workspace } = useAuth();
-  const api = useAgentsApi();
-  const [skills, setSkills] = useState<SkillSummary[] | null>(null);
-
-  const read = useCallback(
-    async (isCurrent: () => boolean) => {
-      if (!api) return;
-      const result = await api.GET("/api/v1/workspaces/{ws}/skills", { params: { path: { ws: workspace } } });
-      if (isCurrent()) setSkills(requireData(result, "Could not load skills").items);
-    },
-    [api, workspace],
-  );
-  const { error: loadError, reload: load } = useWorkspaceLoad(!!api && !selected, read);
-  // Remounted per skill, so one skill's text can never be saved onto another.
-  if (selected) return <SkillEditor key={selected} name={selected} />;
-
-  const columns: Column<SkillSummary>[] = [
-    {
-      key: "name",
-      header: "Skill",
-      width: "fill",
-      cell: (s) => (
-        <div className="flex min-w-0 items-center gap-2">
-          <GraduationCap className="shrink-0 text-muted" />
-          <div className="min-w-0">
-            <div className="font-medium text-foreground">{s.name}</div>
-            <div className="truncate text-2xs text-muted">{s.description}</div>
-          </div>
-        </div>
-      ),
-    },
-    {
-      key: "version",
-      header: "Version",
-      cell: (s) => <span className="text-xs text-muted">v{s.version}</span>,
-    },
-    {
-      key: "status",
-      header: "Status",
-      cell: (s) =>
-        s.builtin ? (
-          <Badge>Built in</Badge>
-        ) : (
-          <Badge tone={s.published_version > 0 ? "success" : "neutral"}>
-            {s.published_version > 0 ? `v${s.published_version}` : "Draft"}
-          </Badge>
-        ),
-    },
-  ];
-
-  return (
-    <Page
-      title="Skills"
-      subtitle="Reusable instructions and judgement calls that workspace agents can attach."
-      actions={
-        <Button variant="primary" onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}>
-          <Plus />
-          <span>New skill</span>
-        </Button>
-      }
-    >
-      {loadError ? (
-        <LoadError message={loadError} retry={load} />
-      ) : skills === null ? (
-        <p className="text-sm text-muted">Loading skills…</p>
-      ) : skills.length === 0 ? (
-        <PageEmpty
-          icon={GraduationCap}
-          title="No skills yet"
-          action={
-            <Button variant="primary" onClick={() => router.push(`/skills?name=${encodeURIComponent(NEW)}`)}>
-              <Plus /> New skill
-            </Button>
-          }
-        >
-          Create a skill to share reusable instructions with agents.
-        </PageEmpty>
-      ) : (
-        <DataTable
-          rows={skills}
-          columns={columns}
-          rowKey={(s) => s.name}
-          onOpen={(s) => router.push(`/skills?name=${encodeURIComponent(s.name)}`)}
-        />
-      )}
-    </Page>
-  );
+/** One skill of the workspace, or a new one. Remounted per skill, so one skill's text can never be saved onto another. */
+export function SkillPage() {
+  const name = useSearchParams().get("name") ?? NEW_SKILL;
+  return <SkillEditor key={name} name={name} />;
 }

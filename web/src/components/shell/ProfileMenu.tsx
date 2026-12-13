@@ -1,5 +1,16 @@
 import { useState } from "react";
-import { Building2, Check, ChevronsUpDown, Copy, Laptop, LogOut, Moon, Plus, Sun, type LucideIcon } from "lucide-react";
+import {
+  Building2,
+  Check,
+  ChevronsUpDown,
+  Copy,
+  Laptop,
+  LogOut,
+  Moon,
+  Plus,
+  Sun,
+  type LucideIcon,
+} from "lucide-react";
 import {
   Menu,
   MenuContent,
@@ -19,7 +30,10 @@ import { setThemePreference, themePreference, type ThemePreference } from "@/src
 /** Two letters for the person: of their first and last name, or the first two of the only name. */
 export function initials(name: string): string {
   const words = name.split(/[\s@._-]+/).filter(Boolean);
-  const letters = words.length > 1 ? [words[0], words[words.length - 1]].map((word) => word?.charAt(0)).join("") : (words[0] ?? "?").slice(0, 2);
+  const letters =
+    words.length > 1
+      ? [words[0], words[words.length - 1]].map((word) => word?.charAt(0)).join("")
+      : (words[0] ?? "?").slice(0, 2);
   return letters.toUpperCase();
 }
 
@@ -136,7 +150,11 @@ const THEMES: readonly { value: ThemePreference; label: string; icon: LucideIcon
 function ThemeChoice() {
   const [chosen, setChosen] = useState(themePreference);
   return (
-    <div role="radiogroup" aria-label="Theme" className="mx-1.5 my-1 flex gap-0.5 rounded-md border border-border bg-background/50 p-0.5">
+    <div
+      role="radiogroup"
+      aria-label="Theme"
+      className="mx-1.5 my-1 flex gap-0.5 rounded-md border border-border bg-background/50 p-0.5"
+    >
       {THEMES.map(({ value, label, icon: Icon }) => (
         <button
           key={value}
