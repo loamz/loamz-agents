@@ -101,14 +101,19 @@ export function DiscoverListings({ market, tab, pool }: DiscoverProps) {
       </>
     );
   }
-  const hint = tab === "agents" ? "Templates from Loamz." : "Skills from Loamz.";
   return (
     <>
-      {sectionHeading("Built in", hint)}
+      {sectionHeading("Built in", BUILT_IN[tab])}
       {rows(pool)}
     </>
   );
 }
+
+const BUILT_IN = {
+  agents: "Templates from Loamz.",
+  skills: "Skills from Loamz.",
+  tools: "The plain assistant uses the ones you add.",
+};
 
 const sectionHeading = (title: string, hint?: string) => (
   <div className="mb-1 mt-6 px-2 first:mt-0">
