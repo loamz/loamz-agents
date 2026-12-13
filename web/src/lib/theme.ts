@@ -13,12 +13,14 @@ function themePreference(): ThemePreference {
   return "system";
 }
 
-function applyTheme(): void {
-  if (typeof window === "undefined") return;
-  const pref = themePreference();
-  const dark = pref === "dark" || (pref === "system" && query().matches);
+export function showTheme(dark: boolean): void {
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
+}
+
+export function applyTheme(): void {
+  if (typeof window === "undefined") return;
+  showTheme(effectiveTheme() === "dark");
 }
 
 export function effectiveTheme(): "light" | "dark" {

@@ -45,6 +45,21 @@ function navigate(href: string, replace = false): void {
   window.dispatchEvent(new Event(NAV_EVENT));
 }
 
+/** Where the person is, as an address within the console (`/agents?id=…`), always written the same way. */
+export function currentPlace(): string {
+  return normalizePath(window.location.pathname) + window.location.search;
+}
+
+/** Calls `onChange` whenever the person has moved. The answer stops it. */
+export function watchPlace(onChange: () => void): () => void {
+  return subscribe(onChange);
+}
+
+/** Moves without an entry in the history: whoever asked for the move has one. */
+export function replacePlace(place: string): void {
+  if (place !== currentPlace()) navigate(place, true);
+}
+
 export function usePathname(): string {
   const key = useLocationKey();
   const idx = key.indexOf("?");

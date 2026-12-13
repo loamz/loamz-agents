@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createAgentsClient, type MeInfo, type SpaceView } from "./api";
-import { runtimeConfig } from "./config";
-import { adoptHostColours, allowedHost } from "./hosts";
+import { isFramed, linkToHost, type HostLink } from "./hostFrame";
 import { beginSignIn, endSignIn, finishSignIn, renew, signedInBefore, type Token } from "./oidc";
-import { startTheme } from "./theme";
+import { applyTheme, startTheme } from "./theme";
 import { pickWorkspace, rememberWorkspace, rememberedWorkspace, workspaceMeantByHost } from "./workspaceSelection";
 
 export interface Me {
@@ -103,18 +102,14 @@ function scheduleTokenRefresh(
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  const framed = useSyncExternalStore(
-    emptySubscribe,
-    () => window.parent !== window,
-    () => false,
-  );
+  const framed = useSyncExternalStore(emptySubscribe, isFramed, () => false);
   const [token, setToken] = useState<string | null>(null);
   const [idToken, setIdToken] = useState<string | null>(null);
   const [chosenWorkspace, setChosenWorkspace] = useState(rememberedWorkspace);
   const [namedByHost, setNamedByHost] = useState<string | null>(null);
   const [known, setKnown] = useState<Known | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const hostOriginRef = useRef<string | null>(null);
+  const hostLink = useRef<HostLink | null>(null);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const scheduleRefresh = useCallback(
@@ -123,48 +118,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    const stopTheme = startTheme();
-    const isFramed = typeof window !== "undefined" && window.parent !== window;
-
-    if (isFramed) {
+    if (isFramed()) {
       document.documentElement.classList.add("framed");
-      let frames: readonly string[] = [];
-      let gone = false;
-      const onMessage = (e: MessageEvent) => {
-        const d = e.data as {
-          loamz?: string;
-          token?: string;
-          workspace?: string;
-          dark?: boolean;
-          tokens?: Record<string, string>;
-        } | null;
-        if (!allowedHost(e.origin, frames) || e.source !== window.parent || d?.loamz !== "agents-token" || !d.token) {
-          return;
-        }
-        hostOriginRef.current = e.origin;
-        setToken(d.token);
-        if (d.workspace) setNamedByHost(d.workspace);
-        if (d.dark !== undefined) {
-          document.documentElement.classList.toggle("dark", d.dark);
-          document.documentElement.style.colorScheme = d.dark ? "dark" : "light";
-        }
-        adoptHostColours(d.tokens);
+      // Until the host says which theme it shows.
+      applyTheme();
+      const link = linkToHost((signIn) => {
+        setToken(signIn.token);
+        if (signIn.workspace) setNamedByHost(signIn.workspace);
         setReady(true);
-      };
-      window.addEventListener("message", onMessage);
-      // Ask for a token only once it is known whose to accept.
-      void runtimeConfig().then((config) => {
-        if (gone) return;
-        frames = config.frameOrigins;
-        window.parent.postMessage({ loamz: "agents-ready" }, "*");
       });
+      hostLink.current = link;
       return () => {
-        gone = true;
-        window.removeEventListener("message", onMessage);
-        stopTheme();
+        hostLink.current = null;
+        link.leave();
       };
     }
 
+    const stopTheme = startTheme();
     let cancelled = false;
     (async () => {
       try {
@@ -260,12 +230,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(() => {
-    if (framed && hostOriginRef.current) {
-      window.parent.postMessage({ loamz: "agents-sign-out" }, hostOriginRef.current);
-      return;
-    }
-    void endSignIn(idToken);
-  }, [framed, idToken]);
+    if (hostLink.current) hostLink.current.askToSignOut();
+    else void endSignIn(idToken);
+  }, [idToken]);
 
   const me = useMemo(() => (token ? meFromToken(token) : null), [token]);
 
