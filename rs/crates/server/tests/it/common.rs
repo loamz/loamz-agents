@@ -594,12 +594,9 @@ pub async fn server_with_web(mode: Mode, web: Web) -> Server {
 /// A database of its own: a file, or a schema of the PostgreSQL that the environment names.
 pub async fn database() -> Db {
     let file = scratch().join(format!("{}.db", uuid_like()));
-    match std::env::var("LOAMZ_TEST_POSTGRES") {
-        Ok(url) => Db::connect_scratch(&url).await.expect("db"),
-        Err(_) => Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
-            .await
-            .expect("db"),
-    }
+    let url = std::env::var("LOAMZ_TEST_POSTGRES")
+        .unwrap_or_else(|_| format!("sqlite:{}?mode=rwc", file.display()));
+    Db::connect_scratch(&url).await.expect("db")
 }
 
 fn scratch() -> std::path::PathBuf {

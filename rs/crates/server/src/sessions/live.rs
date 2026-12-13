@@ -98,7 +98,7 @@ fn events(
         loop {
             let seen = tokio::select! {
                 seen = watch.next() => seen,
-                () = app.runtime.closing() => break,
+                () = app.runtime.closed() => break,
                 () = &mut over => break,
             };
             match seen {

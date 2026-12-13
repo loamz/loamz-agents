@@ -31,7 +31,7 @@ The tables, types and rules behind [the high-level design](hld.md).
 ```
 
 ## 2. Tables
-The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
+The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
 ```
  tasks  <-- one row per piece of work, whatever kind
    ^
@@ -54,7 +54,7 @@ The migrations are the definition, with a reason for every column that needs one
 | `triggers`, `events` | schedules and topics; an event is kept once | |
 | `token_usage` | tokens per 5 minutes | |
 
-Later steps add what they need: who may ask an agent and as whom it runs (step 5), workflow steps as a subject of approvals (step 4), one `messages` table again (step 3).
+Later steps add what they need: who may ask an agent and as whom it runs (step 5), workflow steps as a subject of approvals (step 4).
 
 - `triggers` will also start workflows and name an order key. `connections` gains a kind and is unique by workspace, kind and address.
 - `workflow_runs` and `workflow_steps` stay; their lease columns go, `order_key` and pinned agent versions are added. `import_files` is new.
@@ -163,7 +163,7 @@ pub fn next(state: &ExecState) -> Next;     // no I/O, no conversation, no model
 ```
 `ExecState` is always loaded whole. The conversation is loaded separately, only for `Think`.
 
-**Model context**, rebuilt for each model call: instructions, notes, summary, open operations, then the newest whole turns that fit. A call is never separated from its result. Over 60% of the model's limit, one model call writes a new summary; the conversation itself is not touched. Events are marked as outside data, not instructions. Open calls are written in by us, never by a summary. An answer that comes after other talk is told as news where it came, because a provider wants every call answered right behind it.
+**Model context**, rebuilt for each model call: instructions, notes, summary, open operations, then the newest whole turns that fit. A call is never separated from its result. Over 60% of the model's limit, one model call notes what is worth remembering of the older part; the conversation itself is not touched. **The memory is only added to,** and written anew as a whole when it is longer than a fifth of the limit (4,000 tokens at most): a text that is rewritten every time loses a little each time, and what is lost once is gone. Events are marked as outside data, not instructions. Open calls are written in by us, never by a summary. An answer that comes after other talk is told as news where it came, because a provider wants every call answered right behind it.
 
 **Provider:** the request is written straight to bytes; replies are cut into whole frames before decoding; one retry on 429, 5xx or no connection, before any text is shown; after a 429 everybody waits as long as the provider says.
 
@@ -186,7 +186,9 @@ pub trait Tool: Send + Sync {
     async fn outcome(&self, operation: &str) -> Result<Outcome, ToolError>;    // only for Check
 }
 pub struct Answer { pub output: ToolOutput, pub wake: Option<Later>, pub notes: Option<String> }
+pub enum ToolError { Failed(String), NoAnswer }
 ```
+`Failed` means it did not happen, with the reason for the model. `NoAnswer` means nobody can say: the call was sent and the connection broke or the time ran out. Then the tool's recovery rule decides, as after a lost server; it is never told to the model as a failure.
 
 | Example | Recovery | Approval |
 |---|---|---|
@@ -219,9 +221,11 @@ pub struct Live { buffer: Mutex<Buffer>, count: watch::Sender<u64> }   // one pe
 - **One stream per open session:** `GET /sessions/{id}/live`. The browser opens it with the chat and keeps it. Sending a message only answers "accepted"; the text comes on the stream, as do turns started by a schedule or another tab.
 - Watchers read from a position and wait on `count`. No stream wakes another; a slow browser holds nobody up. The oldest parts are dropped first; whoever is further behind is told so, and gets the saved messages instead.
 - **Ids stay whole numbers,** because the console reads them as numbers: the last saved position in the conversation, then how often the task was taken, then a counter; so they keep going up after recovery. So "after id N" always means: the saved messages since then, then what is live.
+- **What the agent read:** `message.taken` says which message the turn took in. Its id lies before the saved place it was written at, so whoever reads the conversation afterwards does not get it a second time.
+- **How a client follows:** read the session (it says `live`), open the stream after that id, fold the events over what was read. When a turn ends, after `message.reset` or `session.changed`, or when the stream breaks: read again and open behind it. Beginning and coming back are the same.
 - **After a server dies** the next event is `message.reset`: drop the text shown since the last saved step; the new text follows. The console and Loamz Chat learn this one event; the others keep their names.
 - **How it ended is saved** in the task, so a late browser gets the saved messages and the final event.
-- A task on another server: the stream is forwarded from there with the same sign-in.
+- **A chat has one server at a time,** the one that has the person's sign-in. The others pass on what concerns it (`LOAMZ_AGENTS_ADDRESS` is where they reach each other), with the same sign-in and once only. If that server cannot be reached, the one that was asked takes the chat over. Not covered: two servers that both reach the database but not each other; the console looks again after 30 s without a sign of life.
 - Text is sent at most every 40 ms.
 
 ## 9. Workflows and imports
@@ -229,12 +233,19 @@ pub struct Live { buffer: Mutex<Buffer>, count: watch::Sender<u64> }   // one pe
 - **Import:** one task per file, side by side within the import places. The job row only counts. A failed file does not stop the others.
 
 ## 10. Shutdown and settings
-On SIGTERM or Ctrl-C: stop claiming, refuse new messages, let each task reach a saved step (up to 20 s), release the leases so another server continues within 5 s, exit. Time limits: chat 5 min, background 30 min, one tool 1 min, 20 model calls a turn; a wait for a person or a reply does not count.
+On SIGTERM or Ctrl-C: stop claiming, let each task end or reach a saved step (up to 20 s), and keep answering and streaming until then; release the leases so another server continues within 5 s; end the streams; exit. Give a container 30 s to stop. Time limits: chat 5 min, background 30 min, one tool 1 min, 20 model calls a turn; a wait for a person or a reply does not count.
+
+| Setting | Default | Means |
+|---|---|---|
+| `LOAMZ_AGENTS_CHAT_PLACES` | 60 | chats worked on at once |
+| `LOAMZ_AGENTS_BACKGROUND_PLACES` | 40 | turns without a person |
+| `LOAMZ_AGENTS_MODEL_CONTEXT` | 128000 | tokens the model can be shown |
+| `LOAMZ_AGENTS_ADDRESS` | none | where the other servers reach this one; needed with more than one |
 
 Budget: spent = `token_usage` in the window + `reserved` on running tasks. Each model call reserves its own input and output first.
 
 ## 11. API
-Under `/api/v1/workspaces/{ws}`. No old routes are kept; the console, Loamz Chat (two calls in `chat-bridge`) and the Python client move to these.
+Under `/api/v1/workspaces/{ws}`. No old routes are kept; the console, Loamz Chat (`chat-bridge`) and the Python client use these. In a chat the agent asks in the conversation (`asks` of the session), and the same `POST /approvals/{id}` answers.
 
 | Route | Does |
 |---|---|

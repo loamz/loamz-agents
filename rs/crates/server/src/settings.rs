@@ -117,6 +117,14 @@ pub struct Settings {
     /// The chat model. Default gpt-5.4-mini.
     #[arg(long, env = "LOAMZ_AGENTS_MODEL", help_heading = "Models")]
     model: Option<String>,
+    /// How many tokens the chat model can be shown. A conversation that comes near it is summarised. Set it to what a local model has.
+    #[arg(
+        long,
+        env = "LOAMZ_AGENTS_MODEL_CONTEXT",
+        default_value_t = 128_000,
+        help_heading = "Models"
+    )]
+    model_context: usize,
     /// The embedding model. Default text-embedding-3-small. Vectors of different models are never compared, so changing it means indexing again.
     #[arg(long, env = "LOAMZ_AGENTS_EMBEDDING_MODEL", help_heading = "Models")]
     embedding_model: Option<String>,
@@ -336,6 +344,11 @@ impl Settings {
     #[must_use]
     pub fn address(&self) -> &str {
         text(self.address.as_ref()).unwrap_or_default()
+    }
+
+    #[must_use]
+    pub const fn model_context(&self) -> usize {
+        self.model_context
     }
 
     /// At least one, or nobody would ever be answered.

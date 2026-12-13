@@ -34,7 +34,7 @@ export function RunsWorkspace() {
         api.GET("/api/v1/workspaces/{ws}/workflow-runs", {
           params: { path: { ws: workspace } },
         }),
-        api.GET("/api/v1/workspaces/{ws}/threads", {
+        api.GET("/api/v1/workspaces/{ws}/sessions", {
           params: { path: { ws: workspace } },
         }),
       ]);
@@ -78,7 +78,7 @@ export function RunsWorkspace() {
           api.GET("/api/v1/workspaces/{ws}/workflow-runs", {
             params: { path: { ws: workspace } },
           }),
-          api.GET("/api/v1/workspaces/{ws}/threads", {
+          api.GET("/api/v1/workspaces/{ws}/sessions", {
             params: { path: { ws: workspace } },
           }),
         ]);

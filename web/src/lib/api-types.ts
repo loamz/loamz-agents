@@ -127,6 +127,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/approvals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer what an agent asks before it goes on.
+         * @description Approving runs exactly the call that was asked about, once. The agent goes on, and its answer comes on the conversation's stream.
+         */
+        post: operations["approvals_answer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/audio/realtime-sessions": {
         parameters: {
             query?: never;
@@ -622,6 +642,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{ws}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The person's conversations in the workspace. */
+        get: operations["sessions_list"];
+        put?: never;
+        /** Start a conversation, with the plain assistant or with an agent of the workspace. */
+        post: operations["sessions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/sessions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A conversation: everything said in it, including what the tools answered, and how it stands. */
+        get: operations["sessions_get"];
+        put?: never;
+        post?: never;
+        /** Deletes a conversation: what was said, and the files it made. The tokens it used stay counted. */
+        delete: operations["sessions_delete"];
+        options?: never;
+        head?: never;
+        /** Renames a conversation. */
+        patch: operations["sessions_rename"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/sessions/{id}/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happens in a conversation, as it happens.
+         * @description Server-sent events (see StreamEvent) for as long as the client listens: open it once with the conversation, and the answers to every message come on it. Each event has an `id`; a client that was cut off goes on with `after` or the `Last-Event-ID` header. It ends when the sign-in it was opened with ends: open it again with a new one.
+         */
+        get: operations["sessions_live"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/sessions/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say something in a conversation; the answer comes on its stream.
+         * @description The message is saved and will be answered, also when the client goes away. It may be sent while the agent is still answering: it reads the message at its next step. An agent reads data as the person and only in the catalogs it was given.
+         */
+        post: operations["sessions_send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/sessions/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the answer that is being written.
+         * @description What was said so far is kept. A message that the agent has not read yet stays, and is answered next or together with the next one.
+         */
+        post: operations["sessions_stop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{ws}/skills": {
         parameters: {
             query?: never;
@@ -713,100 +830,6 @@ export interface paths {
         get: operations["workspaces_standing"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/threads": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** The person's conversations in the workspace. */
-        get: operations["threads_list"];
-        put?: never;
-        /** Start a conversation, with the plain assistant or with an agent of the workspace. */
-        post: operations["threads_create"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/threads/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** A conversation and everything said in it, including what the tools answered. */
-        get: operations["threads_get"];
-        put?: never;
-        post?: never;
-        /** Deletes a conversation: what was said, and the files it made. The tokens it used stay counted. */
-        delete: operations["threads_delete"];
-        options?: never;
-        head?: never;
-        /** Renames a conversation. */
-        patch: operations["threads_rename"];
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/threads/{id}/messages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Say something in a conversation; the answer streams back.
-         * @description The answer is a server-sent event stream of `run.started`, `message.delta`, `tool.started` and `tool.finished`, and then `run.completed` or `run.failed` (see StreamEvent). The answer and what the tools returned are kept in the thread even if the client disconnects. A thread answers one message at a time. An agent reads data as the person and only in the catalogs it was given.
-         */
-        post: operations["threads_send_message"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/threads/{id}/runs/{run}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * A run's events again, or the rest of them: the stream a message gave, from where a client stopped.
-         * @description The same server-sent events as the stream a message gives, read from what was written down; it ends with the event that ends the run. Pass `after` (or the `Last-Event-ID` header) to carry on from the last event seen.
-         */
-        get: operations["threads_run_events"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/threads/{id}/stop": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Stop the answer that is being written. */
-        post: operations["threads_stop"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1046,6 +1069,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Accepted: {
+            /** @description The message's id in the conversation. */
+            id: string;
+            /**
+             * Format: int64
+             * @description Pass this to the stream as `after` to get everything that happens from here on.
+             */
+            live: number;
+        };
         /** @description The definition of a version. */
         AgentDefinition: {
             /** @description The catalogs of Loamz Data it may read, by id. */
@@ -1088,6 +1120,19 @@ export interface components {
             summary: string;
             /** Format: int64 */
             updated_ms: number;
+        };
+        Answer: {
+            approve: boolean;
+        };
+        /** @description What the agent asks before it goes on. */
+        AskView: {
+            arguments: unknown;
+            /** Format: int64 */
+            created_ms: number;
+            /** @description Answer it with `POST /approvals/{id}`. */
+            id: string;
+            question: string;
+            tool: string;
         };
         /**
          * Format: binary
@@ -1352,11 +1397,11 @@ export interface components {
             role: string;
             subject: string;
         };
-        /** @description One thing said in a thread, or done in it. */
+        /** @description One thing said in a conversation, or done in it. */
         MessageView: {
             /** @description For a `tool` message: the call it answers. */
             call_id?: string | null;
-            /** @description The tools the assistant asked for in this turn. */
+            /** @description The tools the assistant asked for. */
             calls: components["schemas"]["ToolCallView"][];
             /** Format: int64 */
             created_ms: number;
@@ -1368,6 +1413,8 @@ export interface components {
             /** @description `user`, `assistant`, or `tool` (a tool's answer). */
             role: string;
             text: string;
+            /** @description The agent has not read it yet. These come last. */
+            unread: boolean;
         };
         NewAgent: components["schemas"]["AgentDefinition"] & {
             /** @description Unique in the workspace. */
@@ -1403,12 +1450,17 @@ export interface components {
             url: string;
         };
         /** @description What the person says. */
-        NewMessage: {
+        NewMessageBody: {
             /**
-             * @description Files to send with it, by their path in the conversation's folder (volume `chat-{thread}`), uploaded before. At most 8,
+             * @description Files to send with it, by their path in the conversation's folder (volume `chat-{session}`), uploaded before. At most 8,
              *     20 MiB together. The model sees pictures and small PDFs as they are, and reads the text of other documents.
              */
             files?: string[];
+            /**
+             * @description The client's own id for the message, such as a UUID: sent again with the same id, it counts once. Left out, every request is a new
+             *     message.
+             */
+            id?: string | null;
             /** @description What is said; may be empty when files are sent. */
             text: string;
         };
@@ -1416,15 +1468,15 @@ export interface components {
             model?: string | null;
             voice?: string | null;
         };
-        NewSpace: {
-            name: string;
-        };
-        /** @description What to make a thread with. Both are optional. */
-        NewThread: {
+        /** @description What to start a conversation with. Both are optional. */
+        NewSessionBody: {
             /** @description An agent of the workspace to talk to; left out, the plain assistant. */
             agent_id?: string | null;
-            /** @description Left out, the thread is titled by what is first said in it. */
+            /** @description Left out, it is titled by what is first said in it. */
             title?: string | null;
+        };
+        NewSpace: {
+            name: string;
         };
         NewVersion: {
             definition: components["schemas"]["WorkflowDefinition"];
@@ -1510,7 +1562,7 @@ export interface components {
             expires_at: number;
             model: string;
         };
-        /** @description What to rename a thread to. */
+        /** @description What to rename a conversation to. */
         Rename: {
             /** @description The new title: not empty, at most 200 characters. */
             title: string;
@@ -1545,6 +1597,39 @@ export interface components {
         SavedWorkflowVersion: {
             /** Format: int64 */
             version: number;
+        };
+        /** @description A conversation and everything said in it. */
+        SessionDetail: components["schemas"]["SessionView"] & {
+            asks: components["schemas"]["AskView"][];
+            failure?: string | null;
+            /**
+             * Format: int64
+             * @description Pass this to the stream as `after`: it goes on where this leaves off, and begins with what is being written now.
+             */
+            live: number;
+            messages: components["schemas"]["MessageView"][];
+            state: components["schemas"]["SessionState"];
+        };
+        SessionList: {
+            /** @description The person's conversations in the workspace, the one touched last first. */
+            items: components["schemas"]["SessionView"][];
+        };
+        /**
+         * @description How a conversation stands.
+         * @enum {string}
+         */
+        SessionState: "idle" | "queued" | "working" | "waiting" | "failed";
+        /** @description A conversation with an agent. */
+        SessionView: {
+            /** @description The agent it talks to; empty for the plain assistant. */
+            agent_id: string;
+            /** Format: int64 */
+            created_ms: number;
+            id: string;
+            /** @description What was first said in it, until it is renamed. */
+            title: string;
+            /** Format: int64 */
+            updated_ms: number;
         };
         SkillDetail: components["schemas"]["SkillSummary"] & {
             markdown: string;
@@ -1628,8 +1713,21 @@ export interface components {
             /** @description `pending`, `running`, `awaiting_approval`, `succeeded`, `failed` or `skipped`. */
             state: string;
         };
-        /** @description One event of a stream, in the order sent: `run.started`, any number of `message.delta`, `tool.started` and `tool.finished`, then one of `run.completed` and `run.failed`. */
+        /**
+         * @description One event of the stream. An answer is `run.started`, then any number of `message.delta`, `tool.started` and `tool.finished`, and one of
+         *     `run.completed`, `run.waiting` and `run.failed`.
+         */
         StreamEvent: {
+            /** @description `message`, `schedule`, `timer` or `event`. */
+            cause: string;
+            /** Format: int64 */
+            created_ms: number;
+            files: string[];
+            id: string;
+            text: string;
+            /** @enum {string} */
+            type: "message.taken";
+        } | {
             model: string;
             run_id: string;
             /** @enum {string} */
@@ -1638,6 +1736,9 @@ export interface components {
             text: string;
             /** @enum {string} */
             type: "message.delta";
+        } | {
+            /** @enum {string} */
+            type: "message.reset";
         } | {
             arguments: unknown;
             id: string;
@@ -1660,36 +1761,15 @@ export interface components {
             /** @enum {string} */
             type: "run.completed";
         } | {
+            /** @enum {string} */
+            type: "run.waiting";
+        } | {
             reason: string;
             /** @enum {string} */
             type: "run.failed";
-        };
-        /** @description A thread and everything said in it. */
-        ThreadDetail: {
-            agent_id: string;
-            /** Format: int64 */
-            created_ms: number;
-            id: string;
-            messages: components["schemas"]["MessageView"][];
-            title: string;
-            /** Format: int64 */
-            updated_ms: number;
-        };
-        ThreadList: {
-            /** @description The person's threads in the workspace, the one touched last first. */
-            items: components["schemas"]["ThreadView"][];
-        };
-        /** @description A conversation with an agent. */
-        ThreadView: {
-            /** @description The agent it talks to; empty for the plain assistant. */
-            agent_id: string;
-            /** Format: int64 */
-            created_ms: number;
-            id: string;
-            /** @description What was first said in it, until it is renamed. */
-            title: string;
-            /** Format: int64 */
-            updated_ms: number;
+        } | {
+            /** @enum {string} */
+            type: "session.changed";
         };
         /** @description A tool the assistant asked for. */
         ToolCallView: {
@@ -2308,6 +2388,68 @@ export interface operations {
             };
             /** @description The workspace is not one the person belongs to. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approvals_answer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The question's id, as the conversation says it. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Answer"];
+            };
+        };
+        responses: {
+            /** @description Decided. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description There is no such question for the person. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It was decided before. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3979,6 +4121,414 @@ export interface operations {
             };
         };
     };
+    sessions_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionList"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        /** @description Optional. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSessionBody"];
+            };
+        };
+        responses: {
+            /** @description The new, empty conversation. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionView"];
+                };
+            };
+            /** @description The body is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace is not one the person belongs to, or the agent is not visible to them. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The conversation's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The conversation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionDetail"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not the person's, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The conversation's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not the person's, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is still being answered; it was told to stop. Ask again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The conversation's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Rename"];
+            };
+        };
+        responses: {
+            /** @description Renamed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The title is empty or too long. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not the person's, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_live: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Only events after this number: the `live` of the conversation as it was read, or the `id` of the last event seen. Left out, only
+                 *     what happens from now on.
+                 */
+                after?: number;
+            };
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The conversation's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["StreamEvent"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not the person's, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_send: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The conversation's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewMessageBody"];
+            };
+        };
+        responses: {
+            /** @description Saved. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Accepted"];
+                };
+            };
+            /** @description The body is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not the person's, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The agent is gone or not published, or too many messages wait. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description The workspace has used what its budget allows. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sessions_stop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                /** @description The conversation's id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description It stops; the stream says `run.failed` with the reason `stopped`. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description It is not the person's, or does not exist. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Nothing is being answered. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     skills_list: {
         parameters: {
             query?: never;
@@ -4340,413 +4890,6 @@ export interface operations {
             };
             /** @description The caller is not in it. */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    threads_list: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The threads. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ThreadList"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The workspace is not one the person belongs to. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    threads_create: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-            };
-            cookie?: never;
-        };
-        /** @description Optional. */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewThread"];
-            };
-        };
-        responses: {
-            /** @description The new, empty thread. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ThreadView"];
-                };
-            };
-            /** @description The body is not valid. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The workspace is not one the person belongs to, or the agent is not visible to them. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    threads_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-                /** @description The thread's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The thread. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ThreadDetail"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is not the person's, or does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    threads_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-                /** @description The thread's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Deleted. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is not the person's, or does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is still being answered; it was told to stop. Ask again. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    threads_rename: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-                /** @description The thread's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Rename"];
-            };
-        };
-        responses: {
-            /** @description Renamed. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description The title is empty or too long. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is not the person's, or does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    threads_send_message: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-                /** @description The thread's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["NewMessage"];
-            };
-        };
-        responses: {
-            /** @description The stream of the run. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["StreamEvent"];
-                };
-            };
-            /** @description The body is not valid. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is not the person's, or does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The thread is still answering the last message, or its agent is gone or not published. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The workspace has used what its budget allows. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    threads_run_events: {
-        parameters: {
-            query?: {
-                /** @description Only events after this number; each event's `id` is its number. Left out, from the start. */
-                after?: number;
-            };
-            header?: never;
-            path: {
-                ws: string;
-                /** @description The thread's id. */
-                id: string;
-                /** @description The run's id (the first event of the stream, `run.started`, says it). */
-                run: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The stream of the run. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": components["schemas"]["StreamEvent"];
-                };
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is not the person's, or does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    threads_stop: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-                /** @description The thread's id. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Stopped; the run ends as failed with the reason `stopped`. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description It is not the person's, or does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description Nothing is being answered. */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };

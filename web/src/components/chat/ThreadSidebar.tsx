@@ -1,11 +1,11 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { MoreHorizontal, PanelLeft, Pencil, Search, SquarePen, Trash2, X } from "lucide-react";
 import { Button, Menu, MenuContent, MenuItem, MenuTrigger, cn } from "@/src/design";
-import type { ThreadView } from "@/src/lib/api";
+import type { SessionView } from "@/src/lib/api";
 
 const COLLAPSED = "loamz.chat.threads.collapsed";
 
-function groupByDate(threads: ThreadView[]): [string, ThreadView[]][] {
+function groupByDate(threads: SessionView[]): [string, SessionView[]][] {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const buckets: [string, number][] = [
@@ -15,7 +15,7 @@ function groupByDate(threads: ThreadView[]): [string, ThreadView[]][] {
     ["Last 30 days", today - 30 * 86_400_000],
     ["Older", -Infinity],
   ];
-  const groups = new Map<string, ThreadView[]>(buckets.map(([label]) => [label, []]));
+  const groups = new Map<string, SessionView[]>(buckets.map(([label]) => [label, []]));
   for (const thread of threads) {
     const label = buckets.find(([, since]) => thread.updated_ms >= since)?.[0] ?? "Older";
     groups.get(label)?.push(thread);
@@ -65,7 +65,7 @@ export function ThreadSidebar({
   onRename,
   onDelete,
 }: {
-  threads: ThreadView[];
+  threads: SessionView[];
   loading: boolean;
   selected: string | null;
   onSelect: (id: string) => void;

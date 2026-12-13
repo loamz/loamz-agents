@@ -291,16 +291,19 @@ impl<'a> Turn<'a> {
     async fn summarise(&mut self, begin: usize) -> Result<Step, Cut> {
         let (older, _) = self.talk.entries.split_at(begin);
         let upto = older.last().map_or(0, |e| e.seq);
+        let room = self.agent.limits.context_tokens;
+        let memory = &self.talk.session.summary;
         let request = ModelRequest {
-            messages: context::to_summarise(&self.talk.session.summary, older),
+            messages: context::to_remember(memory, older, room),
             tools: Vec::new(),
             max_output_tokens: self.agent.limits.max_output_tokens,
         };
         let work = self.work;
         let heard = within(work, self.listen(request, false)).await;
         // It is not something the agent said: it must not be kept as such when the turn is cut here.
-        let text = std::mem::take(&mut self.said);
+        let told = std::mem::take(&mut self.said);
         let (_, usage) = heard??;
+        let text = context::remembered(&self.talk.session.summary, &told, room);
         Ok(Step::Summary { text, upto, usage })
     }
 

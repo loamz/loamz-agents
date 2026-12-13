@@ -59,6 +59,7 @@ pub(crate) struct Inner {
     claiming: TaskTracker,
     closing: CancellationToken,
     closed: CancellationToken,
+    left: CancellationToken,
 }
 
 /// The runtime of one server.
@@ -80,6 +81,7 @@ impl Runtime {
             claiming: TaskTracker::new(),
             closing: CancellationToken::new(),
             closed: CancellationToken::new(),
+            left: CancellationToken::new(),
         }))
     }
 
@@ -112,9 +114,9 @@ impl Runtime {
         self.0.store.stop(workspace, id).await
     }
 
-    /// Waits until the server begins to shut down.
-    pub async fn closing(&self) {
-        self.0.closing.cancelled().await;
+    /// Waits until everything here has ended or was handed over. Until then people can still watch, and ask.
+    pub async fn closed(&self) {
+        self.0.left.cancelled().await;
     }
 
     /// Takes nothing more, lets every task reach a saved step, and hands the rest to the other servers.
@@ -134,6 +136,7 @@ impl Runtime {
         if let Err(error) = inner.store.leave(&inner.server).await {
             tracing::warn!(%error, "could not say goodbye to the other servers");
         }
+        inner.left.cancel();
     }
 }
 

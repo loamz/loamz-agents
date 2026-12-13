@@ -246,6 +246,7 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
         // Python may run for a minute and says itself when that is over.
         turns: TurnLimits {
             tool_timeout: Duration::from_secs(90),
+            context_tokens: settings.model_context(),
             ..TurnLimits::default()
         },
         budgets: Budgets::new(db.clone()),
@@ -272,16 +273,15 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
     let listener = tokio::net::TcpListener::bind(listen).await?;
     tracing::info!(%listen, "loamz-agents is ready");
     let runtime = app.runtime.clone();
-    let closing = runtime.clone();
-    let serving = axum::serve(listener, with_console(router(app), settings, issuer)?)
-        .with_graceful_shutdown(async move { closing.closing().await });
-    // Work comes to a saved step while the last requests are answered; what is not finished goes on at another server, or at the next start.
-    let (served, ()) = tokio::join!(serving, async {
-        told_to_stop().await;
-        tracing::info!("shutting down");
-        runtime.close().await;
-    });
-    Ok(served?)
+    // It answers requests until its work has come to an end or a saved step: what is sent meanwhile is kept for the next server.
+    axum::serve(listener, with_console(router(app), settings, issuer)?)
+        .with_graceful_shutdown(async move {
+            told_to_stop().await;
+            tracing::info!("shutting down");
+            runtime.close().await;
+        })
+        .await?;
+    Ok(())
 }
 
 /// Waits for what a person (Ctrl-C) or a supervisor (SIGTERM) says.

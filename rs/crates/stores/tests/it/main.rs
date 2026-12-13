@@ -22,7 +22,7 @@ pub(crate) async fn db() -> Db {
     std::fs::create_dir_all(&dir).expect("dir");
     // Tests run at once and two can read the same time from the clock, so the name is random.
     let file = dir.join(format!("{}.db", uuid::Uuid::new_v4()));
-    Db::connect(&format!("sqlite:{}?mode=rwc", file.display()))
+    Db::connect_scratch(&format!("sqlite:{}?mode=rwc", file.display()))
         .await
         .expect("connect")
 }
