@@ -4890,9 +4890,15 @@ components:
         required:
         - text
         - input_tokens
+        - cached_tokens
         - output_tokens
         - type
         properties:
+          cached_tokens:
+            type: integer
+            format: int64
+            description: The part of the input that the model provider still had from an earlier request.
+            minimum: 0
           input_tokens:
             type: integer
             format: int64

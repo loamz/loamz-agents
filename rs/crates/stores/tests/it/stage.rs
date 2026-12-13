@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use futures_util::StreamExt as _;
 use loamz_agents_kernel::{
     Agent, AgentLoop, Answer, Approval, Closed, Conversation, Entry, Message, Model, ModelError,
-    ModelEvent, ModelRequest, Outcome, Prepare, Recovery, Role, Rules, Saved, Session,
+    ModelEvent, ModelRequest, Original, Outcome, Prepare, Recovery, Role, Rules, Saved, Session,
     SessionStore, Step, Tool, ToolCall, ToolError, ToolSpec, TurnLimits, Usage, model::ModelStream,
 };
 use loamz_agents_runtime::{
@@ -34,6 +34,8 @@ pub enum Reply {
     Calls(Vec<(&'static str, &'static str)>),
     /// One call, with these arguments.
     Call(&'static str, Value),
+    /// A text with a thought behind it, which the provider wants back.
+    Thinks(&'static str),
     /// Says this and then nothing more.
     Hangs(&'static str),
     Fails,
@@ -77,14 +79,25 @@ impl Model for Fake {
 
     fn stream(&self, request: ModelRequest) -> ModelStream {
         let reply = (self.brain)(&request);
+        let shown: usize = request.messages.iter().map(|m| m.text.len() / 4).sum();
         self.asked.lock().expect("lock").push(request);
         let done = Ok(ModelEvent::Done(Usage {
-            input_tokens: 100,
+            input_tokens: shown.max(100) as u64,
             output_tokens: 10,
+            cached_tokens: 40,
         }));
         let delta = |text: String| Ok(ModelEvent::Delta(text));
+        let thought = |about: &str| {
+            Ok(ModelEvent::Original(Original {
+                model: "fake".into(),
+                items: vec![json!({"about": about})],
+            }))
+        };
         match reply {
             Reply::Text(text) => futures_util::stream::iter([delta(text), done]).boxed(),
+            Reply::Thinks(text) => {
+                futures_util::stream::iter([delta(text.into()), thought(text), done]).boxed()
+            }
             Reply::Calls(calls) => {
                 let calls = calls
                     .into_iter()

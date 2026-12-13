@@ -249,6 +249,7 @@ impl Model for Scripted {
                     Ok(ModelEvent::Done(Usage {
                         input_tokens: 4,
                         output_tokens: 2,
+                        cached_tokens: 0,
                     })),
                 ]));
             }
@@ -285,6 +286,7 @@ impl Model for Scripted {
                 Ok(ModelEvent::Done(Usage {
                     input_tokens: 3,
                     output_tokens: 1,
+                    cached_tokens: 0,
                 })),
             ]));
         }
@@ -313,6 +315,7 @@ fn gated(
                     Ok(ModelEvent::Done(Usage {
                         input_tokens: 7,
                         output_tokens: 3,
+                        cached_tokens: 0,
                     })),
                     3,
                 )),

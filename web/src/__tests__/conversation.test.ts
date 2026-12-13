@@ -43,7 +43,7 @@ const took = (id: string, text: string): StreamEvent => ({
 });
 const started: StreamEvent = { type: "run.started", run_id: "r", model: "m" };
 const delta = (text: string): StreamEvent => ({ type: "message.delta", text });
-const done: StreamEvent = { type: "run.completed", text: "", input_tokens: 1, output_tokens: 1 };
+const done: StreamEvent = { type: "run.completed", text: "", input_tokens: 1, cached_tokens: 0, output_tokens: 1 };
 const texts = (detail: SessionDetail) => detail.messages.map((m) => `${m.role}${m.unread ? "?" : ""}: ${m.text}`);
 
 describe("a conversation as it goes on", () => {

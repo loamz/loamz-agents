@@ -1753,6 +1753,11 @@ export interface components {
             /** @enum {string} */
             type: "tool.finished";
         } | {
+            /**
+             * Format: int64
+             * @description The part of the input that the model provider still had from an earlier request.
+             */
+            cached_tokens: number;
             /** Format: int64 */
             input_tokens: number;
             /** Format: int64 */

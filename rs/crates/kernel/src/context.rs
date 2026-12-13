@@ -7,7 +7,7 @@ use jiff::Timestamp;
 
 use crate::{
     model::{Attachment, Message, Role, ToolCall},
-    session::{Cause, Conversation, Entry, Operation},
+    session::{Cause, Conversation, Entry, Operation, Session},
 };
 
 /// A picture or a page, in tokens, roughly.
@@ -31,24 +31,50 @@ pub fn tokens(message: &Message) -> usize {
     text_tokens(&message.text) + calls + message.attachments.len() * ATTACHMENT
 }
 
+/// About how much the model would be shown now, in tokens. The provider has counted the last request and its answer, with what only it
+/// can count; what came later is guessed.
+#[must_use]
+pub fn size(instructions: &str, tools: usize, talk: &Conversation) -> usize {
+    let Session {
+        notes,
+        summary,
+        measured,
+        ..
+    } = &talk.session;
+    let later = |place: i64| -> usize {
+        let later = talk.entries.iter().filter(|e| e.seq > place);
+        later.map(|e| tokens(&e.message)).sum()
+    };
+    if measured.tokens > 0 {
+        return usize::try_from(measured.tokens).unwrap_or(usize::MAX) + later(measured.upto);
+    }
+    text_tokens(instructions) + text_tokens(notes) + text_tokens(summary) + tools + later(0)
+}
+
+/// What the agent is to remember besides the conversation.
+fn remembers(session: &Session) -> String {
+    let parts = [
+        ("Your notes", &session.notes),
+        ("What happened before", &session.summary),
+    ];
+    let parts = parts.iter().filter(|(_, text)| !text.is_empty());
+    let parts: Vec<_> = parts
+        .map(|(title, text)| format!("# {title}\n{text}"))
+        .collect();
+    parts.join("\n\n")
+}
+
 /// Everything the model is shown. `open` are the calls that have no answer yet.
+///
+/// What changes least comes first, and nothing that was shown once is changed: the provider need not read a beginning again that it has
+/// read before. So what the agent remembers is a message of its own, behind its instructions.
 #[must_use]
 pub fn build(instructions: &str, talk: &Conversation, open: &[Operation]) -> Vec<Message> {
-    let mut system = instructions.to_owned();
-    for (title, text) in [
-        ("Your notes", &talk.session.notes),
-        ("What happened before", &talk.session.summary),
-    ] {
+    let mut shown = Vec::with_capacity(talk.entries.len() + 2);
+    for text in [instructions.to_owned(), remembers(&talk.session)] {
         if !text.is_empty() {
-            system.push_str("\n\n# ");
-            system.push_str(title);
-            system.push('\n');
-            system.push_str(text);
+            shown.push(Message::new(Role::System, text));
         }
-    }
-    let mut shown = Vec::with_capacity(talk.entries.len() + 1);
-    if !system.is_empty() {
-        shown.push(Message::new(Role::System, system));
     }
     let mut names: HashMap<&str, &str> = HashMap::new();
     let mut entries = talk.entries.iter().peekable();
@@ -230,7 +256,10 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::{session::Standing, tool::Recovery};
+    use crate::{
+        session::{Measured, Standing},
+        tool::Recovery,
+    };
 
     fn entry(seq: i64, cause: Cause, message: Message) -> Entry {
         Entry {
@@ -325,6 +354,27 @@ mod tests {
         assert_eq!(split(&talk.entries, 1), Some(3));
         assert_eq!(split(&talk.entries[..1], 1), None);
         assert_eq!(split(&talk.entries, 300), Some(2));
+    }
+
+    #[test]
+    fn what_the_agent_remembers_is_behind_its_instructions_and_the_providers_count_is_believed() {
+        let mut talk = talk(vec![
+            (Cause::Message, Message::new(Role::User, "x".repeat(400))),
+            (Cause::Agent, Message::assistant("ok", vec![])),
+            (Cause::Message, Message::new(Role::User, "y".repeat(400))),
+        ]);
+        talk.session.summary = "They talked.".into();
+        let shown = build("Be kind.", &talk, &[]);
+        assert_eq!(shown[0].text, "Be kind.");
+        assert_eq!(shown[1].text, "# What happened before\nThey talked.");
+        let guessed = size("Be kind.", 10, &talk);
+        assert!((220..260).contains(&guessed), "{guessed}");
+        // What was counted stands; only what came after it is guessed.
+        talk.session.measured = Measured {
+            tokens: 5000,
+            upto: 2,
+        };
+        assert_eq!(size("Be kind.", 10, &talk), 5104);
     }
 
     #[test]

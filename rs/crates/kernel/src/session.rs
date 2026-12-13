@@ -6,7 +6,7 @@ use loamz_agents_runtime::{End, Owned, State, TaskError};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    model::{Message, ToolCall, Usage},
+    model::{Message, Original, ToolCall, Usage},
     next::Todo,
     tool::{Later, Recovery, ToolOutput},
 };
@@ -72,6 +72,15 @@ pub struct Entry {
     pub files: Vec<SentFile>,
 }
 
+/// How long the conversation is for the model, as its provider counted it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Measured {
+    /// The last request and its answer. Zero when nobody has counted.
+    pub tokens: u64,
+    /// The place of that answer: what came later is not counted.
+    pub upto: i64,
+}
+
 /// The facts of a session that a turn needs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Session {
@@ -85,6 +94,7 @@ pub struct Session {
     pub notes: String,
     /// What was said before the first entry that is still shown to the model.
     pub summary: String,
+    pub measured: Measured,
 }
 
 /// A session as a turn finds it: the facts, and what was said since the summary.
@@ -209,6 +219,7 @@ pub enum Step {
     Said {
         text: String,
         operations: Vec<Operation>,
+        original: Option<Original>,
         usage: Usage,
         pinned: String,
     },

@@ -12,9 +12,9 @@ use crate::{
     agent::{Agent, Prepare},
     context,
     event::Event,
-    model::{Message, ModelEvent, ModelRequest, ToolCall, Usage},
+    model::{Message, ModelEvent, ModelRequest, Original, ToolCall, Usage},
     next::Todo,
-    session::{Cause, Conversation, Entry, Operation, Saved, SessionStore, Step, Then},
+    session::{Cause, Conversation, Entry, Measured, Operation, Saved, SessionStore, Step, Then},
     tool::Recovery,
 };
 
@@ -90,6 +90,14 @@ pub(crate) fn ended<'a>(state: State, reason: &'a str, text: &'a str, usage: Usa
         State::Waiting => Event::Waiting,
         _ => Event::Failed { reason },
     }
+}
+
+/// An answer of the model, besides its text.
+#[derive(Default)]
+struct Heard {
+    calls: Vec<ToolCall>,
+    original: Option<Original>,
+    usage: Usage,
 }
 
 pub(crate) struct Turn<'a> {
@@ -177,17 +185,7 @@ impl<'a> Turn<'a> {
 
     async fn save(&mut self, step: Step) -> Result<Then, Cut> {
         self.keep(&step);
-        let shown: usize = self
-            .talk
-            .entries
-            .iter()
-            .map(|e| context::tokens(&e.message))
-            .sum();
-        let reserve = shown
-            + context::text_tokens(&self.agent.instructions)
-            + context::text_tokens(&self.talk.session.summary)
-            + self.tools.tokens
-            + self.agent.limits.max_output_tokens as usize;
+        let reserve = self.size() + self.agent.limits.max_output_tokens as usize;
         let saved = self
             .store
             .save(
@@ -212,20 +210,36 @@ impl<'a> Turn<'a> {
         Ok(saved.then)
     }
 
+    /// About what the next request will be, in tokens.
+    fn size(&self) -> usize {
+        context::size(&self.agent.instructions, self.tools.tokens, &self.talk)
+    }
+
     /// The same change to the conversation here as the store makes there, so that it is read only once.
     fn keep(&mut self, step: &Step) {
         let messages = match step {
             Step::Look | Step::Ask(_) => return,
             Step::Summary { text, upto, .. } => {
                 self.talk.session.summary.clone_from(text);
+                self.talk.session.measured = Measured::default();
                 self.talk.entries.retain(|e| e.seq > *upto);
                 return;
             }
             Step::Said {
-                text, operations, ..
+                text,
+                operations,
+                original,
+                usage,
+                ..
             } => {
                 let calls = operations.iter().map(|o| o.call.clone()).collect();
-                vec![Message::assistant(text.clone(), calls)]
+                let mut message = Message::assistant(text.clone(), calls);
+                message.original.clone_from(original);
+                self.talk.session.measured = Measured {
+                    tokens: usage.input_tokens + usage.output_tokens,
+                    upto: self.position + 1,
+                };
+                vec![message]
             }
             Step::Answered(answers) => answers
                 .iter()
@@ -258,25 +272,25 @@ impl<'a> Turn<'a> {
             ));
         }
         self.asked += 1;
-        let messages = context::build(&self.agent.instructions, &self.talk, open);
-        let size: usize = messages.iter().map(context::tokens).sum();
         let room = self.agent.limits.context_tokens;
-        if (size + self.tools.tokens) * 10 > room * 6
+        if self.size() * 10 > room * 6
             && let Some(begin) = context::split(&self.talk.entries, room * 3 / 10)
         {
             return self.summarise(begin).await;
         }
         let request = ModelRequest {
-            messages,
+            conversation: self.talk.session.id.clone(),
+            messages: context::build(&self.agent.instructions, &self.talk, open),
             tools: self.tools.specs.clone(),
             max_output_tokens: self.agent.limits.max_output_tokens,
         };
         let work = self.work;
-        let (calls, usage) = within(work, self.listen(request, true)).await??;
+        let heard = within(work, self.listen(request, true)).await??;
         Ok(Step::Said {
             text: self.said.clone(),
-            operations: self.operations(calls),
-            usage,
+            operations: self.operations(heard.calls),
+            original: heard.original,
+            usage: heard.usage,
             pinned: self.agent.version.clone(),
         })
     }
@@ -294,6 +308,7 @@ impl<'a> Turn<'a> {
         let room = self.agent.limits.context_tokens;
         let memory = &self.talk.session.summary;
         let request = ModelRequest {
+            conversation: String::new(),
             messages: context::to_remember(memory, older, room),
             tools: Vec::new(),
             max_output_tokens: self.agent.limits.max_output_tokens,
@@ -302,19 +317,15 @@ impl<'a> Turn<'a> {
         let heard = within(work, self.listen(request, false)).await;
         // It is not something the agent said: it must not be kept as such when the turn is cut here.
         let told = std::mem::take(&mut self.said);
-        let (_, usage) = heard??;
+        let usage = heard??.usage;
         let text = context::remembered(&self.talk.session.summary, &told, room);
         Ok(Step::Summary { text, upto, usage })
     }
 
     /// Listens to the model until it has finished, passing its text on. What it has said so far is in `said` all the while.
-    async fn listen(
-        &mut self,
-        request: ModelRequest,
-        show: bool,
-    ) -> Result<(Vec<ToolCall>, Usage), Cut> {
+    async fn listen(&mut self, request: ModelRequest, show: bool) -> Result<Heard, Cut> {
         let mut events = self.agent.model.stream(request);
-        let (mut calls, mut shown) = (Vec::new(), 0);
+        let (mut heard, mut shown) = (Heard::default(), 0);
         let mut next_show = Instant::now();
         loop {
             let behind = show && shown < self.said.len();
@@ -330,14 +341,16 @@ impl<'a> Turn<'a> {
             };
             match event {
                 Some(Ok(ModelEvent::Delta(text))) => self.said.push_str(&text),
-                Some(Ok(ModelEvent::Call(call))) => calls.push(call),
+                Some(Ok(ModelEvent::Call(call))) => heard.calls.push(call),
+                Some(Ok(ModelEvent::Original(original))) => heard.original = Some(original),
                 Some(Ok(ModelEvent::Done(usage))) => {
                     if behind {
                         let text = &self.said[shown..];
                         tell(self.live, &Event::Delta { text });
                     }
                     self.usage = self.usage.plus(usage);
-                    return Ok((calls, usage));
+                    heard.usage = usage;
+                    return Ok(heard);
                 }
                 Some(Err(error)) => return Err(Cut::Failed(error.to_string())),
                 None => {

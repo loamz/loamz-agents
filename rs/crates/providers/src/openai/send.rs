@@ -40,10 +40,35 @@ pub(super) struct Begun {
     _place: OwnedSemaphorePermit,
 }
 
+/// Why there is no answer.
+pub(super) struct Refused {
+    pub error: ModelError,
+    /// The vendor says that something in the request is wrong.
+    pub invalid: bool,
+}
+
+impl From<Refused> for ModelError {
+    fn from(refused: Refused) -> Self {
+        refused.error
+    }
+}
+
 enum Failed {
     /// It may go better in a while.
     Busy(Duration, ModelError),
-    Final(ModelError),
+    Final(Refused),
+}
+
+impl From<Failed> for Refused {
+    fn from(failed: Failed) -> Self {
+        match failed {
+            Failed::Final(refused) => refused,
+            Failed::Busy(_, error) => Self {
+                error,
+                invalid: false,
+            },
+        }
+    }
 }
 
 fn unreachable() -> ModelError {
@@ -52,22 +77,20 @@ fn unreachable() -> ModelError {
 
 impl Gate {
     /// Sends the request. Nothing of an answer was shown yet, so asking a second time does no harm.
-    pub(super) async fn send(&self, request: reqwest::RequestBuilder) -> Result<Begun, ModelError> {
+    pub(super) async fn send(&self, request: reqwest::RequestBuilder) -> Result<Begun, Refused> {
         let place = self.places.clone().acquire_owned().await;
-        let place = place.map_err(|_| unreachable())?;
+        let place = place.map_err(|_| Failed::Busy(Duration::ZERO, unreachable()))?;
         let again = request.try_clone();
         let response = match self.attempt(request).await {
             Ok(response) => response,
-            Err(Failed::Final(error)) => return Err(error),
             Err(Failed::Busy(wait, error)) => {
                 let Some(again) = again else {
-                    return Err(error);
+                    return Err(Failed::Busy(wait, error).into());
                 };
                 sleep(wait).await;
-                self.attempt(again).await.map_err(|failed| match failed {
-                    Failed::Busy(_, error) | Failed::Final(error) => error,
-                })?
+                self.attempt(again).await?
             }
+            Err(failed) => return Err(failed.into()),
         };
         Ok(Begun {
             response,
@@ -104,7 +127,10 @@ impl Gate {
         Err(if busy || status >= 500 {
             Failed::Busy(wait, error)
         } else {
-            Failed::Final(error)
+            Failed::Final(Refused {
+                error,
+                invalid: status == 400,
+            })
         })
     }
 }

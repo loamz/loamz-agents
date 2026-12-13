@@ -20,14 +20,15 @@ pub use address::{Actor, AddressError, Topic};
 pub use agent::{Agent, AgentLoop, Limits as TurnLimits, Prepare};
 pub use event::Event;
 pub use model::{
-    Attachment, Message, Model, ModelError, ModelEvent, ModelRequest, Role, ToolCall, Usage,
+    Attachment, Message, Model, ModelError, ModelEvent, ModelRequest, Original, Role, ToolCall,
+    Usage,
 };
 pub use next::{Next, Todo, Told, next};
 pub use own::{WakeMe, WriteNotes};
 pub use run::{Limits, RunEvent, run};
 pub use session::{
-    Answered, Cause, Closed, Conversation, Entry, ExecState, Operation, Saved, SentFile, Session,
-    SessionStore, Standing, Step, Then, Unread,
+    Answered, Cause, Closed, Conversation, Entry, ExecState, Measured, Operation, Saved, SentFile,
+    Session, SessionStore, Standing, Step, Then, Unread,
 };
 pub use tool::{
     Answer, Approval, Later, Outcome, Recovery, Rules, Tool, ToolError, ToolOutput, ToolSpec,

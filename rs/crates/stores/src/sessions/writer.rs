@@ -28,6 +28,10 @@ const fn unread(number: i64) -> Unread {
     }
 }
 
+fn big(tokens: u64) -> i64 {
+    i64::try_from(tokens).unwrap_or(i64::MAX)
+}
+
 pub(super) fn used(step: &Step) -> Usage {
     match step {
         Step::Said { usage, .. } | Step::Summary { usage, .. } => *usage,
@@ -97,17 +101,22 @@ impl<'a> Writer<'a> {
             Step::Said {
                 text,
                 operations,
+                original,
+                usage,
                 pinned,
-                ..
             } => {
                 let calls = operations.iter().map(|o| o.call.clone()).collect();
-                self.say(Message::assistant(text.clone(), calls)).await?;
+                let mut message = Message::assistant(text.clone(), calls);
+                message.original.clone_from(original);
+                self.say(message).await?;
                 for (place, operation) in (0..).zip(operations) {
                     self.operation(place, operation).await?;
                 }
                 self.unread(Unread::Nothing).await?;
-                sqlx::query("UPDATE sessions SET pinned = $1 WHERE id = $2")
+                sqlx::query("UPDATE sessions SET pinned = $1, measured = $2, measured_to = $3 WHERE id = $4")
                     .bind(pinned)
+                    .bind(big(usage.input_tokens + usage.output_tokens))
+                    .bind(self.seq)
                     .bind(session)
                     .execute(&mut *self.tx)
                     .await?;
@@ -134,20 +143,25 @@ impl<'a> Writer<'a> {
                 approvals::ask(self.tx, &self.held.workspace, operation, self.held.now_ms).await?;
             }
             Step::Summary { text, upto, .. } => {
-                sqlx::query("UPDATE sessions SET summary = $1, summary_to = $2 WHERE id = $3")
-                    .bind(text)
-                    .bind(upto)
+                sqlx::query(
+                    "UPDATE sessions SET summary = $1, summary_to = $2, measured = 0 WHERE id = $3",
+                )
+                .bind(text)
+                .bind(upto)
+                .bind(session)
+                .execute(&mut *self.tx)
+                .await?;
+                // The model is not shown these any more, and nobody else can read them.
+                sqlx::query("UPDATE messages SET original = '' WHERE session_id = $1 AND seq <= $2 AND original <> ''")
                     .bind(session)
+                    .bind(upto)
                     .execute(&mut *self.tx)
                     .await?;
             }
         }
         let used = used(step);
         if used != Usage::default() {
-            let big = |tokens| i64::try_from(tokens).unwrap_or(i64::MAX);
-            let (input, output) = (big(used.input_tokens), big(used.output_tokens));
-            let (workspace, now) = (&self.held.workspace, self.held.now_ms);
-            budgets::count(self.tx, workspace, now, input, output).await?;
+            budgets::count(self.tx, &self.held.workspace, self.held.now_ms, used).await?;
         }
         Ok(())
     }

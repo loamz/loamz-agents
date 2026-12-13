@@ -124,15 +124,16 @@ pub(crate) async fn count(
     tx: &mut sqlx::AnyConnection,
     workspace: &str,
     now: i64,
-    input: i64,
-    output: i64,
+    used: loamz_agents_kernel::Usage,
 ) -> Result<(), DbError> {
     const SLOT_MS: i64 = 5 * 60 * 1000;
-    sqlx::query("INSERT INTO token_usage (workspace, slot_ms, input_tokens, output_tokens) VALUES ($1, $2, $3, $4) ON CONFLICT (workspace, slot_ms) DO UPDATE SET input_tokens = token_usage.input_tokens + excluded.input_tokens, output_tokens = token_usage.output_tokens + excluded.output_tokens")
+    let big = |tokens: u64| i64::try_from(tokens).unwrap_or(i64::MAX);
+    sqlx::query("INSERT INTO token_usage (workspace, slot_ms, input_tokens, output_tokens, cached_tokens) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (workspace, slot_ms) DO UPDATE SET input_tokens = token_usage.input_tokens + excluded.input_tokens, output_tokens = token_usage.output_tokens + excluded.output_tokens, cached_tokens = token_usage.cached_tokens + excluded.cached_tokens")
         .bind(workspace)
         .bind(now - now % SLOT_MS)
-        .bind(input)
-        .bind(output)
+        .bind(big(used.input_tokens))
+        .bind(big(used.output_tokens))
+        .bind(big(used.cached_tokens))
         .execute(tx)
         .await?;
     Ok(())
