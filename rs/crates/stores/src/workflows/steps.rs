@@ -141,6 +141,7 @@ async fn start_agent_step(
         kind: SessionKind::Step,
         owner: &run.started_by,
         title: "",
+        version: 0,
     };
     let session = sessions::create(db, tx, &session).await?;
     let message = Wake {

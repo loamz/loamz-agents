@@ -28,6 +28,9 @@ pub(super) struct SessionView {
     /// For an always-on agent: how it is set up.
     #[serde(skip_serializing_if = "Option::is_none")]
     always_on: Option<AlwaysOnView>,
+    /// The version of the agent this conversation tries out; left out when it follows the published one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    version: Option<i64>,
     created_ms: i64,
     updated_ms: i64,
 }
@@ -44,6 +47,7 @@ impl SessionView {
             title: row.title,
             agent_id: row.agent,
             always_on: always_on.map(AlwaysOnView::from),
+            version: (row.version > 0).then_some(row.version),
             created_ms: row.created_ms,
             updated_ms: row.updated_ms,
         }

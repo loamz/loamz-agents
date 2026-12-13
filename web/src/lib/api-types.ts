@@ -700,7 +700,7 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Rename a conversation, or change an always-on agent: its name, audience, and whether it is switched on.
+         * Rename a conversation, change the version a conversation tries out, or change an always-on agent: its name, audience, and whether it is switched on.
          * @description An always-on agent is changed by its owner and the admins. When anyone but an admin changes who may reach it, its tools are taken back until an admin allows them again.
          */
         patch: operations["sessions_update"];
@@ -1581,6 +1581,12 @@ export interface components {
             kind?: components["schemas"]["SessionKindView"] | null;
             /** @description A conversation left without one is titled by what is first said in it. An always-on agent is called by it. */
             title?: string | null;
+            /**
+             * Format: int64
+             * @description A conversation that tries out this version of the agent, instead of following the published one: any version for the agent's
+             *     maker, the published one for anyone else. It is listed apart (`testing=true`), and keeps the version until it is changed.
+             */
+            version?: number | null;
         };
         NewSpace: {
             name: string;
@@ -1728,6 +1734,12 @@ export interface components {
             paused?: boolean | null;
             /** @description Not empty, at most 200 characters. */
             title?: string | null;
+            /**
+             * Format: int64
+             * @description Conversations that try out a version only: the version to try from the next answer on. A call under way finishes on the version it
+             *     started with.
+             */
+            version?: number | null;
         };
         /** @description A conversation and everything said in it. */
         SessionDetail: components["schemas"]["SessionView"] & {
@@ -1768,6 +1780,11 @@ export interface components {
             title: string;
             /** Format: int64 */
             updated_ms: number;
+            /**
+             * Format: int64
+             * @description The version of the agent this conversation tries out; left out when it follows the published one.
+             */
+            version?: number | null;
         };
         SkillDetail: components["schemas"]["SkillSummary"] & {
             markdown: string;
@@ -4470,6 +4487,13 @@ export interface operations {
             query?: {
                 /** @description `chat` (the default) or `always_on`. */
                 kind?: components["schemas"]["SessionKindView"];
+                /** @description Only those with this agent. */
+                agent_id?: string;
+                /**
+                 * @description Conversations only: `true` lists those that try out a version of an agent (see `version`), and leaves out all others. Left out,
+                 *     the others.
+                 */
+                testing?: boolean;
             };
             header?: never;
             path: {
@@ -4486,6 +4510,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionList"];
+                };
+            };
+            /** @description `testing` was asked of always-on agents. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
             /** @description No valid token. */
@@ -4533,7 +4566,7 @@ export interface operations {
                     "application/json": components["schemas"]["SessionView"];
                 };
             };
-            /** @description The body is not valid. */
+            /** @description The body is not valid, or the version is not one the person may try out. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4677,7 +4710,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The title is empty or too long, or a conversation was given more than a title. */
+            /** @description The title is empty or too long, a conversation was given what only an always-on agent has, or the version is not one the person may try out here. */
             400: {
                 headers: {
                     [name: string]: unknown;

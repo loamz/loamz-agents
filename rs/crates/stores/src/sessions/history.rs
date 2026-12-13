@@ -122,7 +122,7 @@ impl Sessions {
 
     /// What a turn needs to show the model.
     pub(super) async fn load_conversation(&self, id: &str) -> Result<Conversation, DbError> {
-        let row = sqlx::query("SELECT workspace, agent, owner, pinned, notes, summary, summary_to, measured, measured_to FROM sessions WHERE id = $1")
+        let row = sqlx::query("SELECT workspace, agent, owner, pinned, version, notes, summary, summary_to, measured, measured_to FROM sessions WHERE id = $1")
             .bind(id)
             .fetch_one(self.db.pool())
             .await?;
@@ -133,6 +133,7 @@ impl Sessions {
                 agent: row.try_get("agent")?,
                 owner: row.try_get("owner")?,
                 pinned: row.try_get("pinned")?,
+                version: row.try_get("version")?,
                 notes: row.try_get("notes")?,
                 summary: row.try_get("summary")?,
                 measured: Measured {

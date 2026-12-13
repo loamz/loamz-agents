@@ -230,6 +230,7 @@ async fn main() -> Result<(), Failure> {
             kind: SessionKind::AlwaysOn,
             owner: "you",
             title: "Shop",
+            version: 0,
         })
         .await?;
     let triggers = Triggers::new(db.clone());

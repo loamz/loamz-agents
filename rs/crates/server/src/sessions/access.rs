@@ -77,6 +77,7 @@ pub(super) fn session_row(agent: &AlwaysOn) -> SessionRow {
         kind: SessionKind::AlwaysOn,
         owner: agent.owner.clone(),
         title: agent.title.clone(),
+        version: 0,
         created_ms: agent.created_ms,
         updated_ms: agent.updated_ms,
     }

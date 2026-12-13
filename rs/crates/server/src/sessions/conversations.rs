@@ -7,7 +7,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use loamz_agents_stores::{Deletion, SessionKind};
+use loamz_agents_stores::{ChatFilter, Deletion};
 use serde::Deserialize;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
@@ -40,6 +40,11 @@ struct WorkspacePath {
 struct KindFilter {
     /// `chat` (the default) or `always_on`.
     kind: Option<SessionKindView>,
+    /// Only those with this agent.
+    agent_id: Option<String>,
+    /// Conversations only: `true` lists those that try out a version of an agent (see `version`), and leaves out all others. Left out,
+    /// the others.
+    testing: Option<bool>,
 }
 
 /// What to start a session with. For a conversation everything is optional; an always-on agent needs an agent and a title.
@@ -54,6 +59,17 @@ struct NewSessionBody {
     agent_id: Option<String>,
     /// For an always-on agent: who may reach it. Left out, its owner and the admins.
     audience: Option<AudienceView>,
+    /// A conversation that tries out this version of the agent, instead of following the published one: any version for the agent's
+    /// maker, the published one for anyone else. It is listed apart (`testing=true`), and keeps the version until it is changed.
+    version: Option<i64>,
+}
+
+/// A version is a positive number.
+fn check_version(version: Option<i64>) -> Result<()> {
+    if version.is_some_and(|v| v < 1) {
+        return Err(Error::Invalid("a version is 1 or more".into()));
+    }
+    Ok(())
 }
 
 pub(super) fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
@@ -66,7 +82,7 @@ pub(super) fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
     summary = "Start a conversation, with the plain assistant or with an agent of the workspace; or make an always-on agent.",
     responses(
         (status = 201, description = "The new, empty conversation.", body = SessionView),
-        (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "The body is not valid, or the version is not one the person may try out.", body = Problem, content_type = "application/problem+json"),
         Unauthorized,
         (status = 404, description = "The workspace is not one the person belongs to, or the agent is not visible to them.", body = Problem, content_type = "application/problem+json")
     )
@@ -88,7 +104,13 @@ async fn create(
         )));
     }
     let agent = new.agent_id.unwrap_or_default();
+    check_version(new.version)?;
     if matches!(new.kind, Some(SessionKindView::AlwaysOn)) {
+        if new.version.is_some() {
+            return Err(Error::Invalid(
+                "an always-on agent runs the version an admin approved".into(),
+            ));
+        }
         let id = always_on::create(&app, &member, &title, &agent, new.audience).await?;
         let made = reachable(&app, &member, &id, Need::Read).await?;
         let view = SessionView::new(made.session, made.always_on.as_ref());
@@ -99,32 +121,45 @@ async fn create(
             "only an always-on agent has an audience".into(),
         ));
     }
-    let session = service::create_chat(&app, &member, &agent, &title).await?;
+    let testing = new.version.unwrap_or_default();
+    let session = service::create_chat(&app, &member, &agent, &title, testing).await?;
     Ok((StatusCode::CREATED, Json(session.into())))
 }
 
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/sessions", operation_id = "sessions_list", tag = "sessions", params(WorkspacePath, KindFilter),
     summary = "The person's conversations in the workspace, or the always-on agents they may reach.",
-    responses((status = 200, description = "The conversations.", body = SessionList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
+    responses((status = 200, description = "The conversations.", body = SessionList), (status = 400, description = "`testing` was asked of always-on agents.", body = Problem, content_type = "application/problem+json"), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(
     State(app): State<Shared>,
     member: Member,
     Query(filter): Query<KindFilter>,
 ) -> Result<Json<SessionList>> {
+    let agent = filter.agent_id.as_deref();
     let items = match filter.kind.unwrap_or_default() {
         SessionKindView::Chat => {
-            let mine = Some(member.caller.subject.as_str());
-            let rows = app
-                .sessions
-                .list(&member.ws, SessionKind::Chat, mine)
-                .await?;
+            let which = ChatFilter {
+                agent,
+                testing: filter.testing.unwrap_or_default(),
+            };
+            let subject = &member.caller.subject;
+            let rows = app.sessions.chats(&member.ws, subject, &which).await?;
             rows.into_iter().map(SessionView::from).collect()
         }
         SessionKindView::AlwaysOn => {
+            if filter.testing.is_some() {
+                return Err(Error::Invalid(
+                    "only conversations try out a version".into(),
+                ));
+            }
             let agents = always_on::visible(&app, &member).await?;
-            agents.iter().map(SessionView::from).collect()
+            let wanted = |a: &&loamz_agents_stores::AlwaysOn| agent.is_none_or(|id| a.agent == id);
+            agents
+                .iter()
+                .filter(wanted)
+                .map(SessionView::from)
+                .collect()
         }
     };
     Ok(Json(SessionList { items }))
@@ -156,15 +191,18 @@ struct SessionChange {
     audience: Option<AudienceView>,
     /// Always-on agents only: switched off, nothing wakes it and the answer under way stops.
     paused: Option<bool>,
+    /// Conversations that try out a version only: the version to try from the next answer on. A call under way finishes on the version it
+    /// started with.
+    version: Option<i64>,
 }
 
 #[utoipa::path(
     patch, path = "/api/v1/workspaces/{ws}/sessions/{id}", operation_id = "sessions_update", tag = "sessions", params(SessionPath), request_body = SessionChange,
-    summary = "Rename a conversation, or change an always-on agent: its name, audience, and whether it is switched on.",
+    summary = "Rename a conversation, change the version a conversation tries out, or change an always-on agent: its name, audience, and whether it is switched on.",
     description = "An always-on agent is changed by its owner and the admins. When anyone but an admin changes who may reach it, its tools are taken back until an admin allows them again.",
     responses(
         (status = 204, description = "Changed."),
-        (status = 400, description = "The title is empty or too long, or a conversation was given more than a title.", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "The title is empty or too long, a conversation was given what only an always-on agent has, or the version is not one the person may try out here.", body = Problem, content_type = "application/problem+json"),
         Unauthorized,
         (status = 404, description = "It is not the person's to change, or does not exist.", body = Problem, content_type = "application/problem+json")
     )
@@ -176,6 +214,7 @@ async fn update(
     body: Bytes,
 ) -> Result<StatusCode> {
     let change = parse::<SessionChange>(&body)?;
+    check_version(change.version)?;
     let title = change.title.as_deref().map(str::trim);
     if title.is_some_and(|t| t.is_empty() || t.chars().count() > MAX_TITLE) {
         return Err(Error::Invalid(format!(
@@ -189,6 +228,7 @@ async fn update(
         title,
         change.audience.map(Into::into),
         change.paused,
+        change.version,
     )
     .await?;
     if changed {
