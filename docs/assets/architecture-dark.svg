@@ -88,7 +88,7 @@
   <text x="130" y="304" class="title" style="font-size:18px">Agents</text>
   <text x="82" y="344" class="item">· Tailored instructions &amp; model choice</text>
   <text x="82" y="374" class="item">· Reusable skills &amp; marketplace</text>
-  <text x="82" y="404" class="item">· Streaming threads &amp; voice conversations</text>
+  <text x="82" y="404" class="item">· Live chat &amp; voice conversations</text>
   <text x="82" y="434" class="muted">Assembles only what each caller may use</text>
 
   <!-- Pillar 2: Knowledge -->

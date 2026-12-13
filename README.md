@@ -76,17 +76,19 @@ See [`deploy/compose/standalone/README.md`](deploy/compose/standalone/README.md)
 
 ## Use it over REST
 
-Every route lives under `/api/v1` and is defined in the [OpenAPI spec](specs/agents/v1/openapi.yaml). Start a thread and stream a response:
+Every route lives under `/api/v1` and is defined in the [OpenAPI spec](specs/agents/v1/openapi.yaml). Start a conversation, open its stream, and say something:
 
 ```sh
-THREAD_ID=$(curl -sS -X POST "http://localhost:8001/api/v1/workspaces/${WS}/threads" \
-  -H "Authorization: Bearer ${TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d '{"agent_id":"'"${AGENT_ID}"'"}' | jq -r '.id')
+API="http://localhost:8001/api/v1/workspaces/${WS}/sessions"
+AUTH="Authorization: Bearer ${TOKEN}"
+JSON="Content-Type: application/json"
 
-curl -N -X POST "http://localhost:8001/api/v1/workspaces/${WS}/threads/${THREAD_ID}/messages" \
-  -H "Authorization: Bearer ${TOKEN}" \
-  -H "Content-Type: application/json" \
+ID=$(curl -sS -X POST "$API" -H "$AUTH" -H "$JSON" -d '{"agent_id":"'"${AGENT_ID}"'"}' | jq -r '.id')
+
+# Everything that happens in the conversation, for as long as you listen.
+curl -sSN "$API/$ID/live" -H "$AUTH" &
+
+curl -sS -X POST "$API/$ID/messages" -H "$AUTH" -H "$JSON" \
   -d '{"text":"Summarize the key findings from our Q4 docs."}'
 ```
 
