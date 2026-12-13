@@ -5,8 +5,8 @@ use loamz_agents_kernel::{Cause, Entry, Message, Role};
 use loamz_agents_runtime::State;
 use sqlx::{AssertSqlSafe, Row};
 
-use super::{ROW, SessionKind, SessionRow, Sessions, Waits, files, session_row};
-use crate::{DbError, audit, clock::now_ms, tasks::LEASE_MS};
+use super::{ROW, SessionKind, SessionRow, Sessions, files, session_row};
+use crate::{Approvals, DbError, PendingApproval, audit, clock::now_ms, tasks::LEASE_MS};
 
 /// How a conversation stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub struct Talk {
     /// Sent, and not taken in by the agent yet.
     pub unread: Vec<Entry>,
     pub doing: Doing,
-    pub asks: Vec<Waits>,
+    pub asks: Vec<PendingApproval>,
 }
 
 /// How deleting a conversation went.
@@ -73,7 +73,9 @@ impl Sessions {
             said,
             unread,
             doing,
-            asks: self.waiting(workspace, Some(session)).await?,
+            asks: Approvals::new(self.db.clone())
+                .waiting_in(workspace, session)
+                .await?,
         })
     }
 

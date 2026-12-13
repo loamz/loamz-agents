@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use loamz_agents_kernel::{
     Closed, Conversation, Message, Next, Saved, SessionStore, Step, Then, Todo, Unread,
 };
-use loamz_agents_runtime::{End, Owned, State, TaskError};
+use loamz_agents_runtime::{End, Lane, Owned, State, TaskError};
 use sqlx::{Any, Row, Transaction};
 
 use super::{
@@ -16,10 +16,12 @@ use crate::{
     Db, audit, budgets,
     db::Change,
     tasks::{Held, Progress, end, failed, hold, queue},
+    workflows,
 };
 
-/// Closes the turn, and gives the session its next one when something waits: what is due already, or the next time of a schedule.
-async fn over(
+/// Closes the turn, and gives the session its next one when something waits: what is due already, or the next time of a schedule. When
+/// nothing does, whoever waits for the session hears of it.
+async fn finish_turn(
     db: &Db,
     change: &mut Change,
     held: &Held,
@@ -38,6 +40,11 @@ async fn over(
         let person = (!held.person.is_empty()).then_some((&*held.person, &*held.bound));
         let turn = turn(&held.workspace, &held.subject, held.lane, due, person);
         queue(db, change, &turn).await.map_err(failed)?;
+    } else if held.lane == Lane::Background {
+        let turn_ended = (state, how.reason());
+        workflows::step_session_ended(db, change, &held.subject, turn_ended, held.now_ms)
+            .await
+            .map_err(failed)?;
     }
     let actor = if held.person.is_empty() {
         "agent"
@@ -129,7 +136,7 @@ impl SessionStore for Sessions {
                 End::Failed(window.used_up())
             }
         };
-        let state = over(&self.db, &mut change, &held, owned, &end).await?;
+        let state = finish_turn(&self.db, &mut change, &held, owned, &end).await?;
         change.commit().await.map_err(failed)?;
         Ok(saved(Then::Over {
             state,
@@ -173,7 +180,7 @@ impl SessionStore for Sessions {
         writer.unread(Unread::Nothing).await.map_err(failed)?;
         let position = writer.seq;
         let mut change = Db::lock(tx, &held.workspace).await.map_err(failed)?;
-        let state = over(&self.db, &mut change, &held, owned, end).await?;
+        let state = finish_turn(&self.db, &mut change, &held, owned, end).await?;
         change.commit().await.map_err(failed)?;
         Ok(Closed { state, position })
     }

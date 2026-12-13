@@ -186,23 +186,23 @@ function InlineRunView({
     null;
   const outcome = run?.steps.find((s) => s.id === chosen);
 
-  const handleCancel = async () => {
+  const handleStop = async () => {
     if (!api || !run) return;
     const ok = await confirmAction({
-      title: "Cancel this run?",
-      description: "Steps that already finished stay finished.",
-      confirmLabel: "Cancel run",
+      title: "Stop this run?",
+      description: "Steps that already finished stay finished; what its agents are doing is stopped.",
+      confirmLabel: "Stop run",
       danger: true,
     });
     if (!ok) return;
-    const res = await api.POST("/api/v1/workspaces/{ws}/workflow-runs/{run}/cancel", {
+    const res = await api.POST("/api/v1/workspaces/{ws}/workflow-runs/{run}/stop", {
       params: { path: { ws: workspace, run: run.id } },
     });
     if (res.error) {
-      toast.error(formatProblem(res.error, "Could not cancel run"));
+      toast.error(formatProblem(res.error, "Could not stop run"));
       return;
     }
-    toast.success("Run cancelled");
+    toast.success("Run stopped");
     await load();
   };
 
@@ -210,8 +210,10 @@ function InlineRunView({
     if (!api || !run) return;
     setBusy(true);
     try {
-      const res = await api.POST("/api/v1/workspaces/{ws}/workflow-runs/{run}/steps/{step}/decision", {
-        params: { path: { ws: workspace, run: run.id, step: stepId } },
+      const asked = run.approvals.find((a) => a.step?.step_id === stepId);
+      if (!asked) return;
+      const res = await api.POST("/api/v1/workspaces/{ws}/approvals/{id}", {
+        params: { path: { ws: workspace, id: asked.id } },
         body: { approve, comment: comment.trim() || undefined },
       });
       if (res.error) {
@@ -277,9 +279,9 @@ function InlineRunView({
           </Link>
         </Button>
         {run.state === "running" && (
-          <Button size="sm" variant="secondary" onClick={() => void handleCancel()}>
+          <Button size="sm" variant="secondary" onClick={() => void handleStop()}>
             <Ban />
-            <span>Cancel run</span>
+            <span>Stop run</span>
           </Button>
         )}
       </div>
@@ -301,7 +303,6 @@ function InlineRunView({
               </div>
               <p className="text-xs text-muted">
                 {stateDescription[outcome.state] ?? outcome.state}
-                {outcome.attempt > 1 ? ` · attempt ${outcome.attempt}` : ""}
                 {outcome.decided_by ? ` · decided by ${outcome.decided_by}` : ""}
               </p>
               {outcome.error && (

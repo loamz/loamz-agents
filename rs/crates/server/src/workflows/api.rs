@@ -7,14 +7,15 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
-use loamz_agents_stores::{Run, StepRow, Waiting, Workflow};
+use loamz_agents_stores::{StepRow, Workflow};
 use loamz_agents_workflows::Definition;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
-use super::service;
+use super::service::{self, RunDetails};
 use crate::{
+    approvals::ApprovalView,
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
     member::Member,
@@ -44,16 +45,6 @@ struct RunPath {
     ws: String,
     /// The run's id.
     run: String,
-}
-
-#[derive(IntoParams)]
-#[into_params(parameter_in = Path)]
-#[allow(dead_code)]
-struct StepPath {
-    ws: String,
-    run: String,
-    /// The step's id in the workflow.
-    step: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -137,7 +128,6 @@ struct StepView {
     state: String,
     output: String,
     error: String,
-    attempt: i64,
     /// Who decided an approval.
     decided_by: String,
 }
@@ -148,7 +138,6 @@ fn step_view(s: StepRow) -> StepView {
         state: s.state,
         output: s.output,
         error: s.error,
-        attempt: s.attempt,
         decided_by: s.decided_by,
     }
 }
@@ -159,15 +148,17 @@ struct RunView {
     workflow_id: String,
     workflow_name: String,
     version: i64,
-    /// `running`, `succeeded`, `failed` or `cancelled`.
+    /// `running`, `succeeded`, `failed` or `stopped`.
     state: String,
     started_by: String,
     created_ms: i64,
     finished_ms: i64,
     steps: Vec<StepView>,
+    /// What in it waits for the caller to decide.
+    approvals: Vec<ApprovalView>,
 }
 
-fn run_view(r: Run, steps: Vec<StepRow>) -> RunView {
+fn run_view((r, steps, approvals): RunDetails) -> RunView {
     RunView {
         id: r.id,
         workflow_id: r.workflow_id,
@@ -178,6 +169,7 @@ fn run_view(r: Run, steps: Vec<StepRow>) -> RunView {
         created_ms: r.created_ms,
         finished_ms: r.finished_ms,
         steps: steps.into_iter().map(step_view).collect(),
+        approvals: approvals.into_iter().map(ApprovalView::from).collect(),
     }
 }
 
@@ -185,38 +177,6 @@ fn run_view(r: Run, steps: Vec<StepRow>) -> RunView {
 struct RunList {
     /// The person's runs, newest first.
     items: Vec<RunView>,
-}
-
-/// A step that waits for a decision.
-#[derive(Serialize, ToSchema)]
-struct WaitingView {
-    run_id: String,
-    workflow_name: String,
-    step_id: String,
-    started_by: String,
-    waiting_since_ms: i64,
-}
-
-fn waiting_view(w: Waiting) -> WaitingView {
-    WaitingView {
-        run_id: w.run_id,
-        workflow_name: w.workflow_name,
-        step_id: w.step_id,
-        started_by: w.started_by,
-        waiting_since_ms: w.created_ms,
-    }
-}
-
-#[derive(Serialize, ToSchema)]
-struct WaitingList {
-    items: Vec<WaitingView>,
-}
-
-#[derive(Deserialize, ToSchema)]
-struct Decision {
-    approve: bool,
-    #[serde(default)]
-    comment: String,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
@@ -341,7 +301,7 @@ async fn delete(
     post, path = "/api/v1/workspaces/{ws}/workflows/{id}/runs", operation_id = "workflows_start_run", tag = "workflows", params(WorkflowPath), request_body = StartRun,
     summary = "Start a run of the published version (the owner may run a version not yet published).",
     responses(
-        (status = 201, description = "The run, with every step pending.", body = RunView),
+        (status = 201, description = "The run, with its first steps under way.", body = RunView),
         (status = 400, description = "The body is not valid.", body = Problem, content_type = "application/problem+json"),
         Unauthorized,
         (status = 404, description = "It is not visible to the person, or does not exist.", body = Problem, content_type = "application/problem+json"),
@@ -359,8 +319,8 @@ async fn start_run(
     } else {
         parse::<StartRun>(&body)?
     };
-    let (run, steps) = service::start_run(&app, &m, &id, &req.input).await?;
-    Ok((StatusCode::CREATED, Json(run_view(run, steps))))
+    let started = service::start_run(&app, &m, &id, &req.input).await?;
+    Ok((StatusCode::CREATED, Json(run_view(started))))
 }
 
 #[utoipa::path(
@@ -372,7 +332,7 @@ async fn runs(State(app): State<Shared>, m: Member) -> Result<Json<RunList>> {
     let items = service::runs(&app, &m)
         .await?
         .into_iter()
-        .map(|(run, steps)| run_view(run, steps))
+        .map(run_view)
         .collect();
     Ok(Json(RunList { items }))
 }
@@ -387,61 +347,25 @@ async fn run_get(
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<Json<RunView>> {
-    let (run, steps) = service::run(&app, &m, &id).await?;
-    Ok(Json(run_view(run, steps)))
+    Ok(Json(run_view(service::run(&app, &m, &id).await?)))
 }
 
 #[utoipa::path(
-    post, path = "/api/v1/workspaces/{ws}/workflow-runs/{run}/cancel", operation_id = "workflow_runs_cancel", tag = "workflows", params(RunPath),
-    summary = "Cancel a run that is going: its steps that have not ended are skipped.",
+    post, path = "/api/v1/workspaces/{ws}/workflow-runs/{run}/stop", operation_id = "workflow_runs_stop", tag = "workflows", params(RunPath),
+    summary = "Stop a run that is going: its steps that have not ended are skipped, and what its agents are doing is stopped.",
     responses(
-        (status = 204, description = "Cancelled."),
+        (status = 204, description = "Stopped."),
         Unauthorized,
         (status = 404, description = "It is not the person's, or does not exist.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The run is over already.", body = Problem, content_type = "application/problem+json")
     )
 )]
-async fn cancel(
+async fn stop(
     State(app): State<Shared>,
     m: Member,
     Path((_, id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    service::cancel(&app, &m, &id).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[utoipa::path(
-    get, path = "/api/v1/workspaces/{ws}/approvals", operation_id = "approvals_list", tag = "workflows", params(WorkspacePath),
-    summary = "The steps waiting for the caller to decide: in runs they started and in workflows they made.",
-    responses((status = 200, description = "The waiting steps, oldest first.", body = WaitingList), Unauthorized, (status = 404, description = "The workspace is not one the person belongs to.", body = Problem, content_type = "application/problem+json"))
-)]
-async fn approvals(State(app): State<Shared>, m: Member) -> Result<Json<WaitingList>> {
-    let items = service::approvals(&app, &m)
-        .await?
-        .into_iter()
-        .map(waiting_view)
-        .collect();
-    Ok(Json(WaitingList { items }))
-}
-
-#[utoipa::path(
-    post, path = "/api/v1/workspaces/{ws}/workflow-runs/{run}/steps/{step}/decision", operation_id = "approvals_decide", tag = "workflows", params(StepPath), request_body = Decision,
-    summary = "Approve or refuse a step that waits. A refusal fails the step and everything after it is skipped.",
-    responses(
-        (status = 204, description = "Decided."),
-        Unauthorized,
-        (status = 404, description = "The run is not one the person may decide in, or does not exist.", body = Problem, content_type = "application/problem+json"),
-        (status = 409, description = "The step is not waiting.", body = Problem, content_type = "application/problem+json")
-    )
-)]
-async fn decide(
-    State(app): State<Shared>,
-    m: Member,
-    Path((_, id, step)): Path<(String, String, String)>,
-    body: Bytes,
-) -> Result<StatusCode> {
-    let d: Decision = parse(&body)?;
-    service::decide(&app, &m, &id, &step, d.approve, &d.comment).await?;
+    service::stop(&app, &m, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -457,12 +381,7 @@ pub fn routes() -> Routes {
         .post("/api/v1/workspaces/{ws}/workflows/{id}/runs", start_run)
         .get("/api/v1/workspaces/{ws}/workflow-runs", runs)
         .get("/api/v1/workspaces/{ws}/workflow-runs/{run}", run_get)
-        .post("/api/v1/workspaces/{ws}/workflow-runs/{run}/cancel", cancel)
-        .get("/api/v1/workspaces/{ws}/approvals", approvals)
-        .post(
-            "/api/v1/workspaces/{ws}/workflow-runs/{run}/steps/{step}/decision",
-            decide,
-        )
+        .post("/api/v1/workspaces/{ws}/workflow-runs/{run}/stop", stop)
 }
 
 /// This area's part of the `OpenAPI` document.
@@ -478,9 +397,7 @@ pub fn routes() -> Routes {
         start_run,
         runs,
         run_get,
-        cancel,
-        approvals,
-        decide
+        stop
     ),
     components(schemas(Problem))
 )]

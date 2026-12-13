@@ -1,10 +1,11 @@
 //! A workflow's rules on their own: what is valid, what may run, what is blocked, how it ends, how a prompt is filled.
 #![allow(clippy::expect_used)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use loamz_agents_workflows::{
-    Definition, Invalid, Kind, Outcome, State, Step, blocked, outcome, ready, render, validate,
+    Definition, Invalid, Kind, Outcome, State, Step, blocked, outcome, ready, render,
+    upstream_steps, validate,
 };
 use serde_json::json;
 
@@ -168,4 +169,30 @@ fn a_prompt_is_filled_from_the_input_and_the_steps_before_and_a_missing_name_is_
         render("{{ input.missing }}", &json!({}), &outputs),
         Err(Invalid(_))
     ));
+}
+
+#[test]
+fn a_step_may_use_what_every_step_before_it_said_and_nothing_beside_it() {
+    let definition = Definition {
+        steps: vec![
+            agent("a", &[]),
+            agent("b", &["a"]),
+            agent("side", &[]),
+            approval("c", &["b"]),
+            agent("d", &["c", "a"]),
+        ],
+    };
+    let upstream = |id: &str| {
+        let step = definition.steps.iter().find(|s| s.id == id).expect("step");
+        let found = upstream_steps(&definition, step);
+        found.into_iter().map(str::to_owned).collect::<HashSet<_>>()
+    };
+    let names = |ids: &[&str]| {
+        ids.iter()
+            .map(|id| (*id).to_owned())
+            .collect::<HashSet<_>>()
+    };
+    assert_eq!(upstream("a"), names(&[]));
+    assert_eq!(upstream("d"), names(&["a", "b", "c"]));
+    assert_eq!(upstream("c"), names(&["a", "b"]));
 }

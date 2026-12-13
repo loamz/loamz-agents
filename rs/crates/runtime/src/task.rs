@@ -5,8 +5,6 @@
 pub enum Kind {
     /// A turn of an agent.
     Agent,
-    /// A step of a workflow run.
-    Step,
     /// A file of an import.
     Import,
 }
@@ -16,14 +14,13 @@ impl Kind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Agent => "agent",
-            Self::Step => "step",
             Self::Import => "import",
         }
     }
 
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::Agent, Self::Step, Self::Import]
+        [Self::Agent, Self::Import]
             .into_iter()
             .find(|k| k.as_str() == text)
     }
@@ -89,7 +86,7 @@ pub struct Task {
     pub owned: Owned,
     pub workspace: String,
     pub kind: Kind,
-    /// What it works on: a session, a step of a run, a file of an import.
+    /// What it works on: a session, or an import.
     pub subject: String,
     /// Whose sign-in it needs; empty when it acts as a service.
     pub person: String,

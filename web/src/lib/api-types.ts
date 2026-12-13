@@ -117,7 +117,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The steps waiting for the caller to decide: in runs they started and in workflows they made. */
+        /** What waits for the caller to decide: in their conversations, in runs they started and in workflows they made. */
         get: operations["approvals_list"];
         put?: never;
         post?: never;
@@ -137,10 +137,10 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Answer what an agent asks before it goes on.
-         * @description Approving runs exactly the call that was asked about, once. The agent goes on, and its answer comes on the conversation's stream.
+         * Approve or refuse.
+         * @description Approving runs exactly the call that was asked about, once, or lets the workflow go on. A refused step of a workflow fails, and the steps behind it are skipped.
          */
-        post: operations["approvals_answer"];
+        post: operations["approvals_decide"];
         delete?: never;
         options?: never;
         head?: never;
@@ -358,7 +358,7 @@ export interface paths {
         put?: never;
         /**
          * Start indexing the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.
-         * @description At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. A file that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.
+         * @description At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. Files are read side by side, with the rights of the caller. One that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.
          */
         post: operations["collections_import"];
         delete?: never;
@@ -923,7 +923,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/workspaces/{ws}/workflow-runs/{run}/cancel": {
+    "/api/v1/workspaces/{ws}/workflow-runs/{run}/stop": {
         parameters: {
             query?: never;
             header?: never;
@@ -932,25 +932,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Cancel a run that is going: its steps that have not ended are skipped. */
-        post: operations["workflow_runs_cancel"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/workspaces/{ws}/workflow-runs/{run}/steps/{step}/decision": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Approve or refuse a step that waits. A refusal fails the step and everything after it is skipped. */
-        post: operations["approvals_decide"];
+        /** Stop a run that is going: its steps that have not ended are skipped, and what its agents are doing is stopped. */
+        post: operations["workflow_runs_stop"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1121,8 +1104,35 @@ export interface components {
             /** Format: int64 */
             updated_ms: number;
         };
-        Answer: {
+        /** @description A question that waits for an answer. It is asked in a conversation or in a step of a workflow run. */
+        Approval: {
+            call?: components["schemas"]["ApprovalCall"] | null;
+            /** @description The conversation it is asked in. */
+            conversation_id?: string | null;
+            /** @description Answer it with `POST /approvals/{id}`. */
+            id: string;
+            question: string;
+            step?: components["schemas"]["ApprovalStep"] | null;
+            /** Format: int64 */
+            waiting_since_ms: number;
+        };
+        ApprovalCall: {
+            arguments: unknown;
+            tool: string;
+        };
+        ApprovalDecision: {
             approve: boolean;
+            /** @description Why, at most 2000 characters. The answer of a workflow's approval step keeps it, for the steps behind it to use. */
+            comment?: string;
+        };
+        ApprovalList: {
+            items: components["schemas"]["Approval"][];
+        };
+        ApprovalStep: {
+            run_id: string;
+            started_by: string;
+            step_id: string;
+            workflow_name: string;
         };
         /** @description What the agent asks before it goes on. */
         AskView: {
@@ -1172,10 +1182,6 @@ export interface components {
             agents: components["schemas"]["PinnedAgent"][];
             /** @description Whether this version of the workflow may read as the workspace's identity. */
             approved: boolean;
-        };
-        Decision: {
-            approve: boolean;
-            comment?: string;
         };
         DocumentView: {
             content_hash: string;
@@ -1545,8 +1551,10 @@ export interface components {
             version: number;
         };
         Published: {
-            /** @description How many listeners the message was written for. */
+            /** @description How many listeners it started something for; 0 when it was sent before. */
             delivered: number;
+            /** @description The message's id here. */
+            id: string;
         };
         Question: {
             limit?: number | null;
@@ -1572,13 +1580,15 @@ export interface components {
             items: components["schemas"]["RunView"][];
         };
         RunView: {
+            /** @description What in it waits for the caller to decide. */
+            approvals: components["schemas"]["Approval"][];
             /** Format: int64 */
             created_ms: number;
             /** Format: int64 */
             finished_ms: number;
             id: string;
             started_by: string;
-            /** @description `running`, `succeeded`, `failed` or `cancelled`. */
+            /** @description `running`, `succeeded`, `failed` or `stopped`. */
             state: string;
             steps: components["schemas"]["StepView"][];
             /** Format: int64 */
@@ -1703,8 +1713,6 @@ export interface components {
         };
         /** @description How far one step of a run has got. */
         StepView: {
-            /** Format: int64 */
-            attempt: number;
             /** @description Who decided an approval. */
             decided_by: string;
             error: string;
@@ -1793,8 +1801,8 @@ export interface components {
         TopicMessage: {
             /** @description The message itself: any JSON. A workflow that listens gets it as `{{ input }}`. */
             body?: unknown;
-            /** @description What happened, in a few words (`order.created`). */
-            kind?: string;
+            /** @description The sender's own id for it, at most 128 characters. Sending the same id to a topic again changes nothing. */
+            id?: string | null;
         };
         Transcript: {
             text: string;
@@ -1828,18 +1836,6 @@ export interface components {
             tools: string[];
             /** Format: int64 */
             version: number;
-        };
-        WaitingList: {
-            items: components["schemas"]["WaitingView"][];
-        };
-        /** @description A step that waits for a decision. */
-        WaitingView: {
-            run_id: string;
-            started_by: string;
-            step_id: string;
-            /** Format: int64 */
-            waiting_since_ms: number;
-            workflow_name: string;
         };
         WindowView: {
             /**
@@ -2373,13 +2369,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The waiting steps, oldest first. */
+            /** @description The questions, oldest first. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WaitingList"];
+                    "application/json": components["schemas"]["ApprovalList"];
                 };
             };
             /** @description No valid token. */
@@ -2402,20 +2398,20 @@ export interface operations {
             };
         };
     };
-    approvals_answer: {
+    approvals_decide: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 ws: string;
-                /** @description The question's id, as the conversation says it. */
+                /** @description The question's id. */
                 id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Answer"];
+                "application/json": components["schemas"]["ApprovalDecision"];
             };
         };
         responses: {
@@ -2453,7 +2449,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description It was decided before. */
+            /** @description It was decided before, or what asked was stopped. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4961,7 +4957,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Written for each listener; they are handled shortly. */
+            /** @description Every listener has it, or had it before. */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -4990,6 +4986,15 @@ export interface operations {
             };
             /** @description The workspace is not one the person belongs to. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Too much is waiting in the workspace; send it again later. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5221,7 +5226,7 @@ export interface operations {
             };
         };
     };
-    workflow_runs_cancel: {
+    workflow_runs_stop: {
         parameters: {
             query?: never;
             header?: never;
@@ -5234,7 +5239,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Cancelled. */
+            /** @description Stopped. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -5260,60 +5265,6 @@ export interface operations {
                 };
             };
             /** @description The run is over already. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    approvals_decide: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                ws: string;
-                run: string;
-                /** @description The step's id in the workflow. */
-                step: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Decision"];
-            };
-        };
-        responses: {
-            /** @description Decided. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No valid token. */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The run is not one the person may decide in, or does not exist. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            /** @description The step is not waiting. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5642,7 +5593,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run, with every step pending. */
+            /** @description The run, with its first steps under way. */
             201: {
                 headers: {
                     [name: string]: unknown;

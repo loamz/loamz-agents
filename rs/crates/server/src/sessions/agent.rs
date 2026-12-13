@@ -1,10 +1,11 @@
-//! Makes the agent of a conversation ready for a turn: its version, instructions, tools and files, with the rights its person has now.
+//! Makes an agent ready for a turn: its version, instructions, tools and files. In a conversation it has the rights its person has now; in
+//! a step of a workflow those that an admin gave the workflow.
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use loamz_agents_kernel::{Agent, AgentLoop, Entry, Prepare, Session};
-use loamz_agents_runtime::{Executor, Kind, Task};
+use loamz_agents_runtime::{Ended, Executor, Task, TaskError, Work};
 
 use super::{attach, view_file::ViewFile};
 use crate::{
@@ -16,19 +17,50 @@ use crate::{
     state::Shared,
 };
 
-/// Starts this server's work: from here on it takes what is due.
-pub async fn start(app: &Shared) {
-    let agents = AgentLoop {
-        store: Arc::new(app.sessions.clone()),
-        prepare: Arc::new(Chats(app.clone())),
-        lives: app.lives.clone(),
-    };
-    let executors = HashMap::from([(Kind::Agent, Arc::new(agents) as Arc<dyn Executor>)]);
-    app.runtime.start(executors).await;
+/// Runs the turns of agents.
+pub(crate) struct AgentTurnExecutor {
+    agents: AgentLoop,
+    app: Shared,
+}
+
+impl AgentTurnExecutor {
+    pub(crate) fn new(app: &Shared) -> Self {
+        let agents = AgentLoop {
+            store: Arc::new(app.sessions.clone()),
+            prepare: Arc::new(AgentPreparer(app.clone())),
+            lives: app.lives.clone(),
+        };
+        Self {
+            agents,
+            app: app.clone(),
+        }
+    }
+}
+
+#[async_trait]
+impl Executor for AgentTurnExecutor {
+    async fn run(&self, work: &Work) -> std::result::Result<Ended, TaskError> {
+        let ended = self.agents.run(work).await;
+        // Nobody goes on in the interpreter of a step, so it does not stay open until it is given up.
+        if let (true, Some(code)) = (work.task.person.is_empty(), &self.app.code) {
+            code.close(&code::Session::Step(work.task.subject.clone()))
+                .await;
+        }
+        ended
+    }
+
+    async fn give_up(&self, work: &Work, why: &str) -> std::result::Result<Ended, TaskError> {
+        self.agents.give_up(work, why).await
+    }
 }
 
 /// The version of an agent that a person talks to: what is published, or for its maker also what is not published yet.
-async fn version(app: &Shared, workspace: &str, person: &str, agent: &str) -> Result<i64> {
+async fn available_version(
+    app: &Shared,
+    workspace: &str,
+    person: &str,
+    agent: &str,
+) -> Result<i64> {
     let agent = app
         .agents
         .get(workspace, agent)
@@ -48,14 +80,15 @@ async fn version(app: &Shared, workspace: &str, person: &str, agent: &str) -> Re
 /// Whether the person can talk to this agent now.
 pub(super) async fn check(app: &Shared, m: &Member, agent: &str) -> Result<()> {
     if !agent.is_empty() {
-        version(app, &m.ws, &m.caller.subject, agent).await?;
+        available_version(app, &m.ws, &m.caller.subject, agent).await?;
     }
     Ok(())
 }
 
-struct Chats(Shared);
+/// Makes the agents ready: for a person who is there, or for a step of a workflow.
+struct AgentPreparer(Shared);
 
-impl Chats {
+impl AgentPreparer {
     /// What the agent says it is, and its version. The plain assistant has no version, and what the person switched on in the marketplace.
     async fn spec(
         &self,
@@ -75,7 +108,7 @@ impl Chats {
             return Ok((String::new(), spec));
         }
         // Asked also when the version is settled: an agent that was deleted or withdrawn does not go on.
-        let newest = version(app, workspace, person, &session.agent).await?;
+        let newest = available_version(app, workspace, person, &session.agent).await?;
         let version = session.pinned.parse().unwrap_or(newest);
         let spec = app.agents.version(&session.agent, version).await?;
         Ok((
@@ -84,7 +117,55 @@ impl Chats {
         ))
     }
 
-    async fn ready(&self, task: &Task, session: &Session) -> Result<Agent> {
+    /// The agent of a workflow's step. In a version that an admin approved to read data, it is the agent version pinned then, with its tools
+    /// reading as the workspace's workflow identity within that agent's catalogs. Otherwise it is the version the agent has now
+    /// (published, else the newest) and has no tools.
+    async fn for_step(&self, task: &Task, session: &Session) -> Result<Agent> {
+        let (app, workspace) = (&self.0, &task.workspace);
+        let run = app.workflows.run_of_session(&session.id).await?;
+        let run = run.ok_or_else(|| Error::Conflict("nobody asked this agent to work".into()))?;
+        let agent = app.agents.get(workspace, &session.agent).await?;
+        let agent = agent.ok_or_else(|| {
+            Error::Conflict("the agent of this step does not exist any more".into())
+        })?;
+        let pins = app
+            .identities
+            .approval(&run.workflow_id, run.version)
+            .await?;
+        let pin = pins.and_then(|pins| pins.get(&agent.id).copied());
+        let newest = if agent.published_version > 0 {
+            agent.published_version
+        } else {
+            agent.latest_version
+        };
+        let version = pin.or(session.pinned.parse().ok()).unwrap_or(newest);
+        let spec = app.agents.version(&agent.id, version).await?;
+        let spec = spec.ok_or_else(|| Error::Conflict("the agent has no version".into()))?;
+        let interpreter = code::Session::Step(session.id.clone());
+        let scope = Scope {
+            workspace,
+            acting: Acting::Workflow {
+                approved: pin.is_some(),
+            },
+            session: &interpreter,
+            file_run: None,
+        };
+        let Prepared {
+            instructions,
+            tools,
+        } = prepare(app, AgentSpec::of(spec), &scope).await?;
+        Ok(Agent {
+            version: version.to_string(),
+            instructions: instructions.unwrap_or_default(),
+            model: app.model.clone(),
+            tools,
+            identity: format!("workflow/{}", run.workflow_id),
+            ask_first: false,
+            limits: app.turns,
+        })
+    }
+
+    async fn for_person(&self, task: &Task, session: &Session) -> Result<Agent> {
         let (app, workspace, person) = (&self.0, &task.workspace, &task.person);
         let who = self.signed_in(workspace, person).await?;
         let (version, spec) = self.spec(workspace, person, session).await?;
@@ -141,9 +222,14 @@ impl Chats {
 }
 
 #[async_trait]
-impl Prepare for Chats {
+impl Prepare for AgentPreparer {
     async fn prepare(&self, task: &Task, session: &Session) -> std::result::Result<Agent, String> {
-        self.ready(task, session).await.map_err(|e| e.to_string())
+        let ready = if task.person.is_empty() {
+            self.for_step(task, session).await
+        } else {
+            self.for_person(task, session).await
+        };
+        ready.map_err(|e| e.to_string())
     }
 
     async fn attach(&self, task: &Task, entries: &mut [Entry]) -> std::result::Result<(), String> {

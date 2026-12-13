@@ -1,12 +1,11 @@
 use std::sync::Arc;
 
-use loamz_agents_kernel::{Limits, Model, TurnLimits, Voice};
+use loamz_agents_kernel::{Model, TurnLimits, Voice};
 use loamz_agents_runtime::{Lives, Runtime};
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Eraser, Feed, Identities, Installs, Sessions, Skills, Tasks,
-    Workflows,
+    Agents, Approvals, Audit, Budgets, Eraser, Events, Feed, Identities, Installs, Sessions,
+    Skills, Tasks, Workflows,
 };
-use tokio::sync::Semaphore;
 
 use crate::{
     auth::Verifier,
@@ -27,20 +26,19 @@ pub struct App {
     /// The bounds of one turn of an agent.
     pub turns: TurnLimits,
     pub agents: Agents,
+    pub approvals: Approvals,
     pub skills: Skills,
     pub web: crate::web::Web,
     pub knowledge: crate::knowledge::KnowledgeApi,
     pub mcp: Arc<crate::mcp::Mcp>,
     pub audit: Audit,
     pub budgets: Budgets,
-    pub bus: Bus,
     pub eraser: Eraser,
+    pub events: Events,
     pub feed: Feed,
     pub identities: Identities,
     pub installs: Installs,
     pub workflows: Workflows,
-    /// How many workflow steps run at once on this server.
-    pub slots: Arc<Semaphore>,
     pub model: Arc<dyn Model>,
     /// Speech to text, text to speech and live voice keys.
     pub voice: Arc<dyn Voice>,
@@ -49,8 +47,6 @@ pub struct App {
     pub platform: Arc<dyn Platform>,
     /// The code interpreter, when a sandbox service is configured.
     pub code: Option<Arc<crate::code::Code>>,
-    /// The bounds of an agent in a workflow step.
-    pub limits: Limits,
 }
 
 pub type Shared = Arc<App>;

@@ -1,16 +1,21 @@
-//! Reading a feed from elsewhere into the bus, each item exactly once: the cursor moves in the same transaction that writes the
-//! messages, and only from where the reader started, so of two servers that read the same page one writes it.
+//! Reading a feed from elsewhere, each item exactly once: the cursor moves in the same transaction that publishes the events, and only
+//! from where the reader started, so of two servers that read the same page one publishes it.
 
 use loamz_agents_kernel::Topic;
 use sqlx::{AssertSqlSafe, Row};
 
-use crate::{Db, DbError, audit, bus, clock::now_ms};
+use crate::{
+    Db, DbError, audit,
+    clock::now_ms,
+    events::{NewEvent, PublishResult, publish},
+};
 
 /// One item of a feed, to be published on a topic.
 #[derive(Clone, Debug)]
 pub struct Item {
     pub topic: Topic,
-    pub kind: String,
+    /// Its id where it comes from.
+    pub id: String,
     pub body: String,
 }
 
@@ -33,7 +38,7 @@ impl Feed {
             .collect::<Vec<_>>()
             .join(", ");
         let wanted = format!(
-            "SELECT DISTINCT s.workspace FROM subscriptions s JOIN workflow_identities i ON i.workspace = s.workspace WHERE s.topic IN ({marks})"
+            "SELECT DISTINCT s.workspace FROM triggers s JOIN workflow_identities i ON i.workspace = s.workspace WHERE s.topic IN ({marks})"
         );
         let mut forget = sqlx::query(AssertSqlSafe(format!(
             "DELETE FROM event_cursors WHERE workspace NOT IN ({wanted})"
@@ -74,7 +79,7 @@ impl Feed {
     }
 
     /// Publishes `items` and moves the cursor from `from` to `to`, together. `false` (and nothing written) when the cursor is no longer
-    /// at `from`: someone else has read this page.
+    /// at `from` because someone else has read this page, or when too much is waiting already: it is read again later.
     pub async fn take(
         &self,
         workspace: &str,
@@ -96,21 +101,22 @@ impl Feed {
         if moved == 0 {
             return Ok(false);
         }
-        let mut written = 0;
+        let mut heard = 0;
         for item in items {
-            written += bus::fan_out(
-                &mut tx,
-                workspace,
-                &item.topic,
-                source,
-                &item.kind,
-                &item.body,
-                now,
-            )
-            .await?;
+            let event = NewEvent {
+                topic: &item.topic,
+                id: &item.id,
+                body: &item.body,
+                person: None,
+            };
+            match publish(&self.db, &mut tx, &event).await? {
+                PublishResult::Delivered(_, listeners) => heard += listeners,
+                PublishResult::Duplicate(_) => {}
+                PublishResult::WorkspaceOverloaded => return Ok(false),
+            }
         }
-        if written > 0 {
-            let detail = format!("{} events, {written} messages", items.len());
+        if heard > 0 {
+            let detail = format!("{} events, {heard} listeners", items.len());
             audit::record(&mut tx, now, source, "events.received", workspace, &detail).await?;
         }
         tx.commit().await?;

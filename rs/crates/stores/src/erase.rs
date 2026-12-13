@@ -9,7 +9,11 @@
 
 use sqlx::{AssertSqlSafe, Row};
 
-use crate::{Db, DbError, audit, clock::now_ms};
+use crate::{
+    Db, DbError, audit,
+    clock::now_ms,
+    workflows::{self, Workflows},
+};
 
 /// The name left where a person's was.
 pub const ERASED: &str = "erased";
@@ -37,17 +41,17 @@ pub struct Eraser {
 /// Their conversations, with everything in them, and their name on the tasks that answered. Each statement takes the workspace and the
 /// person.
 const CONVERSATIONS: [&str; 2] = [
-    "UPDATE tasks SET person = 'erased', reason = '', state = CASE WHEN state = 'queued' THEN 'stopped' ELSE state END WHERE workspace = $1 AND person = $2",
-    "DELETE FROM sessions WHERE workspace = $1 AND owner = $2 AND kind = 'chat'",
+    "UPDATE tasks SET person = 'erased', reason = '', pinned = '', state = CASE WHEN state = 'queued' THEN 'stopped' ELSE state END WHERE workspace = $1 AND person = $2",
+    "DELETE FROM sessions WHERE workspace = $1 AND owner = $2 AND kind IN ('chat', 'step')",
 ];
 
-/// What they typed or decided in workflow runs, and their messages on topics.
+/// What they typed or decided in workflow runs, and the events they published.
 const WORKFLOW_RUNS: [&str; 5] = [
     "UPDATE workflow_steps SET output = '', error = '' WHERE run_id IN (SELECT id FROM workflow_runs WHERE workspace = $1 AND started_by = $2)",
     "UPDATE workflow_steps SET output = '', error = '', decided_by = 'erased' WHERE decided_by = $2 AND run_id IN (SELECT id FROM workflow_runs WHERE workspace = $1)",
     "UPDATE workflow_runs SET input = 'null', started_by = 'erased' WHERE workspace = $1 AND started_by = $2",
-    "UPDATE mailbox SET body = 'null', state = CASE WHEN state = 'done' THEN state ELSE 'dead' END, from_actor = 'user/erased' WHERE workspace = $1 AND from_actor = 'user/' || $2",
-    "UPDATE subscriptions SET created_by = 'erased' WHERE workspace = $1 AND created_by = $2",
+    "DELETE FROM approvals WHERE run_id IN (SELECT id FROM workflow_runs WHERE workspace = $1 AND started_by = 'erased')",
+    "UPDATE events SET body = 'null', sender = 'erased' WHERE workspace = $1 AND sender = $2",
 ];
 
 /// What they never shared with the workspace.
@@ -74,7 +78,7 @@ const NAMES: [&str; 18] = [
     "UPDATE workflows SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE connections SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE collections SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
-    "UPDATE import_jobs SET owner = 'erased' WHERE owner = $2 AND collection_id IN (SELECT id FROM collections WHERE workspace = $1)",
+    "UPDATE import_jobs SET owner = 'erased', error = CASE WHEN state = 'running' THEN 'stopped' ELSE error END, state = CASE WHEN state = 'running' THEN 'failed' ELSE state END WHERE owner = $2 AND collection_id IN (SELECT id FROM collections WHERE workspace = $1)",
     "UPDATE budget_limits SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
     "UPDATE workflow_identities SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
 ];
@@ -85,45 +89,47 @@ impl Eraser {
         Self { db }
     }
 
-    /// Erases `person` from `workspace`, asked for by `by`.
-    pub async fn erase(&self, workspace: &str, person: &str, by: &str) -> Result<Erasure, DbError> {
+    /// Stops what still goes on for the person, because it would write after the erase. `true` when something has to come to its end first.
+    async fn stop(&self, workspace: &str, person: &str, by: &str) -> Result<bool, DbError> {
         let now = now_ms();
         let mut tx = self.db.change(workspace).await?;
-        // A turn still going would write after the erase: tell it to stop and come back.
-        let stopping = sqlx::query(
+        let runs = workflows::stop_runs_started_by(&mut tx, person, now).await?;
+        let going = sqlx::query("SELECT 1 FROM tasks t LEFT JOIN sessions s ON s.id = t.subject WHERE t.workspace = $1 AND t.state = 'running' AND (t.person = $2 OR (s.kind = 'step' AND s.owner = $2)) LIMIT 1")
+            .bind(workspace)
+            .bind(person)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some();
+        if going {
+            audit::record(&mut tx, now, by, "person.erase.stopping", person, "").await?;
+        }
+        tx.commit().await?;
+        // Not under the workspace's lock, which a turn that is just saved waits for while it holds its task.
+        Workflows::new(self.db.clone())
+            .stop_run_tasks(&runs)
+            .await?;
+        let mut tx = self.db.pool().begin().await?;
+        let told = sqlx::query(
             "UPDATE tasks SET stop = 1 WHERE workspace = $1 AND person = $2 AND state = 'running'",
         )
         .bind(workspace)
         .bind(person)
         .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        let workflows_going: i64 = sqlx::query("SELECT CAST(COUNT(*) AS BIGINT) AS n FROM workflow_runs WHERE workspace = $1 AND started_by = $2 AND state = 'running'")
-            .bind(workspace)
-            .bind(person)
-            .fetch_one(&mut *tx)
-            .await?
-            .try_get("n")?;
-        if stopping > 0 || workflows_going > 0 {
-            sqlx::query("UPDATE workflow_steps SET state = 'skipped', lease_until = 0, updated_ms = $3 WHERE state IN ('pending', 'running', 'awaiting_approval') AND run_id IN (SELECT id FROM workflow_runs WHERE workspace = $1 AND started_by = $2 AND state = 'running')")
-                .bind(workspace)
-                .bind(person)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-            sqlx::query("UPDATE workflow_runs SET state = 'cancelled', finished_ms = $3 WHERE workspace = $1 AND started_by = $2 AND state = 'running'")
-                .bind(workspace)
-                .bind(person)
-                .bind(now)
-                .execute(&mut *tx)
-                .await?;
-        }
-        if stopping > 0 {
+        .await?;
+        if told.rows_affected() > 0 {
             self.db.ring_stop(&mut tx).await?;
-            audit::record(&mut tx, now, by, "person.erase.stopping", person, "").await?;
-            tx.commit().await?;
+        }
+        tx.commit().await?;
+        Ok(going || told.rows_affected() > 0)
+    }
+
+    /// Erases `person` from `workspace`, asked for by `by`.
+    pub async fn erase(&self, workspace: &str, person: &str, by: &str) -> Result<Erasure, DbError> {
+        if self.stop(workspace, person, by).await? {
             return Ok(Erasure::Busy);
         }
+        let now = now_ms();
+        let mut tx = self.db.change(workspace).await?;
         let count =
             async |tx: &mut sqlx::AnyConnection, sql: &'static str| -> Result<i64, DbError> {
                 Ok(sqlx::query(sql)

@@ -1,16 +1,15 @@
 //! Agents' sessions in the database: who they are, what wakes them, what a person has to decide, and every step of their turns.
 
-mod approvals;
 mod chats;
 mod save;
 mod triggers;
 mod wakes;
 mod writer;
 
-pub use approvals::{Decision, Waits};
 pub use chats::{Deletion, Doing, Talk};
 pub use triggers::{Trigger, When};
 pub use wakes::{MAX_WAITING, NewMessage, Sent};
+pub(crate) use wakes::{Wake, put};
 
 use loamz_agents_kernel::{
     Cause, Conversation, Entry, Measured, Message, Operation, Recovery, Role, SentFile, Session,
@@ -32,6 +31,8 @@ pub enum SessionKind {
     Chat,
     /// An agent that works by itself, as a service.
     Named,
+    /// An agent that answers one step of a workflow run, as the workflow.
+    Step,
 }
 
 impl SessionKind {
@@ -40,21 +41,22 @@ impl SessionKind {
         match self {
             Self::Chat => "chat",
             Self::Named => "named",
+            Self::Step => "step",
         }
     }
 
-    fn parse(text: &str) -> Self {
-        if text == "chat" {
-            Self::Chat
-        } else {
-            Self::Named
+    pub(crate) fn parse(text: &str) -> Self {
+        match text {
+            "chat" => Self::Chat,
+            "step" => Self::Step,
+            _ => Self::Named,
         }
     }
 
-    const fn lane(self) -> Lane {
+    pub(crate) const fn lane(self) -> Lane {
         match self {
             Self::Chat => Lane::Chat,
-            Self::Named => Lane::Background,
+            Self::Named | Self::Step => Lane::Background,
         }
     }
 }
@@ -107,11 +109,10 @@ pub struct Sessions {
 struct Known {
     kind: SessionKind,
     owner: String,
-    agent: String,
 }
 
 /// A turn of a session.
-fn turn<'a>(
+pub(crate) fn turn<'a>(
     workspace: &'a str,
     session: &'a str,
     lane: Lane,
@@ -214,6 +215,30 @@ async fn open(tx: &mut AnyConnection, session: &str) -> Result<Vec<Operation>, D
         .collect()
 }
 
+pub(crate) async fn create(
+    db: &Db,
+    tx: &mut AnyConnection,
+    new: &NewSession<'_>,
+) -> Result<String, DbError> {
+    let id = new_id();
+    let now = db.engine.now();
+    Ok(sqlx::query(AssertSqlSafe(format!(
+        "INSERT INTO sessions (id, workspace, agent, key, kind, owner, title, pinned, notes, summary, summary_to, unread, created_ms, updated_ms) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, '', '', '', 0, 0, {now}, {now}) \
+         ON CONFLICT (workspace, agent, key) DO UPDATE SET updated_ms = sessions.updated_ms RETURNING id"
+    )))
+    .bind(&id)
+    .bind(new.workspace)
+    .bind(new.agent)
+    .bind(new.key.unwrap_or(&id))
+    .bind(new.kind.as_str())
+    .bind(new.owner)
+    .bind(new.title)
+    .fetch_one(tx)
+    .await?
+    .try_get("id")?)
+}
+
 impl Sessions {
     #[must_use]
     pub fn new(db: Db) -> Self {
@@ -226,23 +251,8 @@ impl Sessions {
 
     /// The session with this key, made if there is none yet.
     pub async fn create(&self, new: &NewSession<'_>) -> Result<String, DbError> {
-        let id = new_id();
-        let now = self.db.engine.now();
-        Ok(sqlx::query(AssertSqlSafe(format!(
-            "INSERT INTO sessions (id, workspace, agent, key, kind, owner, title, pinned, notes, summary, summary_to, unread, created_ms, updated_ms) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, '', '', '', 0, 0, {now}, {now}) \
-             ON CONFLICT (workspace, agent, key) DO UPDATE SET updated_ms = sessions.updated_ms RETURNING id"
-        )))
-        .bind(&id)
-        .bind(new.workspace)
-        .bind(new.agent)
-        .bind(new.key.unwrap_or(&id))
-        .bind(new.kind.as_str())
-        .bind(new.owner)
-        .bind(new.title)
-        .fetch_one(self.db.pool())
-        .await?
-        .try_get("id")?)
+        let mut connection = self.db.pool().acquire().await?;
+        create(&self.db, &mut connection, new).await
     }
 
     /// The workspace's sessions of a kind, the one touched last first; of one owner, or of everybody.
@@ -320,7 +330,7 @@ async fn known(
     workspace: &str,
     session: &str,
 ) -> Result<Option<Known>, DbError> {
-    sqlx::query("SELECT kind, owner, agent FROM sessions WHERE id = $1 AND workspace = $2")
+    sqlx::query("SELECT kind, owner FROM sessions WHERE id = $1 AND workspace = $2")
         .bind(session)
         .bind(workspace)
         .fetch_optional(tx)
@@ -329,7 +339,6 @@ async fn known(
             Ok(Known {
                 kind: SessionKind::parse(&row.try_get::<String, _>("kind")?),
                 owner: row.try_get("owner")?,
-                agent: row.try_get("agent")?,
             })
         })
         .transpose()

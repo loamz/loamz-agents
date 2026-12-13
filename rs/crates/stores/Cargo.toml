@@ -22,6 +22,7 @@ postgres = ["sqlx/postgres", "sqlx/tls-rustls-ring-native-roots"]
 loamz-agents-knowledge = { path = "../knowledge" }
 loamz-agents-kernel = { path = "../kernel" }
 loamz-agents-runtime = { path = "../runtime" }
+loamz-agents-workflows = { path = "../workflows" }
 async-trait = "0.1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "any", "migrate", "macros"] }

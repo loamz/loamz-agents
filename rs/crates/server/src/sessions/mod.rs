@@ -4,15 +4,15 @@
 mod agent;
 mod attach;
 mod conversations;
-mod decisions;
 mod elsewhere;
 mod live;
 mod messages;
 mod sign_ins;
 mod view_file;
 
-pub use agent::start;
+pub(crate) use agent::AgentTurnExecutor;
 pub use elsewhere::Peers;
+pub(crate) use elsewhere::elsewhere;
 pub use sign_ins::SignIns;
 
 use loamz_agents_stores::SessionRow;
@@ -35,7 +35,6 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     let mut doc = conversations::Doc::openapi();
     doc.merge(messages::Doc::openapi());
     doc.merge(live::Doc::openapi());
-    doc.merge(decisions::Doc::openapi());
     doc
 }
 
@@ -44,5 +43,4 @@ pub fn routes() -> Routes {
     conversations::routes()
         .merge(messages::routes())
         .merge(live::routes())
-        .merge(decisions::routes())
 }

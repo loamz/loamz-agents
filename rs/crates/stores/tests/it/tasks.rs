@@ -13,7 +13,7 @@ use crate::db;
 pub(crate) const fn background(workspace: &str) -> NewTask<'_> {
     NewTask {
         workspace,
-        kind: Kind::Step,
+        kind: Kind::Agent,
         subject: "s",
         line: None,
         lane: Lane::Background,

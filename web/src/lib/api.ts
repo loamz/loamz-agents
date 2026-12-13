@@ -31,7 +31,7 @@ export type WorkflowDefinition = components["schemas"]["WorkflowDefinition"];
 export type Step = components["schemas"]["Step"];
 export type RunView = components["schemas"]["RunView"];
 export type StepView = components["schemas"]["StepView"];
-export type WaitingView = components["schemas"]["WaitingView"];
+export type ApprovalView = components["schemas"]["Approval"];
 export type DataAccessView = components["schemas"]["DataAccessView"];
 
 export type BudgetView = components["schemas"]["BudgetView"];

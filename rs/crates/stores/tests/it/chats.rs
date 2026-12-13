@@ -158,8 +158,8 @@ async fn a_conversation_is_worked_on_at_one_server_until_that_one_is_gone() {
     assert_eq!(home("one", false).await, None);
 }
 
-/// A database as it was before conversations moved, with one of each kind of run.
-async fn before() -> (String, AnyPool) {
+/// A database as it was before migration `version`, and its address.
+pub(crate) async fn before(version: i64) -> (String, AnyPool) {
     let name = uuid::Uuid::new_v4().simple().to_string();
     let url = if let Ok(url) = std::env::var("LOAMZ_TEST_POSTGRES") {
         let admin = Db::connect(&url).await.expect("connect");
@@ -184,7 +184,7 @@ async fn before() -> (String, AnyPool) {
         migrations: all
             .migrations
             .iter()
-            .filter(|m| m.version < 22)
+            .filter(|m| m.version < version)
             .cloned()
             .collect(),
         ..Migrator::DEFAULT
@@ -195,7 +195,7 @@ async fn before() -> (String, AnyPool) {
 
 #[tokio::test]
 async fn conversations_of_before_are_kept() {
-    let (url, pool) = before().await;
+    let (url, pool) = before(22).await;
     for sql in [
         "INSERT INTO threads (id, workspace, owner, title, created_ms, updated_ms, agent_id) VALUES ('t1', 'w1', 'ana', 'Hello', 1, 2, 'a1'), ('t2', 'w1', 'erased', '', 1, 2, '')",
         "INSERT INTO runs (id, thread_id, state, model, input_tokens, output_tokens, failure, started_ms, finished_ms) VALUES ('r1', 't1', 'completed', 'm', 100, 10, '', 300001, 300002), ('r2', 't1', 'failed', 'm', 0, 0, 'stopped', 300003, 300004), ('r3', 't1', 'running', 'm', 0, 0, '', 900000, 0), ('r4', 't2', 'completed', 'm', 5, 5, '', 300005, 300006)",

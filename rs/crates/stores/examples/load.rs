@@ -12,10 +12,13 @@ use async_trait::async_trait;
 use futures_util::{StreamExt as _, future::join_all};
 use loamz_agents_kernel::{
     Agent, AgentLoop, Answer, Model, ModelEvent, ModelRequest, Prepare, Role, Rules, Session, Tool,
-    ToolCall, ToolError, ToolSpec, TurnLimits, Usage, model::ModelStream,
+    ToolCall, ToolError, ToolSpec, Topic, TurnLimits, Usage, model::ModelStream,
 };
 use loamz_agents_runtime::{Executor, Kind, Limits, Lives, Places, Runtime, Seen, Task, Timing};
-use loamz_agents_stores::{Db, NewMessage, NewSession, Sent, SessionKind, Sessions, Tasks, When};
+use loamz_agents_stores::{
+    Db, Events, NewEvent, NewMessage, NewSession, PublishResult, Sent, SessionKind, Sessions,
+    Tasks, When,
+};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
@@ -109,11 +112,13 @@ struct Server {
     runtime: Runtime,
     lives: Lives,
     sessions: Sessions,
+    events: Events,
 }
 
 async fn server(url: &str) -> Result<Server, Failure> {
     let db = Db::connect(url).await?;
     let (sessions, lives) = (Sessions::new(db.clone()), Lives::default());
+    let events = Events::new(db.clone());
     let agents = AgentLoop {
         store: Arc::new(sessions.clone()),
         prepare: Arc::new(Crew),
@@ -138,6 +143,7 @@ async fn server(url: &str) -> Result<Server, Failure> {
         runtime,
         lives,
         sessions,
+        events,
     })
 }
 
@@ -189,7 +195,7 @@ async fn sleepers(db: &Db) -> Result<(), Failure> {
         "INSERT INTO wakes SELECT 'w' || n, 'sleep' || n, 'o', 'timer', '', '', 'x', 4102444800000, 0 FROM generate_series(1, 100000) n",
         "INSERT INTO tasks (id, workspace, kind, subject, line, lane, state, generation, server, lease_ms, due_ms, stop, lost, person, bound, pinned, reason, created_ms, started_ms, finished_ms) SELECT 't' || n, 'sleep' || (n % 200), 'agent', 'sleep' || n, 'sleep' || n, 'background', CASE WHEN n <= 100000 THEN 'queued' ELSE 'waiting' END, 0, '', 0, 4102444800000, 0, 0, '', '', '', '', 0, 0, 0 FROM generate_series(1, 110000) n",
         "INSERT INTO operations SELECT 'o' || n, 'sleep' || n, 1, 0, 'c', 'pay', '{}', '', 'ask', 'approval', 0, 0 FROM generate_series(100001, 110000) n",
-        "INSERT INTO approvals SELECT 'p' || n, 'sleep' || (n % 200), 'o' || n, 'Run pay?', 'waiting', '', 0, 0 FROM generate_series(100001, 110000) n",
+        "INSERT INTO approvals (id, workspace, operation_id, step_id, question, state, decided_by, created_ms, decided_ms) SELECT 'p' || n, 'sleep' || (n % 200), 'o' || n, '', 'Run pay?', 'waiting', '', 0, 0 FROM generate_series(100001, 110000) n",
         "ANALYZE",
     ] {
         sqlx::query(sql).execute(db.pool()).await?;
@@ -279,12 +285,19 @@ async fn flood(server: &Server) -> Result<(), Failure> {
             .add_trigger("flood", &session, When::Topic("t"), "", "ana")
             .await??;
     }
+    let topic = Topic::new("t")?;
     let mut took = Vec::new();
     for n in 0..EVENTS {
         let id = n.to_string();
         let begun = Instant::now();
-        let sent = server.sessions.publish("flood", "t", &id, "{}");
-        assert!(matches!(sent.await?, Sent::Accepted(_)));
+        let event = NewEvent {
+            topic: &topic,
+            id: &id,
+            body: "{}",
+            person: None,
+        };
+        let published = server.events.publish("flood", &event).await?;
+        assert!(matches!(published, PublishResult::Delivered(..)));
         took.push(begun.elapsed());
     }
     report("an event to 1000 agents", took);
