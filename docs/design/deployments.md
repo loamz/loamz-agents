@@ -124,7 +124,11 @@ The screen starts from this proposal and lets an admin narrow it.
 - Only the newest user message is read. What the agent said before comes from our history, never from the request. Its `id` makes a repeat count once.
 - A run without a new message rejoins: `MESSAGES_SNAPSHOT` of what was saved, then what is live.
 - A lost connection does not stop the answer.
-- **Approval:** the run ends with `RUN_FINISHED` carrying the open interrupts in its `outcome`. The next run answers each of them in `resume`, as `{"approve": bool, "comment"?}`. A run on that thread without `resume` gets `RUN_ERROR`. Sending the same `resume` again counts once, and a different second answer gets `RUN_ERROR`.
+- **Approval:** the run ends with `RUN_FINISHED` whose `outcome` is `{"type": "interrupt", "interrupts": [{"id", "reason": "tool_approval", "message", "toolCallId"}]}`.
+  - The next run answers every interrupt in `resume`: `{"interruptId", "status": "resolved", "payload": {"approve": true or false, "comment"?}}`. `"status": "cancelled"` refuses.
+  - A run on that thread without `resume` gets `RUN_ERROR` with code `interrupt_open`.
+  - Sending the same `resume` again counts once. A different second answer gets `RUN_ERROR` with code `already_decided`.
+- **Stopped:** the run ends with `RUN_FINISHED` whose `outcome` is `{"type": "cancelled"}`.
 - `tools`, `state` and `context` from the client are accepted and not used yet. Text only.
 
 **Errors before the stream:**
@@ -137,4 +141,4 @@ The screen starts from this proposal and lets an admin narrow it.
 | 404 | no such deployment |
 | 429 | workspace budget, the deployment's tokens a day, or the customer's messages per hour |
 
-Field names follow the official `@ag-ui/client` types.
+Field names follow the official `@ag-ui/core` 1.0.5 types (protocol 1.0), and are tested with `@ag-ui/client`.
