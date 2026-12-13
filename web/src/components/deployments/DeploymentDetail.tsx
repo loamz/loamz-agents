@@ -1,4 +1,4 @@
-import { useState } from "react";
+import {useSearchParams,useRouter} from "@/src/lib/router";
 import { ArrowLeft } from "lucide-react";
 import { Badge, Button, Tabs, TabsList, TabsTrigger, TabsContent } from "@/src/design";
 import { AGENTS_API_BASE, type AgentDetail } from "@/src/lib/api";
@@ -24,7 +24,15 @@ interface Props {
 
 export function DeploymentDetail({ api, id, agent, back }: Props) {
   const actions = useDeployment(api, id);
-  const [tab, setTab] = useState("overview");
+const params=useSearchParams();
+const router=useRouter();
+const requested=params.get("section");
+const tab=requested&&["access","integration","usage"].includes(requested)?requested:"overview";
+const setTab=(value:string)=>{
+ const next=new URLSearchParams(params);
+ next.set("section",value);
+ router.replace("/agents?"+next);
+};
   const deployment = actions.data;
   const goBack = (
     <Button size="sm" variant="ghost" onClick={back}>
@@ -40,7 +48,8 @@ export function DeploymentDetail({ api, id, agent, back }: Props) {
       </>
     );
   if (!deployment) return <p role="status">Loading deployment…</p>;
-  const endpoint = new URL(AGENTS_API_BASE + deployment.endpoint, window.location.origin).href;
+ if(deployment.agent_id!==agent.id)return <>{goBack}<p>This deployment belongs to another agent.</p></>;
+ const endpoint = new URL(AGENTS_API_BASE + deployment.endpoint, window.location.origin).href;
   const props = { deployment, actions };
   return (
     <div className="space-y-3">
@@ -51,7 +60,7 @@ export function DeploymentDetail({ api, id, agent, back }: Props) {
         <StateBadge deployment={deployment} />
       </div>
       <Tabs value={tab} onValueChange={setTab} className="space-y-4">
-        <TabsList className="flex h-auto w-fit max-w-full flex-wrap justify-start [&>button]:h-8">
+        <TabsList className="flex w-fit max-w-full [&>button]:px-1.5 [&>button]:text-2xs @lg:[&>button]:px-3 @lg:[&>button]:text-xs">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="access">Access</TabsTrigger>
           <TabsTrigger value="integration">Integration</TabsTrigger>
@@ -60,18 +69,18 @@ export function DeploymentDetail({ api, id, agent, back }: Props) {
           )}
         </TabsList>
         <TabsContent value="overview">
-          <DeploymentOverview {...props} endpoint={endpoint} back={back} review={() => setTab("access")} />
+          <DeploymentOverview {...props} endpoint={endpoint} back={back} navigate={setTab} />
         </TabsContent>
-        <TabsContent value="access" className="space-y-5">
+        <TabsContent value="access" className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(16rem,36%)]">
           <DeploymentAccess {...props} agent={agent} />
           {deployment.allowed.keys && <DeploymentKeys {...props} />}
         </TabsContent>
         <TabsContent value="integration">
           <IntegrationExamples endpoint={endpoint} />
         </TabsContent>
-        <TabsContent value="usage">
+        {(deployment.allowed.usage||deployment.allowed.limits)&&<TabsContent value="usage">
           <DeploymentUsage {...props} />
-        </TabsContent>
+        </TabsContent>}
       </Tabs>
     </div>
   );

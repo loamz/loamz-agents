@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useAuth } from "@/src/lib/auth";
 import { DeploymentsTab } from "../deployments/DeploymentsTab";
 import { AgentPlayground } from "./AgentPlayground";
-import { Link } from "@/src/lib/router";
+import {Link,useRouter,useSearchParams} from "@/src/lib/router";
 import {
   Body,
   Button,
@@ -24,7 +24,10 @@ import { useAgent } from "./useAgent";
 import { AgentMetadata, VersionHistory } from "./AgentVersions";
 
 export function AgentDetailView({ agentId }: { agentId: string }) {
-  const [tab, setTab] = useState("definition");
+ const router=useRouter();
+ const requested=useSearchParams().get("tab");
+ const tab=requested&&["versions","always-on","deployments"].includes(requested)?requested:"definition";
+ const setTab=(value:string)=>router.replace("/agents?"+new URLSearchParams({id:agentId,tab:value}));
   const [testing, setTesting] = useState(false);
   const { workspace } = useAuth();
   const { detail, loading, saving, handleSaveVersion, handlePublish, handleDelete } = useAgent(agentId);
@@ -49,7 +52,7 @@ export function AgentDetailView({ agentId }: { agentId: string }) {
       <div className={testing ? "hidden min-w-0 flex-1 @4xl:block" : "min-w-0 flex-1"}>
         <Body>
           <AgentHeader
-            testing={testing}
+            testing={testing} managing={tab==="deployments"}
             onTry={() => setTesting(!testing)}
             detail={detail}
             handlePublish={handlePublish}

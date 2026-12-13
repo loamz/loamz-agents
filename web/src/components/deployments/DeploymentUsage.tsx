@@ -6,12 +6,12 @@ import { useDeploymentRead, type DetailProps } from "./useDeployment";
 import type { Usage } from "./api";
 
 const day = 86400000;
-const date = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+const date = new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" });
 
 export function DeploymentUsage(props: DetailProps) {
   const { deployment } = props;
   return (
-    <div className="space-y-5">
+    <div className="grid items-start gap-5 @3xl:grid-cols-[minmax(0,1fr)_minmax(17rem,38%)]">
       {deployment.allowed.usage && <Activity {...props} />}
       <LimitsForm {...props} key={JSON.stringify(deployment.limits)} />
     </div>
@@ -79,10 +79,10 @@ function History({ days }: { days: Usage["days"] }) {
               <span className="max-w-full truncate" title={count.toLocaleString()}>
                 {count.toLocaleString()}
               </span>
-              <div className="flex h-16 w-3/5 max-w-16 items-end rounded-t-md bg-badge">
+              <div className="flex h-24 w-3/5 max-w-16 items-end rounded-t-md bg-badge">
                 <div className="w-full rounded-t-md bg-accent" style={{ height: (count / peak) * 100 + "%" }} />
               </div>
-              <span className="text-muted">{i === 6 ? "Today" : date.format(timestamp)}</span>
+              <span className="text-muted" title={new Date(timestamp).toISOString().slice(0,10)}>{i === 6 ? "Today" : date.format(timestamp)}</span>
             </li>
           );
         })}

@@ -1,3 +1,4 @@
+import {useRouter,useSearchParams} from "@/src/lib/router";
 import { useCallback, useState } from "react";
 import { ChevronRight, Plus, Globe } from "lucide-react";
 import { Button, Dialog, DialogContent, DialogFooter, Input, PageEmpty } from "@/src/design";
@@ -11,13 +12,17 @@ import { DeploymentDetail, StateBadge } from "./DeploymentDetail";
 export function DeploymentsTab({ agent }: { agent: AgentDetail }) {
   const api = useDeploymentApi();
   const { workspace, isWorkspaceAdmin } = useAuth();
-  if (!api) return null;
+const router=useRouter();
+ const id=useSearchParams().get("deployment");
+ const list="/agents?"+new URLSearchParams({id:agent.id,tab:"deployments"});
+ if(!api)return null;
+ if(id)return <DeploymentDetail key={JSON.stringify([workspace,agent.id,id])} api={api} id={id} agent={agent} back={()=>router.replace(list)}/>;
   return (
     <Deployments
       key={JSON.stringify([workspace, agent.id])}
       agent={agent}
       api={api}
-      canCreate={agent.mine || isWorkspaceAdmin}
+      canCreate={agent.mine || isWorkspaceAdmin} setId={id=>router.push(list+"&deployment="+encodeURIComponent(id))}
     />
   );
 }
@@ -26,24 +31,13 @@ interface Props {
   agent: AgentDetail;
   api: DeploymentApi;
   canCreate: boolean;
+ setId:(id:string)=>void;
 }
 
-function Deployments({ agent, api, canCreate }: Props) {
-  const [id, setId] = useState<string>();
+function Deployments({ agent, api, canCreate,setId }: Props) {
+
   const [creating, setCreating] = useState(false);
   const list = useDeploymentRead(useCallback(() => api.list(agent.id), [agent.id, api]));
-  if (id)
-    return (
-      <DeploymentDetail
-        api={api}
-        id={id}
-        agent={agent}
-        back={() => {
-          setId(undefined);
-          void list.reload();
-        }}
-      />
-    );
   if (list.error) return <LoadError message={list.error} retry={list.reload} />;
   if (!list.data || list.loading) return <p role="status">Loading deployments…</p>;
   const create = canCreate ? (
@@ -63,7 +57,7 @@ function Deployments({ agent, api, canCreate }: Props) {
           <ul className="divide-y divide-border rounded-xl border border-border">
             {list.data.items.map((item) => (
               <li
-                className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 hover:bg-card-hover"
+                className="flex flex-col gap-x-4 gap-y-1 px-3 py-2 hover:bg-card-hover @lg:flex-row @lg:items-center"
                 key={item.id}
               >
                 <button
@@ -83,8 +77,8 @@ function Deployments({ agent, api, canCreate }: Props) {
           </ul>
         </section>
       ) : (
-        <PageEmpty icon={Globe} title="No deployments yet" action={create}>
-          Connect a version of this agent to your own app.
+        <PageEmpty icon={Globe} title="Use this agent in your app" action={create}>
+          Choose a version, approve what customers can access and connect your server with an API key. Publishing a new draft won’t change a deployment.
         </PageEmpty>
       )}
       {creating && (
@@ -106,7 +100,7 @@ function Today({ api, id }: { api: DeploymentApi; id: string }) {
   const result = useDeploymentRead(useCallback(() => api.usage(id, 1), [api, id]));
   if (result.error) return <LoadError message={result.error} retry={result.reload} />;
   return (
-    <span className="text-xs tabular-nums text-muted">
+    <span className="pl-6 text-xs tabular-nums text-muted @lg:pl-0">
       {result.data ? result.data.today.tokens.toLocaleString() + " tokens today" : "Loading usage…"}
     </span>
   );

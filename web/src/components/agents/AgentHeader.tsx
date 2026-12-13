@@ -7,11 +7,12 @@ interface AgentHeaderProps {
   detail: AgentDetail;
   onTry: () => void;
   testing: boolean;
+ managing:boolean;
   handlePublish: (version: number) => Promise<void>;
   handleDelete: () => Promise<void>;
 }
 
-export function AgentHeader({ detail, onTry, testing, handlePublish, handleDelete }: AgentHeaderProps) {
+export function AgentHeader({ detail, onTry, testing, managing, handlePublish, handleDelete }: AgentHeaderProps) {
   const router = useRouter();
   const draft = detail.mine && detail.latest_version > detail.published_version;
   return (
@@ -34,13 +35,13 @@ export function AgentHeader({ detail, onTry, testing, handlePublish, handleDelet
           <Play />
           Try it
         </Button>
-        {draft && (
+        {draft && !managing && (
           <Button variant="primary" onClick={() => void handlePublish(detail.latest_version)}>
             <Globe />
             Publish v{detail.latest_version}
           </Button>
         )}
-        {detail.mine && (
+        {detail.mine && !managing && (
           <Menu>
             <MenuTrigger asChild>
               <Button size="icon" aria-label="Agent actions">
