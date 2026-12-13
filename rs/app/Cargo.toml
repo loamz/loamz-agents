@@ -1,0 +1,32 @@
+[package]
+name = "loamz-agents"
+description = "The Loamz Agents program: the server, with the add-ons it is built with. The only crate that names an add-on."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = ["sqlite", "postgres", "add-ons"]
+sqlite = ["loamz-agents-server/sqlite"]
+postgres = ["loamz-agents-server/postgres"]
+add-ons = ["document-reader", "exa", "loamz-data", "mcp"]
+document-reader = ["dep:loamz-agents-document-reader"]
+exa = ["dep:loamz-agents-exa"]
+loamz-data = ["dep:loamz-agents-loamz-data"]
+mcp = ["dep:loamz-agents-mcp"]
+
+[dependencies]
+loamz-agents-integration = { path = "../crates/integration" }
+loamz-agents-server = { path = "../crates/server", default-features = false }
+loamz-agents-document-reader = { path = "../integrations/document-reader", optional = true }
+loamz-agents-exa = { path = "../integrations/exa", optional = true }
+loamz-agents-loamz-data = { path = "../integrations/loamz-data", optional = true }
+loamz-agents-mcp = { path = "../integrations/mcp", optional = true }
+clap = { version = "4", features = ["derive", "env"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

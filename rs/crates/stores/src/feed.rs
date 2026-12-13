@@ -1,5 +1,5 @@
-//! Reading a feed from elsewhere, each item exactly once: the cursor moves in the same transaction that publishes the events, and only
-//! from where the reader started, so of two servers that read the same page one publishes it.
+//! Reading another system's events, each exactly once: the cursor moves in the same transaction that publishes the events, and only from
+//! where the reader started, so of two servers that read the same page one publishes it.
 
 use loamz_agents_kernel::Topic;
 use sqlx::{AssertSqlSafe, Row};
@@ -14,9 +14,22 @@ use crate::{
 #[derive(Clone, Debug)]
 pub struct Item {
     pub topic: Topic,
-    /// Its id where it comes from.
-    pub id: String,
+    pub id: String, // Its id where it comes from
     pub body: String,
+}
+
+/// A connection whose events somebody waits for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeedConnection {
+    pub workspace: String,
+    pub connection: String,
+}
+
+/// One page, and where reading stood before and after it.
+pub struct FeedPage<'a> {
+    pub from: &'a str,
+    pub to: &'a str,
+    pub items: &'a [Item],
 }
 
 #[derive(Clone)]
@@ -30,47 +43,69 @@ impl Feed {
         Self { db }
     }
 
-    /// The workspaces worth reading for: they have a workflow identity and something listens to one of `topics`. The cursors of all
-    /// others are forgotten.
-    pub async fn listening(&self, topics: &[&str]) -> Result<Vec<String>, DbError> {
-        let marks = (1..=topics.len())
-            .map(|i| format!("${i}"))
-            .collect::<Vec<_>>()
-            .join(", ");
+    /// The connections of a kind that are worth reading: they have a secret to read with, and something in the workspace listens to one
+    /// of `topics`. Where reading the others had got to is forgotten.
+    pub async fn listening(
+        &self,
+        kind: &str,
+        topics: &[&str],
+    ) -> Result<Vec<FeedConnection>, DbError> {
+        let marks: Vec<String> = (2..topics.len() + 2).map(|n| format!("${n}")).collect();
         let wanted = format!(
-            "SELECT DISTINCT s.workspace FROM triggers s JOIN workflow_identities i ON i.workspace = s.workspace WHERE s.topic IN ({marks})"
+            "SELECT c.workspace, c.id FROM connections c WHERE c.kind = $1 AND c.deleted = 0 AND c.secret_ref <> '' \
+             AND EXISTS (SELECT 1 FROM triggers t WHERE t.workspace = c.workspace AND t.topic IN ({}))",
+            marks.join(", ")
         );
-        let mut forget = sqlx::query(AssertSqlSafe(format!(
-            "DELETE FROM event_cursors WHERE workspace NOT IN ({wanted})"
-        )));
-        let sql = AssertSqlSafe(wanted.clone());
-        let mut found = sqlx::query(sql);
-        for t in topics {
-            forget = forget.bind((*t).to_owned());
-            found = found.bind((*t).to_owned());
+        let mut query = sqlx::query(AssertSqlSafe(wanted)).bind(kind.to_owned());
+        for topic in topics {
+            query = query.bind((*topic).to_owned());
         }
-        forget.execute(self.db.pool()).await?;
-        found
-            .fetch_all(self.db.pool())
-            .await?
+        let found = query.fetch_all(self.db.pool()).await?;
+        let found = found
             .iter()
-            .map(|r| r.try_get("workspace").map_err(DbError::from))
-            .collect()
+            .map(|row| {
+                Ok(FeedConnection {
+                    workspace: row.try_get("workspace")?,
+                    connection: row.try_get("id")?,
+                })
+            })
+            .collect::<Result<Vec<_>, DbError>>()?;
+
+        self.forget_others(kind, &found).await?;
+        Ok(found)
     }
 
-    pub async fn cursor(&self, workspace: &str) -> Result<Option<String>, DbError> {
-        sqlx::query("SELECT cursor FROM event_cursors WHERE workspace = $1")
-            .bind(workspace)
+    async fn forget_others(&self, kind: &str, kept: &[FeedConnection]) -> Result<(), DbError> {
+        let rows = sqlx::query("SELECT e.connection_id FROM event_cursors e JOIN connections c ON c.id = e.connection_id WHERE c.kind = $1")
+            .bind(kind)
+            .fetch_all(self.db.pool())
+            .await?;
+        for row in rows {
+            let id: String = row.try_get("connection_id")?;
+            if kept.iter().any(|connection| connection.connection == id) {
+                continue;
+            }
+            sqlx::query("DELETE FROM event_cursors WHERE connection_id = $1")
+                .bind(id)
+                .execute(self.db.pool())
+                .await?;
+        }
+        Ok(())
+    }
+
+    pub async fn cursor(&self, connection: &str) -> Result<Option<String>, DbError> {
+        sqlx::query("SELECT cursor FROM event_cursors WHERE connection_id = $1")
+            .bind(connection)
             .fetch_optional(self.db.pool())
             .await?
-            .map(|r| r.try_get("cursor").map_err(DbError::from))
+            .map(|row| row.try_get("cursor").map_err(DbError::from))
             .transpose()
     }
 
     /// Where reading starts, when it has not before.
-    pub async fn begin(&self, workspace: &str, cursor: &str) -> Result<(), DbError> {
-        sqlx::query("INSERT INTO event_cursors (workspace, cursor, updated_ms) VALUES ($1, $2, $3) ON CONFLICT (workspace) DO NOTHING")
-            .bind(workspace)
+    pub async fn begin(&self, connection: &str, cursor: &str) -> Result<(), DbError> {
+        sqlx::query("INSERT INTO event_cursors (connection_id, cursor, updated_ms) VALUES ($1, $2, $3) ON CONFLICT (connection_id) DO NOTHING")
+            .bind(connection)
             .bind(cursor)
             .bind(now_ms())
             .execute(self.db.pool())
@@ -78,31 +113,29 @@ impl Feed {
         Ok(())
     }
 
-    /// Publishes `items` and moves the cursor from `from` to `to`, together. `false` (and nothing written) when the cursor is no longer
-    /// at `from` because someone else has read this page, or when too much is waiting already: it is read again later.
+    /// Publishes a page and moves the cursor over it, together. `false` (and nothing written) when somebody else has read this page, or
+    /// when too much is waiting already: it is read again later.
     pub async fn take(
         &self,
-        workspace: &str,
-        from: &str,
-        to: &str,
-        source: &str,
-        items: &[Item],
+        connection: &FeedConnection,
+        page: &FeedPage<'_>,
     ) -> Result<bool, DbError> {
         let now = now_ms();
-        let mut tx = self.db.change(workspace).await?;
-        let moved = sqlx::query("UPDATE event_cursors SET cursor = $1, updated_ms = $2 WHERE workspace = $3 AND cursor = $4")
-            .bind(to)
+        let mut tx = self.db.change(&connection.workspace).await?;
+        let moved = sqlx::query("UPDATE event_cursors SET cursor = $1, updated_ms = $2 WHERE connection_id = $3 AND cursor = $4")
+            .bind(page.to)
             .bind(now)
-            .bind(workspace)
-            .bind(from)
+            .bind(&connection.connection)
+            .bind(page.from)
             .execute(&mut *tx)
             .await?
             .rows_affected();
         if moved == 0 {
             return Ok(false);
         }
+
         let mut heard = 0;
-        for item in items {
+        for item in page.items {
             let event = NewEvent {
                 topic: &item.topic,
                 id: &item.id,
@@ -115,9 +148,12 @@ impl Feed {
                 PublishResult::WorkspaceOverloaded => return Ok(false),
             }
         }
+
         if heard > 0 {
-            let detail = format!("{} events, {heard} listeners", items.len());
-            audit::record(&mut tx, now, source, "events.received", workspace, &detail).await?;
+            let source = format!("connection/{}", connection.connection);
+            let detail = format!("{} events, {heard} listeners", page.items.len());
+            let workspace = &connection.workspace;
+            audit::record(&mut tx, now, &source, "events.received", workspace, &detail).await?;
         }
         tx.commit().await?;
         Ok(true)

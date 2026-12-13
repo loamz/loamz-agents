@@ -1,4 +1,6 @@
-//! One private workspace and cumulative result budget per conversation run.
+//! Results of connections as files for the agent's Python. Each turn has a folder and an interpreter of its own for them, a bound on how
+//! much it brings in, and every file is asked about again before and after Python has run: whoever lost a right sees nothing made from it.
+
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
@@ -7,17 +9,17 @@ use std::{
     sync::Arc,
 };
 
+use async_trait::async_trait;
+use loamz_agents_integration::{GovernedFile, ResultFiles};
 use loamz_agents_kernel::ToolError;
 use loamz_sandbox::{CodeRunner, Error, ExecRequest, ExecResult, Mount, OpenSession};
-use serde_json::{Value, json};
 use tokio::sync::{Mutex, MutexGuard};
 use uuid::Uuid;
 
-use crate::platform::data::Data;
-
-pub(crate) const ARROW_STREAM: &str = "application/vnd.apache.arrow.stream";
-pub(crate) const BUDGET: usize = 8 << 20;
+/// What one turn may bring in from outside, to the model and to Python together.
+const BUDGET: usize = 8 << 20;
 const FOLDER: &str = "query-files";
+const PYTHON_FOLDER: &str = "/workspace"; // Where Python sees this turn's files
 
 pub(crate) struct QueryFiles {
     root: PathBuf,
@@ -74,44 +76,22 @@ pub(crate) struct FileRun {
     state: Mutex<Delivery>,
 }
 
-pub(crate) struct Source {
-    pub data: Arc<Data>,
-    pub token: String,
-    pub catalogs: Vec<String>,
-    pub path: String,
-}
-
-impl Source {
-    async fn check(&self) -> Result<(), ToolError> {
-        let view = self.data.get(&self.token, &self.path, &self.catalogs).await;
-        if view
-            .is_ok_and(|view| view["result_access"] == "available" && view["state"] == "succeeded")
-        {
-            return Ok(());
-        }
-        tracing::warn!(query = %self.path, "query file access was denied");
-        Err(ToolError::Failed(
-            "the query file is no longer available".into(),
-        ))
-    }
-}
-
 #[derive(Default)]
 pub(crate) struct Delivery {
     used: usize,
-    sources: Vec<Source>,
-    created: bool,
-    denied: bool,
+    files: Vec<Box<dyn GovernedFile>>,
+    created: bool, // There is a folder and maybe an interpreter to clean up
+    denied: bool,  // A file may not be seen any more, so nothing made from it may either
 }
 
 impl Delivery {
     pub(crate) fn has_files(&self) -> bool {
-        self.denied || !self.sources.is_empty()
+        self.denied || !self.files.is_empty()
     }
 
-    pub(crate) fn charge(&mut self, bytes: usize) -> Result<(), ToolError> {
+    fn charge(&mut self, bytes: usize) -> Result<(), ToolError> {
         if bytes > BUDGET - self.used {
-            return Err(ToolError::Failed("the run's query result byte budget is exhausted. Request fewer rows or columns, or aggregate in SQL.".into()));
+            return Err(ToolError::Failed("this turn has brought in as much as it may. Ask for fewer rows or columns, or aggregate in the query.".into()));
         }
         self.used += bytes;
         Ok(())
@@ -123,8 +103,8 @@ impl Delivery {
                 "the query file is no longer available".into(),
             ));
         }
-        for source in &self.sources {
-            source.check().await?;
+        for file in &self.files {
+            file.check_access().await?;
         }
         Ok(())
     }
@@ -133,46 +113,6 @@ impl Delivery {
 impl FileRun {
     pub(crate) async fn lock(&self) -> MutexGuard<'_, Delivery> {
         self.state.lock().await
-    }
-
-    pub(crate) async fn deliver(
-        &self,
-        state: &mut Delivery,
-        source: Source,
-        result: &Value,
-    ) -> Result<String, ToolError> {
-        state.check().await?;
-        let size = result["export"]["bytes"]
-            .as_u64()
-            .and_then(|n| usize::try_from(n).ok())
-            .ok_or_else(unreadable)?;
-        let rows = result["export"]["rows"].as_u64().ok_or_else(unreadable)?;
-        let schema = result["columns"].as_array().ok_or_else(unreadable)?;
-        let name = format!("{}.arrow", Uuid::new_v4());
-        let receipt = json!({"schema": schema, "rows": rows, "path": format!("/workspace/{name}")})
-            .to_string();
-        // Charge the whole reservation even after a failed or partial transfer.
-        state.charge(size.checked_add(receipt.len()).ok_or_else(unreadable)?)?;
-        let bytes = source
-            .data
-            .arrow(&source.token, &source.path, &source.catalogs, size)
-            .await
-            .map_err(|e| ToolError::Failed(e.to_string()))?;
-        validate(&bytes)?;
-        source.check().await?;
-        let folder = self.root.join(&self.id);
-        if !state.created {
-            fs::DirBuilder::new()
-                .mode(0o755)
-                .create(&folder)
-                .map_err(|e| file_error(&e))?;
-            state.created = true;
-        }
-        self.publish(&folder, &name, &bytes)
-            .map_err(|e| file_error(&e))?;
-        tracing::info!(query = %source.path, run = %self.id, size, "delivered governed query file");
-        state.sources.push(source);
-        Ok(receipt)
     }
 
     fn publish(&self, folder: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
@@ -201,7 +141,7 @@ impl FileRun {
             .open(OpenSession {
                 id: self.id.clone(),
                 mounts: vec![Mount {
-                    target: "/workspace".into(),
+                    target: PYTHON_FOLDER.into(),
                     source: format!("{FOLDER}/{}", self.id),
                     read_only: true,
                 }],
@@ -226,6 +166,43 @@ impl FileRun {
             return Err(e);
         }
         Ok(())
+    }
+}
+
+#[async_trait]
+impl ResultFiles for FileRun {
+    async fn charge(&self, bytes: usize) -> Result<(), ToolError> {
+        self.lock().await.charge(bytes)
+    }
+
+    async fn deliver(&self, file: Box<dyn GovernedFile>) -> Result<String, ToolError> {
+        let mut state = self.lock().await;
+        state.check().await?;
+
+        // Counted also when the transfer then fails: it was asked for.
+        state.charge(file.size())?;
+        let content = file.content().await?;
+        if content.len() > file.size() {
+            return Err(ToolError::Failed(
+                "the result is larger than it said it would be".into(),
+            ));
+        }
+        file.check_access().await?;
+
+        let folder = self.root.join(&self.id);
+        if !state.created {
+            fs::DirBuilder::new()
+                .mode(0o755)
+                .create(&folder)
+                .map_err(|e| file_error(&e))?;
+            state.created = true;
+        }
+        let name = format!("{}.{}", Uuid::new_v4(), file.extension());
+        self.publish(&folder, &name, &content)
+            .map_err(|e| file_error(&e))?;
+        tracing::info!(run = %self.id, size = content.len(), "delivered a governed query file");
+        state.files.push(file);
+        Ok(format!("{PYTHON_FOLDER}/{name}"))
     }
 }
 
@@ -262,25 +239,9 @@ async fn close(runner: &dyn CodeRunner, id: &str) -> Result<(), Error> {
     }
 }
 
-fn unreadable() -> ToolError {
-    ToolError::Failed("Data returned an unreadable Arrow result".into())
-}
-
 fn file_error(error: &io::Error) -> ToolError {
     tracing::warn!(%error, "could not save query file");
     ToolError::Failed("the query file could not be saved".into())
-}
-
-/// The stream's framing only: a continuation marker first and the end-of-stream marker last. The bytes come from Data, with the
-/// type and size already checked; the sandbox's reader rejects anything malformed inside.
-fn validate(bytes: &[u8]) -> Result<(), ToolError> {
-    if bytes.len() < 16
-        || !bytes.starts_with(&[0xff; 4])
-        || !bytes.ends_with(&[0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0])
-    {
-        return Err(unreadable());
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -22,25 +22,19 @@ import {
   formatTime,
   type EntryView,
   type EraseReport,
-  type IdentityView,
   type Verified,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { BudgetPanel } from "./BudgetPanel";
 
 export function SettingsWorkspace() {
-  const { workspace, serverMe, isWorkspaceAdmin } = useAuth();
+  const { workspace, isWorkspaceAdmin } = useAuth();
   const api = useAgentsApi();
-  const standalone = Boolean(serverMe?.standalone);
 
   const [entries, setEntries] = useState<EntryView[]>([]);
   const [nextAfter, setNextAfter] = useState<number | null>(null);
   const [loadingAudit, setLoadingAudit] = useState(false);
   const [verified, setVerified] = useState<Verified | null>(null);
-
-  const [identity, setIdentity] = useState<IdentityView | null>(null);
-  const [identityToken, setIdentityToken] = useState("");
-  const [savingIdentity, setSavingIdentity] = useState(false);
 
   const [eraseSubject, setEraseSubject] = useState("");
   const [erasing, setErasing] = useState(false);
@@ -73,28 +67,20 @@ export function SettingsWorkspace() {
     if (!isWorkspaceAdmin || !api) return;
     let cancelled = false;
     void (async () => {
-      const [auditRes, idRes] = await Promise.all([
-        api.GET("/api/v1/workspaces/{ws}/audit", {
-          params: { path: { ws: workspace } },
-        }),
-        standalone
-          ? Promise.resolve(null)
-          : api.GET("/api/v1/workspaces/{ws}/workflow-identity", {
-              params: { path: { ws: workspace } },
-            }),
-      ]);
+      const auditRes = await api.GET("/api/v1/workspaces/{ws}/audit", {
+        params: { path: { ws: workspace } },
+      });
       if (cancelled) return;
       if (auditRes.data) {
         setEntries(auditRes.data.items);
         setNextAfter(auditRes.data.next ?? null);
       }
       setLoadingAudit(false);
-      if (idRes?.data) setIdentity(idRes.data);
     })();
     return () => {
       cancelled = true;
     };
-  }, [isWorkspaceAdmin, api, workspace, standalone]);
+  }, [isWorkspaceAdmin, api, workspace]);
 
   const handleVerifyChain = async () => {
     if (!api) return;
@@ -106,45 +92,6 @@ export function SettingsWorkspace() {
       return;
     }
     setVerified(res.data);
-  };
-
-  const handleSetIdentity = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!api || !identityToken.trim()) return;
-    setSavingIdentity(true);
-    try {
-      const res = await api.PUT("/api/v1/workspaces/{ws}/workflow-identity", {
-        params: { path: { ws: workspace } },
-        body: { token: identityToken.trim() },
-      });
-      if (res.error || !res.data) {
-        toast.error(formatProblem(res.error, "Could not save workflow identity"));
-        return;
-      }
-      setIdentity(res.data);
-      setIdentityToken("");
-      toast.success("Workflow identity token saved");
-    } finally {
-      setSavingIdentity(false);
-    }
-  };
-
-  const handleClearIdentity = async () => {
-    if (!api) return;
-    setSavingIdentity(true);
-    try {
-      const res = await api.DELETE("/api/v1/workspaces/{ws}/workflow-identity", {
-        params: { path: { ws: workspace } },
-      });
-      if (res.error) {
-        toast.error(formatProblem(res.error, "Could not clear workflow identity"));
-        return;
-      }
-      setIdentity({ configured: false });
-      toast.success("Workflow identity cleared");
-    } finally {
-      setSavingIdentity(false);
-    }
   };
 
   /** `retry` erases the subject already confirmed, whatever the input says by now. */
@@ -192,8 +139,7 @@ export function SettingsWorkspace() {
       <Page title="Settings" subtitle="Workspace administration and limits.">
         <Section title="Access restricted">
           <p className="text-sm text-muted">
-            Workspace budget, audit, workflow identity, and erasure settings are available to
-            workspace admins only.
+            Workspace budget, audit and erasure settings are available to workspace admins only.
           </p>
         </Section>
       </Page>
@@ -230,12 +176,11 @@ export function SettingsWorkspace() {
   ];
 
   return (
-    <Page title="Settings" subtitle="Workspace token budgets, audit trail, workflow identity, and erasure.">
+    <Page title="Settings" subtitle="Workspace token budgets, audit trail and erasure.">
       <Tabs defaultValue="budget" className="space-y-6">
         <TabsList variant="line">
           <TabsTrigger value="budget">Budget</TabsTrigger>
           <TabsTrigger value="audit">Audit</TabsTrigger>
-          {!standalone && <TabsTrigger value="identity">Workflow identity</TabsTrigger>}
           <TabsTrigger value="erase">Erase</TabsTrigger>
         </TabsList>
 
@@ -281,49 +226,6 @@ export function SettingsWorkspace() {
             </div>
           )}
         </TabsContent>
-
-        {!standalone && (
-          <TabsContent value="identity" className="max-w-3xl space-y-6">
-            <SettingGroup
-              title="Workflow Data identity"
-              description="Service principal token used when an approved workflow reads Data catalogs. Write-only."
-            >
-              <SettingRow label="Status" description="Current configuration state for this workspace.">
-                <Badge tone={identity?.configured ? "success" : "neutral"}>
-                  {identity?.configured ? "Configured" : "Not set"}
-                </Badge>
-              </SettingRow>
-              <SettingRow
-                label="Service principal token"
-                description="Paste a token to configure or rotate the workflow Data identity."
-              >
-                <form onSubmit={handleSetIdentity} className="flex flex-wrap items-center gap-2">
-                  <Input
-                    type="password"
-                    value={identityToken}
-                    onChange={(e) => setIdentityToken(e.target.value)}
-                    placeholder="Paste service principal token…"
-                    className="w-64"
-                  />
-                  <Button type="submit" size="md" disabled={savingIdentity || !identityToken.trim()}>
-                    Save token
-                  </Button>
-                  {identity?.configured && (
-                    <Button
-                      type="button"
-                      size="md"
-                      variant="secondary"
-                      disabled={savingIdentity}
-                      onClick={() => void handleClearIdentity()}
-                    >
-                      Clear token
-                    </Button>
-                  )}
-                </form>
-              </SettingRow>
-            </SettingGroup>
-          </TabsContent>
-        )}
 
         <TabsContent value="erase" className="max-w-3xl space-y-4">
           <SettingGroup

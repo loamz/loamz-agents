@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 rs = Path(__file__).resolve().parent
-server = ["--no-default-features", "--features", "postgres"]
+server = ["--no-default-features", "--features", "postgres,add-ons"]
 
 
 def cargo(*args: str) -> str:
@@ -15,7 +15,7 @@ def cargo(*args: str) -> str:
 
 meta = json.loads(cargo("metadata", "--format-version", "1", "--locked"))
 packages = {(p["name"], p["version"]): p for p in meta["packages"]}
-tree = cargo("tree", "--locked", "-p", "loamz-agents-server", *server, "-e", "normal", "--prefix", "none", "-f", "{p}")
+tree = cargo("tree", "--locked", "-p", "loamz-agents", *server, "-e", "normal", "--prefix", "none", "-f", "{p}")
 used = sorted({(name, version.removeprefix("v")) for name, version, *_ in (line.split() for line in tree.splitlines() if line)})
 
 print("Third-party libraries compiled into the Loamz Agents server.")

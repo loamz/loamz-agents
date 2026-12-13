@@ -1,21 +1,18 @@
 import { useEffect, useState } from "react";
-import { BookOpen, Database, GraduationCap, TriangleAlert, Wrench } from "lucide-react";
+import { BookOpen, GraduationCap, TriangleAlert, Wrench } from "lucide-react";
 import { Button, Checkbox, Input, Section, Textarea } from "@/src/design";
-import {
-  formatProblem,
-  type CatalogView,
-  type CollectionView,
-  type SkillSummary,
-  type ToolView,
-} from "@/src/lib/api";
+import type { CollectionView, SkillSummary, ToolView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { toolPrefix, useConnections } from "@/src/lib/connections";
 import { webAndPrivate } from "@/src/lib/web-risk";
+import { ConnectionParts } from "./ConnectionParts";
 
 export interface AgentFormValues {
   name: string;
   instructions: string;
   tools: string[];
-  catalogs: string[];
+  /** The parts of connections it may use, under the prefix of the connection's tools. */
+  connections: Record<string, string[]>;
   knowledge: string[];
   skills: string[];
 }
@@ -35,22 +32,21 @@ export function AgentForm({
   onSubmit: (values: AgentFormValues) => Promise<void> | void;
   onCancel?: () => void;
 }) {
-  const { workspace, serverMe } = useAuth();
+  const { workspace } = useAuth();
   const api = useAgentsApi();
-  const standalone = Boolean(serverMe?.standalone);
+  const { kinds, connections, loading: loadingConnections, error: connectionsError } = useConnections();
 
   const [name, setName] = useState(initial.name);
   const [instructions, setInstructions] = useState(initial.instructions);
   const [tools, setTools] = useState<string[]>(initial.tools);
-  const [catalogs, setCatalogs] = useState<string[]>(initial.catalogs);
+  const [parts, setParts] = useState(initial.connections);
   const [knowledge, setKnowledge] = useState<string[]>(initial.knowledge);
   const [skills, setSkills] = useState<string[]>(initial.skills);
   const [availableSkills, setAvailableSkills] = useState<SkillSummary[]>([]);
 
   const [availableTools, setAvailableTools] = useState<ToolView[]>([]);
+  const [toolsLoaded, setToolsLoaded] = useState(false);
   const [availableCollections, setAvailableCollections] = useState<CollectionView[]>([]);
-  const [availableCatalogs, setAvailableCatalogs] = useState<CatalogView[]>([]);
-  const [catalogError, setCatalogError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!api) return;
@@ -63,26 +59,36 @@ export function AgentForm({
         api.GET("/api/v1/workspaces/{ws}/skills", { params: { path: { ws: workspace } } }),
       ]);
       if (!cancelled) {
-        if (tRes.data) setAvailableTools(tRes.data.items);
+        if (tRes.data) {
+          setAvailableTools(tRes.data.items);
+          setToolsLoaded(true);
+        }
         if (kRes.data) setAvailableCollections(kRes.data);
         // Only what the workspace can read can be attached.
         if (sRes.data) setAvailableSkills(sRes.data.items.filter((s) => s.builtin || s.published_version > 0));
       }
     })();
 
-    if (!standalone) {
-      void (async () => {
-        const res = await api.GET("/api/v1/workspaces/{ws}/catalogs", { params: { path: { ws: workspace } } });
-        if (cancelled) return;
-        if (res.data) setAvailableCatalogs(res.data.items);
-        setCatalogError(res.data ? null : formatProblem(res.error, "Could not load catalogs"));
-      })();
-    }
-
     return () => {
       cancelled = true;
     };
-  }, [api, workspace, standalone]);
+  }, [api, workspace]);
+
+  const connectionsKnown = !loadingConnections && !connectionsError; // Saving before would take its data away
+  const withParts = connections.flatMap((connection) => {
+    const kind = kinds.find((k) => k.kind === connection.kind);
+    return kind?.has_parts ? [{ connection, title: kind.title, prefix: toolPrefix(kind, connection) }] : [];
+  });
+  // Of a connection that was removed there is nothing to give, and the server refuses parts of it.
+  const givenParts = Object.fromEntries(
+    withParts.flatMap(({ prefix }) => (parts[prefix]?.length ? [[prefix, parts[prefix]]] : [])),
+  );
+
+  // A tool whose system is gone or does not answer stays in sight, so that it can be taken away.
+  const missingTools = tools
+    .filter((name) => !availableTools.some((t) => t.name === name))
+    .map((name) => ({ name, description: "Not available now." }));
+  const shownTools = [...availableTools, ...(toolsLoaded ? missingTools : [])];
 
   const toggleItem = (list: string[], value: string, checked: boolean) =>
     checked ? (list.includes(value) ? list : [...list, value]) : list.filter((x) => x !== value);
@@ -93,7 +99,7 @@ export function AgentForm({
       name: name.trim(),
       instructions: instructions.trim(),
       tools,
-      catalogs: standalone ? [] : catalogs,
+      connections: givenParts,
       knowledge,
       skills,
     });
@@ -131,13 +137,13 @@ export function AgentForm({
           <Wrench className="text-muted" aria-hidden />
           <h2 className="text-sm font-semibold text-foreground">Tools</h2>
         </div>
-        {availableTools.length === 0 ? (
+        {shownTools.length === 0 ? (
           <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
             No tools available in this workspace.
           </p>
         ) : (
           <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
-            {availableTools.map((t) => {
+            {shownTools.map((t) => {
               const checked = tools.includes(t.name);
               return (
                 <div key={t.name} className="min-h-control-md px-4 py-2 transition-colors hover:bg-card-hover">
@@ -160,7 +166,7 @@ export function AgentForm({
         )}
       </section>
 
-      {webAndPrivate(tools, knowledge, standalone ? [] : catalogs) && (
+      {webAndPrivate(tools, knowledge, givenParts) && (
         <p role="note" className="flex items-start gap-2 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-foreground">
           <TriangleAlert className="shrink-0 text-warning" />
           <span>This agent can reach the web and read private material. A page or document it reads could talk it into sending that material out in a web address.</span>
@@ -231,50 +237,20 @@ export function AgentForm({
         )}
       </section>
 
-      {!standalone && (
-        <section className="space-y-2">
-          <div className="px-1">
-            <div className="flex items-center gap-2">
-              <Database className="text-muted" aria-hidden />
-              <h2 className="text-sm font-semibold text-foreground">Data access (catalogs)</h2>
-            </div>
-            <p className="mt-0.5 text-xs text-muted">
-              {catalogs.length === 0
-                ? "No catalogs ticked — this agent reads no data."
-                : `${catalogs.length} catalog${catalogs.length === 1 ? "" : "s"} selected.`}
-            </p>
-          </div>
-          {catalogError ? (
-            <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
-              {catalogError} (You can still create the agent with no data access.)
-            </p>
-          ) : availableCatalogs.length === 0 ? (
-            <p className="rounded-xl border border-border bg-background/40 px-4 py-3 text-xs text-muted">
-              No catalogs found in workspace {workspace}.
-            </p>
-          ) : (
-            <div className="divide-y divide-border rounded-xl border border-border bg-background/40">
-              {availableCatalogs.map((c) => {
-                const checked = catalogs.includes(c.id);
-                return (
-                  <div key={c.id} className="min-h-control-md px-4 py-2 transition-colors hover:bg-card-hover">
-                    <Checkbox
-                      checked={checked}
-                      onChange={(e) => setCatalogs((prev) => toggleItem(prev, c.id, e.target.checked))}
-                      label={
-                        <div>
-                          <div className="text-xs font-medium text-foreground">{c.name}</div>
-                          <div className="font-mono text-2xs text-muted">{c.id}</div>
-                        </div>
-                      }
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
+      {connectionsError && (
+        <p role="alert" className="px-1 text-xs text-danger">
+          {connectionsError}
+        </p>
       )}
+      {withParts.map(({ connection, title, prefix }) => (
+        <ConnectionParts
+          key={connection.id}
+          connection={connection}
+          title={title}
+          chosen={parts[prefix] ?? []}
+          onChange={(chosen) => setParts((all) => ({ ...all, [prefix]: chosen }))}
+        />
+      ))}
 
       <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
         {onCancel && (
@@ -282,7 +258,7 @@ export function AgentForm({
             Cancel
           </Button>
         )}
-        <Button type="submit" disabled={submitting || !instructions.trim() || (nameEditable && !name.trim())}>
+        <Button type="submit" disabled={submitting || !connectionsKnown || !instructions.trim() || (nameEditable && !name.trim())}>
           {submitting ? "Saving…" : submitLabel}
         </Button>
       </div>

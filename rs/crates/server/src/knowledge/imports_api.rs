@@ -5,6 +5,7 @@ use axum::{
     extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
 };
+use loamz_agents_integration::clean_path;
 use loamz_agents_stores::{ImportFile, ImportJob, NewImport};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
@@ -15,7 +16,7 @@ use super::{
 };
 use crate::{
     error::{Error, Result},
-    files::{Access, clean_path},
+    files::{VolumeName, VolumeReader},
     http::Routes,
     member::Member,
     state::Shared,
@@ -32,7 +33,10 @@ struct ImportPath {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct Import {
+    /// The connection the volume is in. Left out for a volume that this server keeps itself.
+    connection_id: Option<String>,
     volume: String,
+    /// A folder of the volume, or empty for all of it.
     path: String,
 }
 
@@ -54,6 +58,8 @@ struct Incomplete {
 #[derive(Serialize, ToSchema)]
 struct ImportView {
     id: String,
+    /// The connection the volume is in; none for a volume that this server keeps itself.
+    connection_id: Option<String>,
     volume: String,
     path: String,
     /// `running`, `done` or `failed`.
@@ -85,9 +91,11 @@ impl From<ImportJob> for ImportView {
             path: file.path,
             unread_pages: file.unread_pages,
         });
+        let source = VolumeName::parse(&job.volume);
         Self {
             id: job.id,
-            volume: job.volume,
+            connection_id: source.connection.map(str::to_owned),
+            volume: source.volume.to_owned(),
             path: job.path,
             state: job.state,
             total: job.total,
@@ -108,7 +116,7 @@ impl From<ImportJob> for ImportView {
 #[utoipa::path(post, path = "/api/v1/workspaces/{ws}/collections/{id}/import", operation_id = "collections_import", tag = "knowledge", params(CollectionPath), request_body = Import,
     summary = "Start indexing the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.",
     description = "At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. Files are read side by side, with the rights of the caller. One that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.",
-    responses((status = 202, description = "The import has started.", body = ImportView), (status = 404, description = "Collection or volume not found."), (status = 409, description = "The collection is already being imported into."), (status = 503, description = "Data is not reachable.")))]
+    responses((status = 202, description = "The import has started.", body = ImportView), (status = 404, description = "Collection or volume not found."), (status = 409, description = "The collection is already being imported into."), (status = 503, description = "The connection is not reachable.")))]
 async fn import(
     m: Member,
     Path(p): Path<CollectionPath>,
@@ -124,8 +132,9 @@ async fn import(
     if !clean_path(&req.volume) || req.volume.contains('/') {
         return Err(Error::Invalid("name a volume id".into()));
     }
+    let connection = req.connection_id.as_deref();
     // A conversation's folder is private; a collection is shared with the workspace.
-    if req.volume.starts_with(crate::code::CONVERSATION_PREFIX) {
+    if connection.is_none() && req.volume.starts_with(crate::code::CONVERSATION_PREFIX) {
         return Err(Error::Invalid(
             "a conversation's files cannot be imported".into(),
         ));
@@ -134,19 +143,19 @@ async fn import(
     if !prefix.is_empty() && !clean_path(prefix) {
         return Err(Error::Invalid("invalid folder path".into()));
     }
-    let files = app.platform.files().ok_or_else(|| {
-        Error::Invalid(
+    if connection.is_none() && app.files.is_none() {
+        return Err(Error::Invalid(
             "this server keeps no files to import; add the text of a document instead".into(),
-        )
-    })?;
-    let credential = app.platform.act_for(&m.caller).await?;
-    let access = Access {
-        workspace: &m.ws,
-        token: credential.token(),
-        catalogs: None,
-    };
-    let listed = match files.list(&access, &req.volume).await {
-        Err(Error::NotFound) => return Err(app.platform.volume_missing()),
+        ));
+    }
+    let volume = VolumeName {
+        connection,
+        volume: &req.volume,
+    }
+    .to_string();
+    let volumes = VolumeReader::for_person(&app, &m.ws, &m.caller);
+    let listed = match volumes.list(&volume).await {
+        Err(Error::NotFound) => return Err(volumes.not_found(&volume).await),
         listed => listed?,
     };
     let inside = |path: &str| {
@@ -173,7 +182,7 @@ async fn import(
         collection: &p.id,
         owner: &m.caller.subject,
         server: app.runtime.server(),
-        volume: &req.volume,
+        volume: &volume,
         path: prefix,
         files: &selected,
     };

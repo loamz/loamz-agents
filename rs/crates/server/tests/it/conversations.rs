@@ -247,7 +247,7 @@ async fn an_answer_is_stopped_and_what_was_written_stays() {
 }
 
 fn definition() -> Value {
-    json!({"name": "analyst", "instructions": "You answer questions about sales.", "tools": ["query"], "catalogs": ["c1"]})
+    json!({"name": "analyst", "instructions": "You answer questions about sales.", "tools": ["loamz-data.query"], "connections": {"loamz-data": ["c1"]}})
 }
 
 /// Publishes an agent of ana's.
@@ -288,7 +288,7 @@ async fn an_agent_with_the_data_tool_reads_as_the_person_inside_its_catalogs_and
     let finished = &r.events()[3].1;
     assert_eq!(
         (&finished["name"], &finished["ok"]),
-        (&json!("query"), &json!(true))
+        (&json!("loamz-data.query"), &json!(true))
     );
     assert!(finished["output"].as_str().expect("output").contains("42"));
     // Data was asked with the exchanged token of the person and narrowed to the agent's catalog.
@@ -301,12 +301,12 @@ async fn an_agent_with_the_data_tool_reads_as_the_person_inside_its_catalogs_and
     let first = s.requests.lock().expect("lock")[0].clone();
     assert_eq!(first.messages[0].text, "You answer questions about sales.");
     let offered: Vec<_> = first.tools.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(offered, ["query"]);
+    assert_eq!(offered, ["loamz-data.query"]);
     // The conversation keeps the call and its answer, in order, but not the instructions.
     let kept = s.read(&chat, &bob).await;
     let roles: Vec<_> = said(&kept).into_iter().map(|(role, ..)| role).collect();
     assert_eq!(roles, ["user", "assistant", "tool", "assistant"]);
-    assert_eq!(kept["messages"][1]["calls"][0]["name"], "query");
+    assert_eq!(kept["messages"][1]["calls"][0]["name"], "loamz-data.query");
     assert_eq!(kept["messages"][2]["call_id"], "call_1");
 }
 
@@ -314,7 +314,7 @@ async fn an_agent_with_the_data_tool_reads_as_the_person_inside_its_catalogs_and
 async fn an_agent_with_no_catalogs_is_narrowed_to_nothing() {
     let s = server_with(None, Mode::QueriesThenSays).await;
     let mut none = definition();
-    none["catalogs"] = json!([]);
+    none["connections"] = json!({});
     let agent = published(&s, none).await;
     s.ask(W, &token("bob"), &agent, "go").await;
     let seen = s.seen.lock().expect("lock").clone();

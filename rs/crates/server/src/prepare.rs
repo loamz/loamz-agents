@@ -1,24 +1,28 @@
-//! Getting a run ready, for a conversation and for a workflow step alike: what an agent version says, plus who it acts as, becomes
-//! the instructions the model is given and the tools it may call. Nothing else builds either.
+//! Makes an agent ready for a turn: what its version says, and as whom it acts, becomes the instructions the model is given and the
+//! tools it may call. A conversation, a workflow's step and an always-on agent are made ready here, and nowhere else.
 
 use std::sync::Arc;
 
+use loamz_agents_integration::ActingAs;
 use loamz_agents_kernel::Tool;
-use loamz_agents_stores::{AgentVersion, SkillRef};
+use loamz_agents_stores::{AgentVersion, ConnectionParts, SkillRef};
 
-use crate::{auth::Caller, code::Session, error::Result, state::Shared};
+use crate::{
+    code::{FileRun, Session},
+    error::Result,
+    state::Shared,
+    tools::{self, Turn},
+};
 
-/// What an agent says it is: its instructions, tools, catalogs, knowledge and skills.
+/// What an agent says it is.
 #[derive(Default)]
 pub(crate) struct AgentSpec {
-    /// None for the plain assistant, which has no instructions of its own.
-    pub instructions: Option<String>,
+    pub instructions: Option<String>, // None for the plain assistant
     pub tools: Vec<String>,
-    pub catalogs: Vec<String>,
+    pub connections: ConnectionParts, // What it may use of each connection
     pub knowledge: Vec<String>,
     pub skills: Vec<SkillRef>,
-    /// The tool that loads a skill the person switched on in the marketplace (the plain assistant only).
-    pub switched_skills: Option<Arc<dyn Tool>>,
+    pub switched_skills: Option<Arc<dyn Tool>>, // Loads what the person switched on in the marketplace: the plain assistant only
 }
 
 impl AgentSpec {
@@ -26,7 +30,7 @@ impl AgentSpec {
         Self {
             instructions: Some(version.instructions),
             tools: version.tools,
-            catalogs: version.catalogs,
+            connections: version.connections,
             knowledge: version.knowledge,
             skills: version.skills,
             switched_skills: None,
@@ -34,22 +38,12 @@ impl AgentSpec {
     }
 }
 
-/// As whom the run acts.
-pub(crate) enum Acting<'a> {
-    /// A person who is talking to the agent: tools read as them.
-    Person(&'a Caller),
-    /// A workflow step or an always-on agent: nobody is there. It reads as the workspace's workflow identity, and only in a version an
-    /// admin approved (`approved`); otherwise it has neither tools nor skills.
-    Service { approved: bool },
-}
-
-/// Where the run happens.
+/// Where a turn happens, and as whom.
 pub(crate) struct Scope<'a> {
     pub workspace: &'a str,
-    pub acting: Acting<'a>,
-    /// The code interpreter the run uses.
+    pub acting: Option<ActingAs>, // None for an agent that works by itself in a version no admin approved: it has no tools and no skills
     pub session: &'a Session,
-    pub file_run: Option<Arc<crate::code::FileRun>>,
+    pub file_run: Option<Arc<FileRun>>,
 }
 
 pub(crate) struct Prepared {
@@ -58,58 +52,28 @@ pub(crate) struct Prepared {
 }
 
 pub(crate) async fn prepare(app: &Shared, spec: AgentSpec, scope: &Scope<'_>) -> Result<Prepared> {
-    let AgentSpec {
-        mut instructions,
-        tools: names,
-        catalogs,
-        knowledge,
-        skills,
-        switched_skills,
-    } = spec;
-    let (credential, skills_allowed) = match scope.acting {
-        Acting::Person(caller) => {
-            let credential = if names.is_empty() {
-                None
-            } else {
-                Some(app.platform.act_for(caller).await?)
-            };
-            (credential, true)
-        }
-        Acting::Service { approved } => {
-            let credential = if approved && !(names.is_empty() && skills.is_empty()) {
-                app.platform.act_for_workflow(scope.workspace).await?
-            } else {
-                None
-            };
-            let allowed = credential.is_some();
-            (credential, allowed)
-        }
+    let mut instructions = spec.instructions;
+    let Some(acting) = &scope.acting else {
+        return Ok(Prepared {
+            instructions,
+            tools: Vec::new(),
+        });
     };
-    let mut tools = match credential {
-        Some(credential) => {
-            crate::tools::assemble(
-                app,
-                &crate::platform::Scope {
-                    workspace: scope.workspace,
-                    credential: &credential,
-                    catalogs: &catalogs,
-                    file_run: scope.file_run.clone(),
-                },
-                &names,
-                &knowledge,
-                scope.session,
-            )
-            .await?
-        }
-        None => vec![],
+
+    let turn = Turn {
+        workspace: scope.workspace,
+        acting,
+        parts: &spec.connections,
+        collections: &spec.knowledge,
+        session: scope.session,
+        file_run: scope.file_run.clone(),
     };
-    tools.extend(switched_skills);
-    if skills_allowed
-        && let Some(text) = &mut instructions
-        && let Some(tool) =
-            crate::skills::for_run(&app.skills, scope.workspace, &skills, text).await?
-    {
-        tools.push(tool);
+    let mut tools = tools::for_turn(app, &turn, &spec.tools).await?;
+    tools.extend(spec.switched_skills);
+
+    if let Some(text) = &mut instructions {
+        let skills = crate::skills::for_run(&app.skills, scope.workspace, &spec.skills, text);
+        tools.extend(skills.await?);
     }
     Ok(Prepared {
         instructions,

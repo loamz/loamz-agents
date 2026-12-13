@@ -43,7 +43,7 @@ export default function NewAgentPage() {
           name: values.name,
           instructions: values.instructions,
           tools: values.tools,
-          catalogs: values.catalogs,
+          connections: values.connections,
           knowledge: values.knowledge,
           skills: values.skills,
         },
@@ -78,7 +78,7 @@ export default function NewAgentPage() {
               name: marketTemplate ? (marketTemplate.agent_name || marketTemplate.name) : (template?.name ?? ""),
               instructions: marketTemplate ? marketTemplate.instructions : (template?.instructions ?? ""),
               tools: [],
-              catalogs: [],
+              connections: {},
               knowledge: [],
               skills: [],
             }}

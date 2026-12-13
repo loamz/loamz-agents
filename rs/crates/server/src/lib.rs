@@ -6,19 +6,17 @@ pub mod audit;
 pub mod auth;
 pub mod budget;
 pub mod code;
+pub mod connections;
 pub mod console;
 pub mod erase;
 pub mod error;
 pub mod events;
 pub mod files;
 pub mod http;
-pub mod identity;
 pub mod knowledge;
 pub mod marketplace;
-pub mod mcp;
 pub mod member;
 pub mod openapi;
-pub mod platform;
 mod prepare;
 pub mod sessions;
 pub mod settings;
@@ -51,11 +49,10 @@ pub fn routes() -> Routes {
         .merge(spaces::routes())
         .merge(skills::routes())
         .merge(erase::routes())
-        .merge(identity::routes())
         .merge(topics::routes())
         .merge(triggers::routes())
         .merge(knowledge::routes())
-        .merge(mcp::routes())
+        .merge(connections::routes())
         .merge(marketplace::routes())
         .merge(voice::routes())
 }

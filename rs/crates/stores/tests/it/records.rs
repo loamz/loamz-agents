@@ -11,17 +11,17 @@
 )]
 
 use crate::db;
-use loamz_agents_stores::{Agents, Audit, NewVersion, Saved};
+use loamz_agents_stores::{Agents, Audit, ConnectionParts, NewVersion, Saved};
 
 fn definition<'a>(
     instructions: &'a str,
     tools: &'a [String],
-    catalogs: &'a [String],
+    connections: &'a ConnectionParts,
 ) -> NewVersion<'a> {
     NewVersion {
         instructions,
         tools,
-        catalogs,
+        connections,
         knowledge: &[],
         skills: &[],
     }
@@ -30,8 +30,8 @@ fn definition<'a>(
 #[tokio::test]
 async fn an_agent_has_versions_that_never_change_and_one_is_published() {
     let agents = Agents::new(db().await);
-    let none: Vec<String> = vec![];
-    let tools = vec!["query".to_owned()];
+    let none = ConnectionParts::new();
+    let tools = vec!["loamz-data.query".to_owned()];
     let Saved::Done(agent) = agents
         .create("w1", "ana", "analyst", &definition("v1", &tools, &none))
         .await
@@ -80,21 +80,21 @@ async fn an_agent_has_versions_that_never_change_and_one_is_published() {
 #[tokio::test]
 async fn a_name_is_taken_once_per_workspace_and_agents_do_not_cross_workspaces() {
     let agents = Agents::new(db().await);
-    let none: Vec<String> = vec![];
+    let none = ConnectionParts::new();
     let made = agents
-        .create("w1", "ana", "analyst", &definition("x", &none, &none))
+        .create("w1", "ana", "analyst", &definition("x", &[], &none))
         .await
         .expect("create");
     assert!(matches!(made, Saved::Done(_)));
     assert_eq!(
         agents
-            .create("w1", "bob", "analyst", &definition("x", &none, &none))
+            .create("w1", "bob", "analyst", &definition("x", &[], &none))
             .await
             .expect("create"),
         Saved::NameTaken
     );
     let Saved::Done(other) = agents
-        .create("w2", "bob", "analyst", &definition("x", &none, &none))
+        .create("w2", "bob", "analyst", &definition("x", &[], &none))
         .await
         .expect("create")
     else {
@@ -110,16 +110,16 @@ async fn a_name_is_taken_once_per_workspace_and_agents_do_not_cross_workspaces()
 async fn every_change_is_in_the_audit_chain_and_a_changed_entry_shows() {
     let database = db().await;
     let (agents, audit) = (Agents::new(database.clone()), Audit::new(database.clone()));
-    let none: Vec<String> = vec![];
+    let none = ConnectionParts::new();
     let Saved::Done(agent) = agents
-        .create("w1", "ana", "a", &definition("x", &none, &none))
+        .create("w1", "ana", "a", &definition("x", &[], &none))
         .await
         .expect("create")
     else {
         panic!("taken")
     };
     agents
-        .add_version(&agent, &definition("y", &none, &none), "ana")
+        .add_version(&agent, &definition("y", &[], &none), "ana")
         .await
         .expect("v2");
     agents.publish(&agent, 2, "ana").await.expect("publish");

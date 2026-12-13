@@ -27,15 +27,11 @@ const MAX_HISTORY_BYTES: usize = 30 * 1024 * 1024;
 const MAX_FILE_TEXT: usize = 100_000;
 
 pub(super) async fn bytes(app: &Shared, ws: &str, session: &str, path: &str) -> Result<Vec<u8>> {
-    let files = app
-        .platform
-        .uploads()
-        .ok_or_else(|| Error::Invalid("this server keeps no uploaded files".into()))?;
+    let files = app.files.as_ref();
+    let files =
+        files.ok_or_else(|| Error::Invalid("this server keeps no uploaded files".into()))?;
     let volume = format!("{}{session}", crate::code::CONVERSATION_PREFIX);
-    let (ws, path) = (ws.to_owned(), path.to_owned());
-    files
-        .off(move |f| f.read_now(&ws, &volume, &path, MAX_FILE_BYTES))
-        .await
+    files.read(ws, &volume, path, MAX_FILE_BYTES).await
 }
 
 fn clip(text: &str) -> String {

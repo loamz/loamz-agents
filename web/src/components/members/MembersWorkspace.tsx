@@ -17,7 +17,7 @@ import { formatProblem, formatTime, type MemberView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 
 export function MembersWorkspace() {
-  const { workspace, serverMe, isWorkspaceAdmin } = useAuth();
+  const { workspace, isWorkspaceAdmin } = useAuth();
   const api = useAgentsApi();
 
   const [members, setMembers] = useState<MemberView[]>([]);
@@ -41,7 +41,7 @@ export function MembersWorkspace() {
   }, [api, workspace]);
 
   useEffect(() => {
-    if (!api || !serverMe?.standalone || !isWorkspaceAdmin) return;
+    if (!api || !isWorkspaceAdmin) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -56,16 +56,16 @@ export function MembersWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [api, workspace, serverMe?.standalone, isWorkspaceAdmin]);
+  }, [api, workspace, isWorkspaceAdmin]);
 
-  if (!serverMe?.standalone || !isWorkspaceAdmin) {
+  if (!isWorkspaceAdmin) {
     return (
       <div className="flex h-full flex-col overflow-hidden">
         <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
           <h1 className="text-sm font-semibold text-foreground">Members</h1>
         </header>
         <div className="p-6 text-sm text-muted">
-          Workspace membership is managed in standalone mode by workspace admins.
+          Members are managed by the admins of the workspace.
         </div>
       </div>
     );

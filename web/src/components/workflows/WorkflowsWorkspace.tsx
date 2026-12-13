@@ -37,7 +37,7 @@ import {
   type WorkflowView,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
-import { DataAccessPanel } from "./DataAccessPanel";
+import { ToolAccessPanel } from "./ToolAccessPanel";
 import { RunsTab } from "./RunsTab";
 import { TriggersTab } from "./TriggersTab";
 import { VersionsTab } from "./VersionsTab";
@@ -51,9 +51,8 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
   const tabParam = searchParams.get("tab") as DetailTab | null;
   const runParam = searchParams.get("run");
 
-  const { workspace, serverMe, isWorkspaceAdmin } = useAuth();
+  const { workspace, isWorkspaceAdmin } = useAuth();
   const api = useAgentsApi();
-  const standalone = Boolean(serverMe?.standalone);
 
   const tab: DetailTab =
     tabParam && ["steps", "runs", "triggers", "versions"].includes(tabParam) ? tabParam : "steps";
@@ -315,23 +314,23 @@ function WorkflowDetailView({ workflowId }: { workflowId: string }) {
             agents={agents}
           />
 
-          {isWorkspaceAdmin && !standalone && (
+          {isWorkspaceAdmin && (
             <Section
               title="Tool and data access"
-              description="Until a version is approved, its agents answer without tools or knowledge. Once approved, whoever can start the workflow can make its agents read what the workspace identity was granted."
+              description="Until a version is approved, its agents answer without tools or knowledge. Once approved, whoever can start the workflow can make its agents use them, with the secrets of the workspace's connections."
             >
               <div className="space-y-4">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-muted">
                   <ShieldCheck className="size-4" />
                   <span>Approval status</span>
                 </div>
-                <DataAccessPanel
+                <ToolAccessPanel
                   workflowId={detail.id}
                   version={detail.published_version || detail.latest_version}
                   running
                 />
                 {detail.published_version > 0 && detail.latest_version > detail.published_version && (
-                  <DataAccessPanel workflowId={detail.id} version={detail.latest_version} running={false} />
+                  <ToolAccessPanel workflowId={detail.id} version={detail.latest_version} running={false} />
                 )}
               </div>
             </Section>

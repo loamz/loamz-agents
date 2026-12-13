@@ -1,20 +1,19 @@
 //! The tool that lets an agent search the collections it was given.
 
-use std::sync::Arc;
-
 use super::{
     api::PassageView,
-    service::{KnowledgeApi, SearchAccess, label},
+    service::{KnowledgeApi, label},
 };
-use crate::files::{Access, Files, MAX_FILE_BYTES, media_type};
+use crate::files::{MAX_FILE_BYTES, VolumeReader, media_type};
+
+pub(crate) const NAME: &str = "search_knowledge";
+pub(crate) const DESCRIPTION: &str = "Finds relevant passages in the agent’s collections.";
 
 #[derive(Clone)]
 pub(crate) struct SearchTool {
     pub api: KnowledgeApi,
-    pub files: Option<Arc<dyn Files>>,
-    pub token: String,
+    pub volumes: VolumeReader, // With the rights of whom the agent acts as
     pub workspace: String,
-    pub catalogs: Vec<String>,
     pub collections: Vec<String>,
 }
 
@@ -22,7 +21,7 @@ pub(crate) struct SearchTool {
 impl loamz_agents_kernel::Tool for SearchTool {
     fn spec(&self) -> loamz_agents_kernel::ToolSpec {
         loamz_agents_kernel::ToolSpec {
-            name: "search_knowledge".into(),
+            name: NAME.into(),
             description:
                 "Find passages and their sources in the collections this agent can search.".into(),
             parameters: serde_json::json!({
@@ -48,17 +47,11 @@ impl loamz_agents_kernel::Tool for SearchTool {
             .as_str()
             .and_then(|q| label(q, 4096).ok())
             .ok_or_else(|| ToolError::Failed("provide a question of up to 4096 bytes".into()))?;
-        let access = SearchAccess {
-            files: self.files.as_deref(),
-            token: &self.token,
-            workspace: &self.workspace,
-            catalogs: Some(&self.catalogs),
-        };
         let mut hits = Vec::new();
         for id in &self.collections {
             hits.extend(
                 self.api
-                    .search(&access, id, question, 5)
+                    .search(&self.workspace, &self.volumes, id, question, 5)
                     .await
                     .map_err(|_| ToolError::Failed("knowledge search did not finish".into()))?,
             );
@@ -115,12 +108,6 @@ impl loamz_agents_kernel::Tool for PageTool {
         let failed = || ToolError::Failed("the original could not be opened".into());
         let search = &self.0;
         let none = || ToolError::Failed("there is no original file to open for that source".into());
-        let files = search.files.as_ref().ok_or_else(none)?;
-        let access = Access {
-            workspace: &search.workspace,
-            token: &search.token,
-            catalogs: Some(&search.catalogs),
-        };
         for id in &search.collections {
             let documents = search
                 .api
@@ -133,15 +120,11 @@ impl loamz_agents_kernel::Tool for PageTool {
                 .filter(|d| d.source == source && !d.volume.is_empty());
             for document in found {
                 // Reading asks the file's owner again whether this person may still see it.
-                let data = match files
-                    .read(
-                        &access,
-                        &document.volume,
-                        &document.file_path,
-                        MAX_FILE_BYTES,
-                    )
-                    .await
-                {
+                let original =
+                    search
+                        .volumes
+                        .read(&document.volume, &document.file_path, MAX_FILE_BYTES);
+                let data = match original.await {
                     Ok(data) => data,
                     Err(crate::error::Error::NotFound) => continue,
                     Err(_) => return Err(failed()),

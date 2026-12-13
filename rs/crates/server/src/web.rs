@@ -1,6 +1,5 @@
 //! Operator-gated, credential-free public fetch, and a separately configured search provider.
 
-mod exa;
 mod fetch;
 
 use std::{sync::Arc, time::Duration};
@@ -10,10 +9,8 @@ use loamz_agents_kernel::{Tool, ToolError, ToolSpec, web::SearchProvider};
 use reqwest::Url;
 use serde_json::{Value, json};
 
-pub use exa::Exa;
-
 const TIMEOUT: Duration = Duration::from_secs(10);
-const RESPONSE_LIMIT: usize = 512 << 10;
+const MAX_PAGE_BYTES: usize = 512 << 10;
 
 pub const TOOLS: [(&str, &str); 2] = [
     ("web_fetch", "Reads a public web page as text."),
@@ -107,33 +104,6 @@ impl Tool for Search {
             .map_err(|e| ToolError::Failed(e.to_string()))?;
         Ok(json!({"results": results}).to_string().into())
     }
-}
-
-#[derive(Debug, PartialEq, Eq)]
-enum BodyError {
-    TooLarge,
-    Unavailable,
-}
-
-async fn body(mut response: reqwest::Response) -> Result<Vec<u8>, BodyError> {
-    if response
-        .content_length()
-        .is_some_and(|size| size > RESPONSE_LIMIT as u64)
-    {
-        return Err(BodyError::TooLarge);
-    }
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| BodyError::Unavailable)? {
-        if bytes.len() + chunk.len() > RESPONSE_LIMIT {
-            return Err(BodyError::TooLarge);
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    Ok(bytes)
-}
-
-fn plain_chars(text: &str, max: usize) -> String {
-    text.chars().filter(|c| !c.is_control()).take(max).collect()
 }
 
 fn credentials(url: &Url) -> bool {

@@ -1,10 +1,9 @@
-//! Who the caller is, and — on a server that runs without Loamz Data — its own workspaces and their members. With Data, workspaces and
-//! members are Data's, and the routes here that would change them answer "not found".
+//! Who the caller is, the workspaces of this server and who belongs to them.
 
 use axum::{
     Json,
     body::Bytes,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
 };
 use loamz_agents_stores::{Directory, Membered, Space};
@@ -15,14 +14,40 @@ use crate::{
     auth::Caller,
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
-    member::Member,
-    member::Standing,
-    platform::Workspaces,
+    member::{Member, Standing},
     state::Shared,
 };
 
 const MAX_NAME: usize = 80;
 const MAX_SUBJECT: usize = 128;
+
+/// The workspaces this server keeps.
+pub struct Workspaces {
+    pub directory: Directory,
+    pub admins: Vec<String>, // The subjects of the installation's admins: they create workspaces
+}
+
+impl Workspaces {
+    /// What a person is in a workspace; `None` when they do not belong to it.
+    pub async fn standing(&self, workspace: &str, subject: &str) -> Result<Option<Standing>> {
+        let role = self.directory.role(workspace, subject).await?;
+        Ok(role.as_deref().and_then(Standing::parse))
+    }
+
+    fn is_run_by(&self, caller: &Caller) -> bool {
+        self.admins.contains(&caller.subject)
+    }
+
+    /// The members of a workspace, for its admins and for the installation's, who can give a workspace back an admin.
+    async fn managed_by(&self, caller: &Caller, workspace: &str) -> Result<&Directory> {
+        let standing = self.standing(workspace, &caller.subject).await?;
+        if standing == Some(Standing::Admin) || self.is_run_by(caller) {
+            Ok(&self.directory)
+        } else {
+            Err(Error::NotFound)
+        }
+    }
+}
 
 #[derive(IntoParams)]
 #[into_params(parameter_in = Path)]
@@ -40,13 +65,21 @@ struct SpaceMemberPath {
     subject: String,
 }
 
+/// Both together: only the workspaces that are connected to this system.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+struct ConnectedTo {
+    /// The kind of the connection, such as `loamz-data`.
+    connected_kind: Option<String>,
+    /// Its address: for `loamz-data`, the id of a workspace there.
+    connected_address: Option<String>,
+}
+
 #[derive(Serialize, ToSchema)]
 struct Me {
     /// Who the caller is: what a member is added by.
     subject: String,
     name: String,
-    /// Whether the server has its own workspaces (no Loamz Data).
-    standalone: bool,
     /// Whether the caller may create workspaces here.
     may_create_workspaces: bool,
 }
@@ -97,25 +130,6 @@ fn view(space: Space, role: String) -> SpaceView {
     }
 }
 
-fn local(app: &Shared) -> Result<&Workspaces> {
-    app.platform.own_workspaces().ok_or(Error::NotFound)
-}
-
-fn installation_admin(local: &Workspaces, caller: &Caller) -> bool {
-    local.admins.contains(&caller.subject)
-}
-
-/// May change who is in the workspace: its admins, and the installation's (who can give a workspace back an admin).
-async fn manages<'a>(local: &'a Workspaces, caller: &Caller, ws: &str) -> Result<&'a Directory> {
-    let role = local.directory.role(ws, &caller.subject).await?;
-    let admin = role.as_deref().and_then(Standing::parse) == Some(Standing::Admin);
-    if admin || installation_admin(local, caller) {
-        Ok(&local.directory)
-    } else {
-        Err(Error::NotFound)
-    }
-}
-
 fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body)
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
@@ -137,28 +151,30 @@ fn changed(outcome: &Membered) -> Result<StatusCode> {
     responses((status = 200, description = "The caller.", body = Me), Unauthorized)
 )]
 async fn me(State(app): State<Shared>, caller: Caller) -> Json<Me> {
-    let own = app.platform.own_workspaces();
     Json(Me {
-        standalone: own.is_some(),
-        may_create_workspaces: own.is_some_and(|w| installation_admin(w, &caller)),
+        may_create_workspaces: app.workspaces.is_run_by(&caller),
         subject: caller.subject,
         name: caller.name,
     })
 }
 
 #[utoipa::path(
-    get, path = "/api/v1/workspaces", operation_id = "workspaces_list", tag = "workspaces",
-    summary = "The caller's workspaces (a server without Loamz Data).",
-    responses((status = 200, description = "The workspaces.", body = SpaceList), Unauthorized, (status = 404, description = "This server's workspaces are Loamz Data's.", body = Problem, content_type = "application/problem+json"))
+    get, path = "/api/v1/workspaces", operation_id = "workspaces_list", tag = "workspaces", params(ConnectedTo),
+    summary = "The caller's workspaces.",
+    responses((status = 200, description = "The workspaces.", body = SpaceList), Unauthorized)
 )]
-async fn list(State(app): State<Shared>, caller: Caller) -> Result<Json<SpaceList>> {
-    let items = local(&app)?
-        .directory
-        .of(&caller.subject)
-        .await?
-        .into_iter()
-        .map(|(s, role)| view(s, role))
-        .collect();
+async fn list(
+    State(app): State<Shared>,
+    caller: Caller,
+    Query(only): Query<ConnectedTo>,
+) -> Result<Json<SpaceList>> {
+    let mut spaces = app.workspaces.directory.of(&caller.subject).await?;
+    if let (Some(kind), Some(address)) = (&only.connected_kind, &only.connected_address) {
+        let connections = &app.connections.store;
+        let connected = connections.workspaces_connected_to(kind, address).await?;
+        spaces.retain(|(space, _)| connected.contains(&space.id));
+    }
+    let items = spaces.into_iter().map(|(s, role)| view(s, role)).collect();
     Ok(Json(SpaceList { items }))
 }
 
@@ -169,7 +185,6 @@ async fn list(State(app): State<Shared>, caller: Caller) -> Result<Json<SpaceLis
         (status = 201, description = "The workspace.", body = SpaceView),
         (status = 400, description = "The name is not valid, or the caller may not create workspaces.", body = Problem, content_type = "application/problem+json"),
         Unauthorized,
-        (status = 404, description = "This server's workspaces are Loamz Data's.", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The name is taken.", body = Problem, content_type = "application/problem+json")
     )
 )]
@@ -178,8 +193,7 @@ async fn create(
     caller: Caller,
     body: Bytes,
 ) -> Result<(StatusCode, Json<SpaceView>)> {
-    let local = local(&app)?;
-    if !installation_admin(local, &caller) {
+    if !app.workspaces.is_run_by(&caller) {
         return Err(Error::Invalid(
             "only an admin of this installation creates workspaces".into(),
         ));
@@ -191,9 +205,8 @@ async fn create(
             "a name is 1 to {MAX_NAME} characters"
         )));
     }
-    let space = local
-        .directory
-        .create(name, &caller.subject)
+    let space = app.workspaces.directory.create(name, &caller.subject);
+    let space = space
         .await?
         .ok_or_else(|| Error::Conflict(format!("a workspace named {name} exists")))?;
     Ok((StatusCode::CREATED, Json(view(space, "admin".into()))))
@@ -201,7 +214,7 @@ async fn create(
 
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}", operation_id = "workspaces_get", tag = "workspaces", params(SpacePath),
-    summary = "One workspace and the caller's role in it (a server without Loamz Data).",
+    summary = "One workspace and the caller's role in it.",
     responses((status = 200, description = "The workspace.", body = SpaceView), Unauthorized, (status = 404, description = "The caller is not in it.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn get(
@@ -209,7 +222,7 @@ async fn get(
     caller: Caller,
     Path(ws): Path<String>,
 ) -> Result<Json<SpaceView>> {
-    let directory = &local(&app)?.directory;
+    let directory = &app.workspaces.directory;
     let role = directory
         .role(&ws, &caller.subject)
         .await?
@@ -226,7 +239,7 @@ struct StandingView {
 
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/standing", operation_id = "workspaces_standing", tag = "workspaces", params(SpacePath),
-    summary = "What the caller is in the workspace, with or without Loamz Data.",
+    summary = "What the caller is in the workspace.",
     responses((status = 200, description = "The caller's role.", body = StandingView), Unauthorized, (status = 404, description = "The caller is not in it.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn standing(m: Member) -> Json<StandingView> {
@@ -245,7 +258,7 @@ async fn members(
     caller: Caller,
     Path(ws): Path<String>,
 ) -> Result<Json<MemberList>> {
-    let directory = manages(local(&app)?, &caller, &ws).await?;
+    let directory = app.workspaces.managed_by(&caller, &ws).await?;
     let items = directory
         .members(&ws)
         .await?
@@ -276,7 +289,7 @@ async fn set_member(
     Path((ws, subject)): Path<(String, String)>,
     body: Bytes,
 ) -> Result<StatusCode> {
-    let directory = manages(local(&app)?, &caller, &ws).await?;
+    let directory = app.workspaces.managed_by(&caller, &ws).await?;
     let req: MemberRole = parse(&body)?;
     if Standing::parse(&req.role).is_none() {
         return Err(Error::Invalid("a role is admin, member or viewer".into()));
@@ -306,7 +319,7 @@ async fn remove_member(
     caller: Caller,
     Path((ws, subject)): Path<(String, String)>,
 ) -> Result<StatusCode> {
-    let directory = manages(local(&app)?, &caller, &ws).await?;
+    let directory = app.workspaces.managed_by(&caller, &ws).await?;
     changed(&directory.remove(&ws, &subject, &caller.subject).await?)
 }
 

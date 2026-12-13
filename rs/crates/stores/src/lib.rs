@@ -12,29 +12,30 @@ mod directory;
 mod erase;
 mod events;
 mod feed;
-mod identities;
 mod imports;
 mod installs;
 mod knowledge;
 mod sessions;
 mod skills;
 mod tasks;
+mod tool_approvals;
 mod triggers;
 mod workflows;
 
-pub use agents::{Agent, AgentVersion, Agents, NewVersion, Saved};
+pub use agents::{Agent, AgentVersion, Agents, ConnectionParts, NewVersion, Saved};
 pub use approvals::{
     ApprovalDecision, Approvals, DecisionResult, PendingApproval, RequestedCall, WaitingStep,
 };
 pub use audit::{Audit, Entry};
 pub use budgets::{Budgets, Usage as BudgetUsage, Window as BudgetWindow};
-pub use connections::{Connection, Connections, NewConnection};
+pub use connections::{
+    Connection, ConnectionCreated, ConnectionDeleted, Connections, NewConnection,
+};
 pub use db::{Db, DbError};
 pub use directory::{Directory, Membered, Space, SpaceMember};
 pub use erase::{ERASED, Erased, Eraser, Erasure};
 pub use events::{Events, MAX_BODY, NewEvent, PublishResult};
-pub use feed::{Feed, Item};
-pub use identities::Identities;
+pub use feed::{Feed, FeedConnection, FeedPage, Item};
 pub use imports::{
     FileOutcome, ImportFile, ImportJob, Imports, Incomplete, LeftOut, NewImport, Report,
 };
@@ -46,5 +47,6 @@ pub use sessions::{
 };
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use tasks::{NewTask, Tasks};
+pub use tool_approvals::ToolApprovals;
 pub use triggers::{NewTrigger, Trigger, TriggerTarget, Triggers, When};
 pub use workflows::{Run, StepRow, Workflow, WorkflowVersion, Workflows};

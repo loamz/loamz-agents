@@ -1,9 +1,8 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
-use async_trait::async_trait;
-use axum::{Json, Router, http::StatusCode, routing::get};
 use loamz_sandbox::Session;
+use serde_json::json;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Default)]
@@ -47,53 +46,32 @@ impl CodeRunner for Runner {
     }
 }
 
-async fn data_fixture(
-    revoke: Arc<AtomicBool>,
-    bytes: Vec<u8>,
-) -> (Arc<Data>, tokio::task::JoinHandle<()>) {
-    use crate::platform::data::Exchange;
-    let router = Router::new()
-        .route(
-            "/runs/approved",
-            get(move || {
-                let revoke = revoke.clone();
-                async move {
-                    if revoke.load(Ordering::SeqCst) {
-                        (StatusCode::NOT_FOUND, Json(Value::Null))
-                    } else {
-                        (
-                            StatusCode::OK,
-                            Json(json!({"result_access":"available","state":"succeeded"})),
-                        )
-                    }
-                }
-            }),
-        )
-        .route(
-            "/runs/approved/result",
-            get(move |headers: axum::http::HeaderMap| {
-                let bytes = bytes.clone();
-                async move {
-                    assert_eq!(headers["authorization"], "Bearer scoped");
-                    assert_eq!(headers["x-loamz-catalogs"], "taxi");
-                    assert_eq!(headers["accept"], ARROW_STREAM);
-                    ([("content-type", ARROW_STREAM)], bytes)
-                }
-            }),
-        );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let data = Data::new(
-        &format!("http://{addr}"),
-        "",
-        Exchange {
-            endpoint: String::new(),
-            client_id: String::new(),
-            client_secret: String::new(),
-        },
-    );
-    (Arc::new(data), server)
+/// A result that may be seen until it is taken back.
+struct Governed {
+    content: Vec<u8>,
+    revoked: Arc<AtomicBool>,
+}
+
+#[async_trait]
+impl GovernedFile for Governed {
+    fn extension(&self) -> &'static str {
+        "arrow"
+    }
+
+    fn size(&self) -> usize {
+        self.content.len()
+    }
+
+    async fn content(&self) -> Result<Vec<u8>, ToolError> {
+        Ok(self.content.clone())
+    }
+
+    async fn check_access(&self) -> Result<(), ToolError> {
+        if self.revoked.load(Ordering::SeqCst) {
+            return Err(ToolError::Failed("it is no longer available".into()));
+        }
+        Ok(())
+    }
 }
 
 #[tokio::test]
@@ -109,32 +87,16 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
     let call = || tool.call("op", json!({"code":"print('hello')"}));
     assert!(call().await.unwrap().output.text.contains("conversation"));
 
-    // An Arrow stream's framing: a message's continuation marker, then the end-of-stream marker.
-    let bytes = [[0xff; 4], [0; 4], [0xff; 4], [0; 4]].concat();
-    assert!(validate(&bytes[..12]).is_err(), "a cut stream is refused");
-    let size = bytes.len();
-    let (data, server) = data_fixture(runner.revoke.clone(), bytes).await;
-    let result =
-        json!({"columns":[{"name":"fare","type":"Float64"}],"export":{"bytes": size,"rows":0}});
-    let receipt = run
-        .deliver(
-            &mut *run.lock().await,
-            Source {
-                data,
-                token: "scoped".into(),
-                catalogs: vec!["taxi".into()],
-                path: "/runs/approved".into(),
-            },
-            &result,
-        )
-        .await
-        .unwrap();
-    let receipt_json: Value = serde_json::from_str(&receipt).unwrap();
-    assert_eq!(receipt_json.as_object().unwrap().len(), 3);
-    assert_eq!(run.lock().await.used, size + receipt.len());
-    let filename = Path::new(receipt_json["path"].as_str().unwrap())
-        .file_name()
-        .unwrap();
+    let size = 16;
+    let governed = Governed {
+        content: vec![0xff; size],
+        revoked: runner.revoke.clone(),
+    };
+    let path = run.deliver(Box::new(governed)).await.unwrap();
+    assert_eq!(Path::new(&path).parent(), Some(Path::new("/workspace")));
+    run.charge(4).await.unwrap();
+    assert_eq!(run.lock().await.used, size + 4);
+    let filename = Path::new(&path).file_name().unwrap();
     let folder = run.root.join(&run.id);
     assert_eq!(
         fs::metadata(folder.join(filename)).unwrap().len(),
@@ -171,7 +133,6 @@ async fn file_run_switches_interpreters_and_discards_output_after_revocation() {
     assert!(runner.closed.lock().unwrap().contains(&leftover.id));
     drop(reopened);
     fs::remove_dir_all(shared).unwrap();
-    server.abort();
 }
 
 #[tokio::test]

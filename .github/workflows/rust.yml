@@ -41,15 +41,17 @@ jobs:
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Build the server OpenAPI binary
-        run: cargo build --locked -p loamz-agents-server
+      - name: Build the program
+        run: cargo build --locked -p loamz-agents
       - name: Committed OpenAPI is generated
         working-directory: .
         run: ./rs/target/debug/loamz-agents openapi | cmp - specs/agents/v1/openapi.yaml
       - name: Test on SQLite
         run: cargo test --workspace --locked
       - name: The production feature set (PostgreSQL only, no SQLite code) compiles
-        run: cargo check --locked -p loamz-agents-server --no-default-features --features postgres
+        run: cargo check --locked -p loamz-agents --no-default-features --features postgres,add-ons
+      - name: The server compiles without any add-on
+        run: cargo check --locked -p loamz-agents --no-default-features --features sqlite
 
   # Its own job so it runs beside the tests instead of after them (cargo-deny and cargo-audit are built once, then cached).
   supply-chain:

@@ -29,6 +29,7 @@ import {
   type VersionView,
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { partsCount, partsText } from "./parts";
 import { AgentForm, type AgentFormValues } from "./AgentForm";
 import { AlwaysOnTab } from "./AlwaysOnTab";
 import { TEMPLATES } from "./templates";
@@ -107,7 +108,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
         body: {
           instructions: values.instructions,
           tools: values.tools,
-          catalogs: values.catalogs,
+          connections: values.connections,
           knowledge: values.knowledge,
           skills: values.skills,
         },
@@ -238,7 +239,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
               <DetailRow label="Updated">{formatTime(detail.updated_ms)}</DetailRow>
               <DetailRow label="Tools">{latestVersion?.tools.length ?? 0}</DetailRow>
               <DetailRow label="Knowledge">{latestVersion?.knowledge?.length ?? 0}</DetailRow>
-              <DetailRow label="Catalogs">{latestVersion?.catalogs.length ?? 0}</DetailRow>
+              <DetailRow label="Data access">{partsCount(latestVersion?.connections)}</DetailRow>
             </DetailBlock>
 
             <DetailBlock title={`Versions (${detail.versions.length})`}>
@@ -267,7 +268,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
                       <div className="mt-1 flex flex-wrap gap-1.5 text-2xs text-muted">
                         <span>{v.tools.length} tools</span>
                         <span aria-hidden>·</span>
-                        <span>{v.catalogs.length} catalogs</span>
+                        <span>{partsCount(v.connections)} data sources</span>
                       </div>
                     </div>
                   );
@@ -292,7 +293,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
                   name: detail.name,
                   instructions: latestVersion?.instructions ?? "",
                   tools: latestVersion?.tools ?? [],
-                  catalogs: latestVersion?.catalogs ?? [],
+                  connections: latestVersion?.connections ?? {},
                   knowledge: latestVersion?.knowledge ?? [],
                   skills: latestVersion?.skills ?? [],
                 }}
@@ -324,9 +325,9 @@ function AgentDetailView({ agentId }: { agentId: string }) {
                       {latestVersion?.knowledge?.length ? latestVersion.knowledge.join(", ") : "None"}
                     </span>
                   </SettingRow>
-                  <SettingRow label="Data access (catalogs)" description="Catalogs this agent may read.">
+                  <SettingRow label="Data access" description="What this agent may read of the connected systems.">
                     <span className="text-xs text-muted">
-                      {latestVersion?.catalogs.length ? latestVersion.catalogs.join(", ") : "None (reads no data)"}
+                      {partsText(latestVersion?.connections) || "None (reads no data)"}
                     </span>
                   </SettingRow>
                 </SettingGroup>
@@ -342,7 +343,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
                   <SettingRow
                     key={v.version}
                     label={`v${v.version}`}
-                    description={`${formatTime(v.created_ms)} · ${v.tools.length} tools · ${v.knowledge.length} knowledge · ${v.catalogs.length} catalogs`}
+                    description={`${formatTime(v.created_ms)} · ${v.tools.length} tools · ${v.knowledge.length} knowledge · ${partsCount(v.connections)} data sources`}
                   >
                     {isPublished ? (
                       <Badge tone="success">Published</Badge>

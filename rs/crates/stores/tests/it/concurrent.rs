@@ -3,7 +3,7 @@
 #![allow(clippy::expect_used)]
 
 use crate::db;
-use loamz_agents_stores::{Agents, Audit, NewVersion, Saved};
+use loamz_agents_stores::{Agents, Audit, ConnectionParts, NewVersion, Saved};
 
 const AT_ONCE: usize = 24;
 
@@ -18,7 +18,7 @@ async fn changes_made_at_once_all_happen_and_the_audit_chain_stays_whole() {
                 let first = NewVersion {
                     instructions: "x",
                     tools: &[],
-                    catalogs: &[],
+                    connections: &ConnectionParts::new(),
                     knowledge: &[],
                     skills: &[],
                 };
@@ -44,7 +44,7 @@ async fn one_name_is_taken_once_and_versions_saved_at_once_each_get_a_number() {
                 let first = NewVersion {
                     instructions: "x",
                     tools: &[],
-                    catalogs: &[],
+                    connections: &ConnectionParts::new(),
                     knowledge: &[],
                     skills: &[],
                 };
@@ -69,7 +69,7 @@ async fn one_name_is_taken_once_and_versions_saved_at_once_each_get_a_number() {
             let next = NewVersion {
                 instructions: "y",
                 tools: &[],
-                catalogs: &[],
+                connections: &ConnectionParts::new(),
                 knowledge: &[],
                 skills: &[],
             };

@@ -1,5 +1,4 @@
-//! A person acting in a workspace: signed in, and a member of it, as the platform says. Anyone else is told the workspace does
-//! not exist.
+//! A person acting in a workspace: signed in, and a member of it. Anyone else is told the workspace does not exist.
 
 use std::collections::HashMap;
 
@@ -73,11 +72,8 @@ impl FromRequestParts<Shared> for Member {
             .cloned()
             .filter(|w| !w.is_empty() && w.len() <= 128)
             .ok_or(Error::NotFound)?;
-        let standing = app
-            .platform
-            .standing(&caller, &ws)
-            .await?
-            .ok_or(Error::NotFound)?;
+        let standing = app.workspaces.standing(&ws, &caller.subject).await?;
+        let standing = standing.ok_or(Error::NotFound)?;
         Ok(Self {
             caller,
             ws,

@@ -133,7 +133,7 @@ export function ChatWorkspace() {
   // Files are for the agent's Python, so they are offered where there is some.
   const talkingTo = shown ? shown.agent_id : newAgentId === "__plain__" ? "" : newAgentId;
   useEffect(() => {
-    if (!api || !talkingTo || !serverMe?.standalone) return;
+    if (!api || !talkingTo) return;
     let cancelled = false;
     void (async () => {
       const res = await api.GET("/api/v1/workspaces/{ws}/agents/{id}", { params: { path: { ws: workspace, id: talkingTo } } });
@@ -143,11 +143,11 @@ export function ChatWorkspace() {
     return () => {
       cancelled = true;
     };
-  }, [api, workspace, talkingTo, serverMe?.standalone]);
+  }, [api, workspace, talkingTo]);
 
-  const effectiveRunsPython = Boolean(api && talkingTo && serverMe?.standalone && runsPython);
+  const effectiveRunsPython = Boolean(api && talkingTo && runsPython);
 
-  const folder = useConversationFiles({ threadId: serverMe?.standalone ? selectedId : null, revision: talk.ended });
+  const folder = useConversationFiles({ threadId: selectedId, revision: talk.ended });
 
   const answering = busy(shown?.state) || talk.sending.length > 0;
   const writes = Boolean(draft.trim()) || picked.length > 0;
@@ -213,7 +213,7 @@ export function ChatWorkspace() {
               onChange={(e) => setDraft(e.target.value)}
               onPaste={(e) => {
                 const pasted = Array.from(e.clipboardData.files);
-                if (pasted.length === 0 || !serverMe?.standalone) return;
+                if (pasted.length === 0) return;
                 e.preventDefault();
                 setPicked((all) => addPicked(all, pasted));
               }}
@@ -230,7 +230,7 @@ export function ChatWorkspace() {
               className="max-h-48 w-full resize-none overflow-y-auto bg-transparent px-2 py-2.5 text-[15px] text-foreground outline-none placeholder:text-muted"
             />
             <div className="flex items-center gap-1.5 px-1 pb-0.5 pt-0.5">
-              {serverMe?.standalone && <AttachButton onFiles={(more) => setPicked((all) => addPicked(all, more))} />}
+              <AttachButton onFiles={(more) => setPicked((all) => addPicked(all, more))} />
               <div className="ml-auto flex min-w-0 items-center gap-1.5">
                 <TokenRing revision={talk.ended} />
                 {!selectedId && (

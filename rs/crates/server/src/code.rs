@@ -3,7 +3,7 @@
 //! the person uploads there is in `/workspace`, and what the code writes there can be downloaded.
 
 mod query_files;
-pub(crate) use query_files::{ARROW_STREAM, Delivery, FileRun, QueryFiles, Source};
+pub(crate) use query_files::{FileRun, QueryFiles};
 
 use std::sync::Arc;
 
@@ -12,7 +12,7 @@ use loamz_agents_kernel::{Tool, ToolError, ToolOutput, ToolSpec};
 use loamz_sandbox::{CodeRunner, Error, ExecRequest, ExecResult, Mount, OpenSession};
 use serde_json::{Value, json};
 
-use crate::{platform::LocalFiles, state::Shared};
+use crate::{files::LocalFiles, state::Shared};
 
 pub const NAME: &str = "run_python";
 pub const DESCRIPTION: &str = "Runs Python in a private sandbox with no network.";
@@ -108,7 +108,7 @@ pub(crate) async fn forget(
     if let Some(code) = &app.code {
         code.close(&session).await;
     }
-    if let (Some(files), Some(volume)) = (app.platform.uploads(), session.volume()) {
+    if let (Some(files), Some(volume)) = (&app.files, session.volume()) {
         files.remove_volume(workspace, &volume).await?;
     }
     Ok(())

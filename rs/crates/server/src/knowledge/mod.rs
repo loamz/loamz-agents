@@ -1,4 +1,4 @@
-//! Workspace knowledge. A Data import keeps its source rights when it is read from the index.
+//! Workspace knowledge. What was imported from a volume keeps the rights of the original when it is read from the index.
 
 mod api;
 mod import;
@@ -7,8 +7,8 @@ mod service;
 mod tool;
 
 pub(crate) use import::ImportFileExecutor;
-pub use service::{KnowledgeApi, SearchAccess};
-pub(crate) use tool::{PageTool, SearchTool};
+pub use service::KnowledgeApi;
+pub(crate) use tool::{DESCRIPTION, NAME, PageTool, SearchTool};
 
 /// The routes of knowledge: collections, documents, search and imports.
 #[must_use]

@@ -64,6 +64,7 @@ const UNPUBLISHED: [&str; 3] = [
 /// Where their name stays on something the workspace keeps.
 const NAMES: [&str; 18] = [
     "UPDATE sessions SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
+    "UPDATE sessions SET approved_by = 'erased' WHERE workspace = $1 AND approved_by = $2",
     "UPDATE triggers SET created_by = 'erased' WHERE workspace = $1 AND created_by = $2",
     "UPDATE approvals SET decided_by = 'erased' WHERE workspace = $1 AND decided_by = $2",
     "DELETE FROM installs WHERE workspace = $1 AND owner = $2",
@@ -80,7 +81,6 @@ const NAMES: [&str; 18] = [
     "UPDATE collections SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE import_jobs SET owner = 'erased', error = CASE WHEN state = 'running' THEN 'stopped' ELSE error END, state = CASE WHEN state = 'running' THEN 'failed' ELSE state END WHERE owner = $2 AND collection_id IN (SELECT id FROM collections WHERE workspace = $1)",
     "UPDATE budget_limits SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
-    "UPDATE workflow_identities SET set_by = 'erased' WHERE workspace = $1 AND set_by = $2",
 ];
 
 impl Eraser {

@@ -1,33 +1,32 @@
-//! Starting the server: everything is built from the settings, then served until the process is stopped.
+//! Starting the server: everything is built from the settings and the add-ons it is given, then served until the process is stopped.
 
 use std::{sync::Arc, time::Duration};
 
+use loamz_agents_integration::Registry;
 use loamz_agents_kernel::TurnLimits;
 use loamz_agents_knowledge::{DocumentReader, PlainText, Readers};
-use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder, OpenAiVoice, VoiceModels};
+use loamz_agents_providers::{OpenAi, OpenAiEmbedder, OpenAiVoice, VoiceModels};
 use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
 use loamz_agents_stores::{
     Agents, Approvals, Audit, Budgets, Connections, Db, DbError, Directory, Eraser, Events, Feed,
-    Identities, Imports, Installs, Knowledge, Sessions, Skills, Tasks, Triggers, Workflows,
+    Imports, Installs, Knowledge, Sessions, Skills, Tasks, ToolApprovals, Triggers, Workflows,
 };
 use loamz_sandbox::HttpCodeRunner;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::{
     auth::{KeysError, Verifier},
-    code::Code,
+    code::{Code, QueryFiles},
+    connections::{VaultError, WorkspaceConnections, open_vault},
     console::{self, ConsoleError},
+    files::LocalFiles,
     knowledge::KnowledgeApi,
-    mcp::{Mcp, VaultError},
-    platform::{
-        LoamzData, LocalFiles, Platform, Standalone, Workspaces,
-        data::{Data, Exchange},
-    },
     router,
     sessions::{Peers, SignIns},
     settings::{Settings, SettingsError},
+    spaces::Workspaces,
     state::App,
-    web::{Exa, Web},
+    web::Web,
     work,
 };
 
@@ -51,8 +50,6 @@ pub enum StartError {
     },
     #[error("the sandbox service: {0}")]
     Sandbox(#[from] loamz_sandbox::Error),
-    #[error("invalid LOAMZ_AGENTS_SEARCH_API_KEY")]
-    SearchKey,
     #[error("{0}")]
     Network(#[from] std::io::Error),
 }
@@ -89,49 +86,20 @@ fn voice(settings: &Settings, base: &str, key: &str) -> Result<OpenAiVoice, Sett
     })
 }
 
-/// With Loamz Data when it has an address; otherwise on its own, which needs someone who may create workspaces.
-fn platform(
-    settings: &Settings,
-    db: &Db,
-    mcp: &Arc<Mcp>,
-    discovery: &str,
-) -> Result<Arc<dyn Platform>, StartError> {
-    if let Some(url) = settings.data_url() {
-        let client = settings.exchange_client()?;
-        let data = Data::new(
-            url,
-            settings.data_audience(),
-            Exchange {
-                // The provider's address for it, as Loamz Data's sign-in is.
-                endpoint: format!(
-                    "{}/protocol/openid-connect/token",
-                    discovery.trim_end_matches('/')
-                ),
-                client_id: client.id,
-                client_secret: client.secret,
-            },
-        );
-        let identities = Identities::new(db.clone());
-        return Ok(Arc::new(LoamzData::new(data, identities, mcp.clone())));
-    }
-    let workspaces = Workspaces {
-        directory: Directory::new(db.clone()),
-        admins: settings.admins()?,
+/// The folder for the files this server keeps itself, when the operator named one.
+fn own_files(settings: &Settings) -> Result<Option<LocalFiles>, StartError> {
+    let Some(dir) = settings.files_dir() else {
+        return Ok(None);
     };
-    let files = match settings.files_dir() {
-        Some(dir) => Some(
-            LocalFiles::new(dir, settings.files_quota()?).map_err(|source| StartError::Files {
-                dir: dir.to_owned(),
-                source,
-            })?,
-        ),
-        None => None,
-    };
-    Ok(Arc::new(Standalone::new(workspaces, files)))
+    let files = LocalFiles::new(dir, settings.files_quota()?);
+    files.map(Some).map_err(|source| StartError::Files {
+        dir: dir.to_owned(),
+        source,
+    })
 }
 
-/// The code interpreter: a sandbox service of its own. Without Data, its data folder is the files folder, so that a conversation's
-/// files are the same for both.
+/// The code interpreter: a sandbox service of its own. Its data folder is the files folder, so that a conversation's files are the same
+/// for both.
 async fn code(
     settings: &Settings,
     files: Option<LocalFiles>,
@@ -140,8 +108,8 @@ async fn code(
         return Ok(None);
     };
     let runner = HttpCodeRunner::new(url, token)?;
-    let query_files = match &settings.query_files_dir {
-        Some(path) => Some(crate::code::QueryFiles::open(path, &runner).await?),
+    let query_files = match settings.query_files_dir() {
+        Some(path) => Some(QueryFiles::open(path, &runner).await?),
         None => None,
     };
     Ok(Some(Arc::new(
@@ -149,31 +117,24 @@ async fn code(
     )))
 }
 
-fn web(settings: &Settings) -> Result<Web, StartError> {
-    if !settings.web_on() {
-        return Ok(Web::default());
+fn web(settings: &Settings, add_ons: &Registry) -> Web {
+    if settings.web_on() {
+        Web::enabled(settings.web_allows_http(), add_ons.web_search())
+    } else {
+        Web::default()
     }
-    let search = settings
-        .search_key()?
-        .as_deref()
-        .map(Exa::new)
-        .transpose()
-        .map_err(|_| StartError::SearchKey)?
-        .map(|adapter| Arc::new(adapter) as Arc<dyn loamz_agents_kernel::web::SearchProvider>);
-    Ok(Web::enabled(settings.web_allows_http(), search))
 }
 
-/// Plain text is read here; everything else by the document reader, when there is one.
-fn readers(settings: &Settings) -> Result<Readers, SettingsError> {
+/// Plain text is read here; everything else by a document reader, when one was added.
+fn readers(add_ons: &Registry) -> Readers {
     let mut readers: Vec<Arc<dyn DocumentReader>> = vec![Arc::new(PlainText)];
-    if let Some(url) = settings.reader_url() {
-        readers.push(Arc::new(HttpReader::new(url, settings.reader_token()?)));
-    } else {
+    readers.extend(add_ons.document_readers().iter().cloned());
+    if readers.len() == 1 {
         tracing::warn!(
-            "LOAMZ_AGENTS_READER_URL is not set: knowledge imports read only text and Markdown"
+            "no document reader is set up: knowledge imports read only text and Markdown"
         );
     }
-    Ok(Readers(readers))
+    Readers(readers)
 }
 
 /// The console's settings, and its pages when a folder holds them.
@@ -208,31 +169,40 @@ async fn realm_keys(verifier: &Verifier) -> Result<(), KeysError> {
     }
 }
 
-pub async fn serve(settings: &Settings) -> Result<(), StartError> {
+/// Runs the server. `add_ons` is everything it knows about the world outside.
+pub async fn serve(settings: &Settings, add_ons: &Registry) -> Result<(), StartError> {
     let issuer = settings.issuer()?;
     let discovery = settings.discovery_url()?;
     let key = settings.openai_key()?;
     let base = settings.openai_base();
+    let admins = settings.admins()?;
+    let vault = open_vault(&settings.openbao())?;
+    let files = own_files(settings)?;
+
     let db = Db::connect(&settings.database_url()?).await?;
     let verifier = Verifier::new(issuer, settings.audience()).discovering_at(discovery);
     realm_keys(&verifier).await?;
-    let mcp = Arc::new(Mcp::configured(
-        Connections::new(db.clone()),
-        settings.mcp_hosts(),
-        &settings.openbao(),
-    )?);
-    let platform = platform(settings, &db, &mcp, discovery)?;
+
+    let connections = Connections::new(db.clone());
     let tasks = Tasks::new(db.clone()).at(settings.address().to_owned());
     let app = Arc::new(App {
-        web: web(settings)?,
+        workspaces: Workspaces {
+            directory: Directory::new(db.clone()),
+            admins,
+        },
+        connections: Arc::new(WorkspaceConnections::new(
+            connections,
+            add_ons.connection_kinds(),
+            vault,
+        )),
+        web: web(settings, add_ons),
         skills: Skills::new(db.clone()),
         knowledge: KnowledgeApi {
-            reader: Arc::new(readers(settings)?),
+            reader: Arc::new(readers(add_ons)),
             store: Knowledge::new(db.clone()),
             imports: Imports::new(db.clone()),
             embedder: Arc::new(embedder(settings, base, &key)?),
         },
-        mcp,
         sessions: Sessions::new(db.clone()),
         runtime: Runtime::new(Arc::new(tasks.clone()), places(settings), Timing::default()),
         tasks,
@@ -249,21 +219,23 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
         eraser: Eraser::new(db.clone()),
         events: Events::new(db.clone()),
         feed: Feed::new(db.clone()),
-        identities: Identities::new(db.clone()),
+        tool_approvals: ToolApprovals::new(db.clone()),
         installs: Installs::new(db.clone()),
         agents: Agents::new(db.clone()),
         approvals: Approvals::new(db.clone()),
         audit: Audit::new(db.clone()),
         triggers: Triggers::new(db.clone()),
         workflows: Workflows::new(db),
-        code: code(settings, platform.uploads().cloned()).await?,
-        platform,
+        code: code(settings, files.clone()).await?,
+        files,
         voice: Arc::new(voice(settings, base, &key)?),
         model: Arc::new(OpenAi::new(base, key, settings.model())),
         verifier,
     });
+
     work::start(&app).await;
     crate::events::spawn(app.clone(), Duration::from_secs(10));
+
     let listen = settings.listen();
     let listener = tokio::net::TcpListener::bind(listen).await?;
     tracing::info!(%listen, "loamz-agents is ready");

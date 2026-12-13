@@ -1,5 +1,7 @@
 //! Agents: what a person in a workspace has made, as versions that never change, one of them published.
 
+use std::collections::BTreeMap;
+
 use sqlx::Row;
 
 use crate::{
@@ -21,6 +23,10 @@ pub struct Agent {
     pub updated_ms: i64,
 }
 
+/// What an agent may use of each connection that has parts to choose from: their ids, by the name in front of the connection's tools. A
+/// connection that is not named gives it no part.
+pub type ConnectionParts = BTreeMap<String, Vec<String>>;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentVersion {
     pub agent_id: String,
@@ -28,8 +34,7 @@ pub struct AgentVersion {
     pub instructions: String,
     /// The names of the tools the agent may use.
     pub tools: Vec<String>,
-    /// The catalogs of Loamz Data the agent may read (ids), sent with every call it makes there.
-    pub catalogs: Vec<String>,
+    pub connections: ConnectionParts,
     pub knowledge: Vec<String>,
     pub skills: Vec<SkillRef>,
     pub created_by: String,
@@ -70,7 +75,7 @@ fn version_of(r: &sqlx::any::AnyRow) -> Result<AgentVersion, DbError> {
         version: r.try_get("version")?,
         instructions: r.try_get("instructions")?,
         tools: list(r.try_get("tools")?),
-        catalogs: list(r.try_get("catalogs")?),
+        connections: serde_json::from_str(&r.try_get::<String, _>("connections")?)?,
         knowledge: list(r.try_get("knowledge")?),
         skills: serde_json::from_str(&r.try_get::<String, _>("skills")?)
             .map_err(|err| sqlx::Error::Decode(Box::new(err)))?,
@@ -151,7 +156,7 @@ impl Agents {
         agent_id: &str,
         version: i64,
     ) -> Result<Option<AgentVersion>, DbError> {
-        let row = sqlx::query("SELECT agent_id, version, instructions, tools, catalogs, knowledge, skills, created_by, created_ms FROM agent_versions WHERE agent_id = $1 AND version = $2")
+        let row = sqlx::query("SELECT agent_id, version, instructions, tools, connections, knowledge, skills, created_by, created_ms FROM agent_versions WHERE agent_id = $1 AND version = $2")
             .bind(agent_id)
             .bind(version)
             .fetch_optional(self.db.pool())
@@ -160,7 +165,7 @@ impl Agents {
     }
 
     pub async fn versions(&self, agent_id: &str) -> Result<Vec<AgentVersion>, DbError> {
-        let rows = sqlx::query("SELECT agent_id, version, instructions, tools, catalogs, knowledge, skills, created_by, created_ms FROM agent_versions WHERE agent_id = $1 ORDER BY version DESC")
+        let rows = sqlx::query("SELECT agent_id, version, instructions, tools, connections, knowledge, skills, created_by, created_ms FROM agent_versions WHERE agent_id = $1 ORDER BY version DESC")
             .bind(agent_id)
             .fetch_all(self.db.pool())
             .await?;
@@ -247,7 +252,7 @@ impl Agents {
 pub struct NewVersion<'a> {
     pub instructions: &'a str,
     pub tools: &'a [String],
-    pub catalogs: &'a [String],
+    pub connections: &'a ConnectionParts,
     pub knowledge: &'a [String],
     pub skills: &'a [SkillRef],
 }
@@ -260,12 +265,12 @@ async fn insert_version(
     by: &str,
     now: i64,
 ) -> Result<(), DbError> {
-    sqlx::query("INSERT INTO agent_versions (agent_id, version, instructions, tools, catalogs, knowledge, skills, created_by, created_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
+    sqlx::query("INSERT INTO agent_versions (agent_id, version, instructions, tools, connections, knowledge, skills, created_by, created_ms) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)")
         .bind(agent_id)
         .bind(version)
         .bind(v.instructions)
         .bind(serde_json::to_string(v.tools).unwrap_or_else(|_| "[]".into()))
-        .bind(serde_json::to_string(v.catalogs).unwrap_or_else(|_| "[]".into()))
+        .bind(serde_json::to_string(v.connections)?)
         .bind(serde_json::to_string(v.knowledge).unwrap_or_else(|_| "[]".into()))
         .bind(serde_json::to_string(v.skills).map_err(|err| sqlx::Error::Encode(Box::new(err)))?)
         .bind(by)

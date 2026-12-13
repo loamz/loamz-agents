@@ -2,8 +2,13 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use common::{Mode, imported, server_with, token};
-use serde_json::json;
+use common::{DATA_CONNECTION, Mode, imported, server_with, token};
+use serde_json::{Value, json};
+
+/// A folder of a volume in Loamz Data.
+fn from_data() -> Value {
+    json!({"connection_id": DATA_CONNECTION, "volume": "v1", "path": "flowers"})
+}
 
 #[tokio::test]
 async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
@@ -24,7 +29,7 @@ async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
     let collection = made.json();
     let id = collection["id"].as_str().expect("id");
     let one = format!("{collections}/{id}");
-    let job = imported(&s, &one, &ana, json!({"volume":"v1","path":"flowers"})).await;
+    let job = imported(&s, &one, &ana, from_data()).await;
     assert_eq!(job["state"], "done", "{job}");
     assert_eq!(
         (
@@ -46,6 +51,10 @@ async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
         .map(|d| d["source"].as_str().expect("source").to_owned())
         .collect();
     assert_eq!(sources, ["flowers/report.pdf", "flowers/tulips.md"]);
+    assert_eq!(
+        (&job["connection_id"], &job["volume"]),
+        (&json!(DATA_CONNECTION), &json!("v1"))
+    );
     // What was not indexed is named, with why; a file with a page that could not be read says which.
     assert_eq!(
         job["left_out"],
@@ -59,7 +68,7 @@ async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
         json!([{"path": "flowers/report.pdf", "unread_pages": [2]}])
     );
     // Importing again embeds nothing that has not changed.
-    let again = imported(&s, &one, &ana, json!({"volume":"v1","path":"flowers"})).await;
+    let again = imported(&s, &one, &ana, from_data()).await;
     assert_eq!(
         (&again["state"], &again["indexed"], &again["unchanged"]),
         (&json!("done"), &json!(0), &json!(2))
@@ -69,6 +78,13 @@ async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
         .await
         .json();
     assert_eq!(latest.as_array().expect("imports").len(), 2);
+    // Who may not read the volume in Data is told what is missing, and a connection of another workspace is not there.
+    let refused = async |body: Value| {
+        s.call("POST", &format!("{one}/import"), Some(&ana), Some(body))
+            .await
+    };
+    let missing = refused(json!({"connection_id": "another", "volume": "v1", "path": ""})).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND, "{}", missing.body);
     // Only the collection's owner sees how its imports went.
     let hidden = s
         .call("GET", &format!("{one}/imports"), Some(&bob), None)
@@ -107,7 +123,7 @@ async fn collections_index_and_search_with_source_rights_and_an_agent_tool() {
 
     let a = s.call("POST", &format!("{base}/agents"), Some(&ana), Some(json!({
         "name": "Botanist", "instructions": "Answer about plants", "tools": ["search_knowledge"],
-        "catalogs": ["c1"], "knowledge": [id]
+        "connections": {"loamz-data": ["c1"]}, "knowledge": [id]
     }))).await;
     assert_eq!(a.status, StatusCode::CREATED, "{}", a.body);
     let a = a.json();
@@ -134,7 +150,7 @@ async fn an_agent_opens_the_page_a_passage_came_from() {
         .expect("id")
         .to_owned();
     let one = format!("{base}/collections/{id}");
-    imported(&s, &one, &ana, json!({"volume": "v1", "path": "flowers"})).await;
+    imported(&s, &one, &ana, from_data()).await;
     let found = s
         .call(
             "POST",
@@ -156,7 +172,7 @@ async fn an_agent_opens_the_page_a_passage_came_from() {
             Some(&ana),
             Some(json!({
                 "name": "Botanist", "instructions": "Answer about plants", "tools": ["search_knowledge"],
-                "catalogs": ["c1"], "knowledge": [id]
+                "connections": {"loamz-data": ["c1"]}, "knowledge": [id]
             })),
         )
         .await

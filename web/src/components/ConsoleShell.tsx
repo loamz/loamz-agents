@@ -77,6 +77,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     signIn,
     signOut,
     workspace,
+    hostChoosesWorkspace,
     setWorkspace,
     refreshWorkspaces,
   } = useAuth();
@@ -156,7 +157,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
 
   const navItems: NavDef[] = [
     ...BASE_NAV,
-    ...(serverMe?.standalone && isWorkspaceAdmin
+    ...(isWorkspaceAdmin
       ? [{ href: "/members", label: "Members", icon: Users, match: "/members" }]
       : []),
     { href: "/settings", label: "Settings", icon: Settings, match: "/settings" },
@@ -173,16 +174,25 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   let screen: ReactNode = children;
   if (!pathname.startsWith("/auth") && (!workspaceReady || !serverMe)) {
     screen = <p className="m-auto text-sm text-muted">{error ?? "Loading…"}</p>;
-  } else if (!pathname.startsWith("/auth") && serverMe?.standalone && !workspaces.some((w) => w.id === workspace)) {
+  } else if (!pathname.startsWith("/auth") && !workspace && hostChoosesWorkspace) {
+    screen = (
+      <div className="m-auto max-w-sm space-y-3 p-6 text-center">
+        <h1 className="text-sm font-semibold text-foreground">Agents is not connected to this workspace yet</h1>
+        <p className="text-xs text-muted">
+          An admin connects it in the Agents console, under Connections. You have to be a member of the workspace there.
+        </p>
+      </div>
+    );
+  } else if (!pathname.startsWith("/auth") && !workspace) {
     screen = (
       <div className="m-auto max-w-sm space-y-3 p-6 text-center">
         <h1 className="text-sm font-semibold text-foreground">No workspace yet</h1>
         <p className="text-xs text-muted">
-          {serverMe.may_create_workspaces
+          {serverMe?.may_create_workspaces
             ? "Make your first workspace to start."
             : "Ask an admin of a workspace to add you. They need your subject ID, shown in your account menu."}
         </p>
-        {serverMe.may_create_workspaces && (
+        {serverMe?.may_create_workspaces && (
           <Button size="sm" onClick={() => setNewWsOpen(true)}>
             <Plus />
             <span>New workspace</span>
@@ -221,8 +231,8 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             </Tooltip>
           </div>
 
-          {/* Standalone workspace switcher */}
-          {!collapsed && serverMe?.standalone && (
+          {/* Workspace switcher */}
+          {!collapsed && serverMe && (
             <div className="flex items-center gap-1 border-b border-border/60 px-2 pb-2">
               <div className="min-w-0 flex-1">
                 {workspaces.length > 0 ? (

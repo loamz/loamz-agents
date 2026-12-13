@@ -8,7 +8,7 @@ use loamz_agents_stores::{DbError, FileOutcome, ImportFile, ImportJob, IndexedDo
 use super::service::index;
 use crate::{
     error::{Error, Result},
-    files::{Access, MAX_FILE_BYTES},
+    files::{MAX_FILE_BYTES, VolumeReader},
     state::Shared,
 };
 
@@ -65,17 +65,9 @@ impl ImportFileExecutor {
             return Err(ImportFailure::ThisFile("too large".into()));
         }
         let who = app.sign_ins.of(owner).ok_or(Error::Unauthorized)?;
-        let credential = app.platform.act_for(&who).await?;
-        let access = Access {
-            workspace: &work.task.workspace,
-            token: credential.token(),
-            catalogs: None,
-        };
-        let files = app.platform.files();
-        let files =
-            files.ok_or_else(|| ImportFailure::WholeImport("this server keeps no files".into()))?;
-        let bytes = files
-            .read(&access, &job.volume, &file.path, MAX_FILE_BYTES)
+        let volumes = VolumeReader::for_person(app, &work.task.workspace, &who);
+        let bytes = volumes
+            .read(&job.volume, &file.path, MAX_FILE_BYTES)
             .await?;
         let read = match api.reader.read(&file.path, bytes).await {
             Ok(read) => read,

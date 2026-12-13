@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use loamz_agents_integration::ActingAs;
 use loamz_agents_kernel::{Agent, AgentLoop, Entry, Prepare, Session, Tool, WakeMe, WriteNotes};
 use loamz_agents_runtime::{Ended, Executor, Task, TaskError, Work};
 use loamz_agents_stores::AlwaysOn;
@@ -14,7 +15,7 @@ use crate::{
     code,
     error::{Error, Result},
     member::Member,
-    prepare::{Acting, AgentSpec, Prepared, Scope, prepare},
+    prepare::{AgentSpec, Prepared, Scope, prepare},
     state::Shared,
 };
 
@@ -118,9 +119,8 @@ impl AgentPreparer {
         ))
     }
 
-    /// The agent of a workflow's step. In a version that an admin approved to read data, it is the agent version pinned then, with its tools
-    /// reading as the workspace's workflow identity within that agent's catalogs. Otherwise it is the version the agent has now
-    /// (published, else the newest) and has no tools.
+    /// The agent of a workflow's step. In a version that an admin approved, it is the agent version pinned then, with its tools. Otherwise it
+    /// is the version the agent has now (published, else the newest) and has no tools.
     async fn for_step(&self, task: &Task, session: &Session) -> Result<Agent> {
         let (app, workspace) = (&self.0, &task.workspace);
         let run = app.workflows.run_of_session(&session.id).await?;
@@ -130,7 +130,7 @@ impl AgentPreparer {
             Error::Conflict("the agent of this step does not exist any more".into())
         })?;
         let pins = app
-            .identities
+            .tool_approvals
             .approval(&run.workflow_id, run.version)
             .await?;
         let pin = pins.and_then(|pins| pins.get(&agent.id).copied());
@@ -145,9 +145,7 @@ impl AgentPreparer {
         let interpreter = code::Session::Step(session.id.clone());
         let scope = Scope {
             workspace,
-            acting: Acting::Service {
-                approved: pin.is_some(),
-            },
+            acting: pin.is_some().then_some(ActingAs::Service),
             session: &interpreter,
             file_run: None,
         };
@@ -167,8 +165,8 @@ impl AgentPreparer {
         })
     }
 
-    /// An always-on agent. In the version an admin approved, its tools read as the workspace's workflow identity; otherwise it is the
-    /// version its owner may use, and it has only the tools for its own session and for asking other agents.
+    /// An always-on agent. In the version an admin approved it has its tools; otherwise it is the version its owner may use, and it has only
+    /// the tools for its own session and for asking other agents.
     async fn for_always_on(
         &self,
         task: &Task,
@@ -189,7 +187,7 @@ impl AgentPreparer {
         let interpreter = code::Session::Step(session.id.clone());
         let scope = Scope {
             workspace,
-            acting: Acting::Service { approved },
+            acting: approved.then_some(ActingAs::Service),
             session: &interpreter,
             file_run: None,
         };
@@ -220,7 +218,7 @@ impl AgentPreparer {
         let runs_python = spec.tools.iter().any(|name| name == code::NAME);
         let scope = Scope {
             workspace,
-            acting: Acting::Person(&who),
+            acting: Some(ActingAs::from(&who)),
             session: &interpreter,
             file_run: match &app.code {
                 Some(code) if runs_python => code.file_run(),
@@ -232,9 +230,7 @@ impl AgentPreparer {
             mut tools,
         } = prepare(app, spec, &scope).await?;
         // There is something to look at: files were sent here, or the agent's Python can save some.
-        if app.platform.uploads().is_some()
-            && (runs_python || app.sessions.has_files(&session.id).await?)
-        {
+        if app.files.is_some() && (runs_python || app.sessions.has_files(&session.id).await?) {
             tools.push(Arc::new(ViewFile {
                 app: app.clone(),
                 workspace: workspace.clone(),
@@ -260,7 +256,7 @@ impl AgentPreparer {
         let who = app.sign_ins.of(person).ok_or_else(|| {
             Error::Conflict("your sign-in ended before this was answered; say it again".into())
         })?;
-        match app.platform.standing(&who, workspace).await? {
+        match app.workspaces.standing(workspace, &who.subject).await? {
             Some(_) => Ok(who),
             None => Err(Error::Conflict(
                 "you do not belong to this workspace any more".into(),

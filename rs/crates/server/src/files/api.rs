@@ -1,8 +1,5 @@
 //! The HTTP side of the files this server keeps itself: reads requests, builds responses.
 
-//! A workspace's files, as one contract (`Files`: list and read a volume), and the API for uploading where the server keeps them
-//! itself. A "volume" is a named folder. Who implements the contract is the platform's choice.
-
 use axum::{
     Json,
     body::Bytes,
@@ -11,19 +8,17 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
+use loamz_agents_integration::FileEntry;
 use serde::Serialize;
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
-use super::contract::{FileEntry, MAX_FILE_BYTES};
+use super::{LocalFiles, MAX_FILE_BYTES};
 use crate::{
     error::{Error, Result},
     http::{Problem, Routes, Unauthorized},
     member::Member,
-    platform::LocalFiles,
     state::Shared,
 };
-
-// ---------------------------------------------------------------- The API of the local files
 
 #[derive(IntoParams)]
 #[into_params(parameter_in = Path)]
@@ -45,12 +40,20 @@ struct FilePath {
 }
 
 #[derive(Serialize, ToSchema)]
-struct FileList {
-    items: Vec<FileEntry>,
+#[schema(as = FileEntry)]
+struct FileView {
+    /// From the volume's root, with `/` between parts.
+    path: String,
+    size: u64,
 }
 
-fn local(app: &Shared) -> Result<&LocalFiles> {
-    app.platform.uploads().ok_or(Error::NotFound)
+#[derive(Serialize, ToSchema)]
+struct FileList {
+    items: Vec<FileView>,
+}
+
+fn own_files(app: &Shared) -> Result<&LocalFiles> {
+    app.files.as_ref().ok_or(Error::NotFound)
 }
 
 /// A conversation's folder is for the person whose conversation it is; to anyone else it does not exist.
@@ -75,7 +78,7 @@ fn writer(m: &Member) -> Result<()> {
 
 #[utoipa::path(
     get, path = "/api/v1/workspaces/{ws}/files/{volume}", operation_id = "files_list", tag = "files", params(VolumePath),
-    summary = "The files of a volume (a server without Loamz Data).",
+    summary = "The files of a volume that this server keeps.",
     responses((status = 200, description = "The files.", body = FileList), Unauthorized, (status = 404, description = "No such volume, or this server keeps no files.", body = Problem, content_type = "application/problem+json"))
 )]
 async fn list(
@@ -84,13 +87,17 @@ async fn list(
     UrlPath((_, volume)): UrlPath<(String, String)>,
 ) -> Result<Json<FileList>> {
     own(&app, &m, &volume).await?;
-    let (ws, files) = (m.ws.clone(), local(&app)?);
     // A conversation's folder is made when something is first put in it; until then it is empty, not missing.
     let conversation = volume.starts_with(crate::code::CONVERSATION_PREFIX);
-    let items = match files.off(move |f| f.list_now(&ws, &volume)).await {
+    let found = match own_files(&app)?.list(&m.ws, &volume).await {
         Err(Error::NotFound) if conversation => vec![],
         listed => listed?,
     };
+    let view = |file: FileEntry| FileView {
+        path: file.path,
+        size: file.size,
+    };
+    let items = found.into_iter().map(view).collect();
     Ok(Json(FileList { items }))
 }
 
@@ -113,12 +120,9 @@ async fn write(
 ) -> Result<StatusCode> {
     writer(&m)?;
     own(&app, &m, &volume).await?;
-    let files = local(&app)?;
+    let size = body.len();
+    own_files(&app)?.write(&m.ws, &volume, &path, body).await?;
     let target = format!("{volume}/{path}");
-    let (ws, size) = (m.ws.clone(), body.len());
-    files
-        .off(move |f| f.write_now(&ws, &volume, &path, &body))
-        .await?;
     app.audit
         .note(
             &m.ws,
@@ -142,9 +146,8 @@ async fn read(
     UrlPath((_, volume, path)): UrlPath<(String, String, String)>,
 ) -> Result<Response> {
     own(&app, &m, &volume).await?;
-    let (ws, files) = (m.ws.clone(), local(&app)?);
-    let bytes = files
-        .off(move |f| f.read_now(&ws, &volume, &path, MAX_FILE_BYTES))
+    let bytes = own_files(&app)?
+        .read(&m.ws, &volume, &path, MAX_FILE_BYTES)
         .await?;
     // Always a download: a page someone uploaded must not run as this site.
     Ok((
@@ -170,12 +173,8 @@ async fn remove(
 ) -> Result<StatusCode> {
     writer(&m)?;
     own(&app, &m, &volume).await?;
-    let files = local(&app)?;
+    own_files(&app)?.delete(&m.ws, &volume, &path).await?;
     let target = format!("{volume}/{path}");
-    let ws = m.ws.clone();
-    files
-        .off(move |f| f.delete_now(&ws, &volume, &path))
-        .await?;
     app.audit
         .note(&m.ws, &m.caller.subject, "file.delete", &target, "")
         .await?;
