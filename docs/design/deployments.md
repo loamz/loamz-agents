@@ -30,7 +30,7 @@ A deployment puts one version of an agent in front of a developer's own customer
   "name": "Customer portal",
   "state": "on",
   "off_reason": null,
-  "endpoint": "https://agents.example.com/api/v1/ag-ui/dep_…",
+  "endpoint": "/api/v1/ag-ui/dep_…",
   "access": {
     "version": 3,
     "tools": ["loamz-data.query", "mcp.shop.orders"],
@@ -52,6 +52,7 @@ A deployment puts one version of an agent in front of a developer's own customer
 
 - `state` is `on` or `off`.
 - `off_reason` is `null`, `switched_off`, `access_withdrawn` or `agent_deleted`.
+- `endpoint` is a path on this server's address.
 - `access` is `null` until an admin approves it. A deployment cannot be switched on before that.
 - A limit set to `null` means no limit of its own; the workspace budget still applies.
 - `allowed` says what the caller may do with this deployment, so the screen shows only those actions.
@@ -81,9 +82,8 @@ All are under `/workspaces/{ws}/deployments`.
 - Every change is in the audit trail.
 
 **The proposal** (`GET /{id}/access?version=N`) lists the version's tools, knowledge, skills and connection parts. Each tool has:
-- `offered`: false for tools a deployment never gets, with `why`.
-- `asks`: whether it asks the customer before it runs.
-- `may_skip_asking`: whether an admin may put it in `no_ask`.
+- `offered`: false when this server or workspace cannot give it now, with `why`.
+- `asks`: whether it asks the customer before it runs. An admin may put any tool that asks in `no_ask`.
 
 The screen starts from this proposal and lets an admin narrow it.
 
