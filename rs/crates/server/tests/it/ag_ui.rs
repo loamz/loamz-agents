@@ -13,8 +13,8 @@ use tokio::sync::Notify;
 
 use crate::{
     common::{
-        DATA_CONNECTION, Mode, Reply, Server, Setup, Vault, build, database, server, server_with,
-        token,
+        DATA_CONNECTION, Mode, Reply, Server, Setup, Vault, build, database, eventually, server,
+        server_with, token,
     },
     fake_data::PRINCIPAL,
     mcp::{Library, SECRET},
@@ -147,8 +147,16 @@ fn text(events: &[Value]) -> String {
         .collect()
 }
 
-fn asked(s: &Server) -> usize {
+pub fn asked(s: &Server) -> usize {
     s.requests.lock().expect("lock").len()
+}
+
+/// Returns once the model is asked again after the `before` times it was: an answer is then under way.
+pub async fn answering(s: &Server, before: usize) {
+    eventually(std::time::Duration::from_secs(10), async || {
+        (asked(s) > before).then_some(())
+    })
+    .await;
 }
 
 fn last(events: &[Value]) -> &Value {
@@ -551,9 +559,10 @@ async fn a_revoked_key_is_refused_and_its_open_stream_ends_while_the_answer_is_k
     let d = talker(&s).await;
     let path = format!("/api/v1/ag-ui/{}", d.id);
     let slow = said("t", "r", "m1", "slow");
+    let before = asked(&s);
     let open = agui(&s, &path, &d.key, Some("ann"), &slow);
     let revoke = async {
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        answering(&s, before).await;
         let base = format!("{W}/deployments/{}", d.id);
         let keys = s.call("GET", &base, Some(&token("bob")), None).await.json();
         let key = keys["keys"][0]["id"].as_str().expect("a key").to_owned();
