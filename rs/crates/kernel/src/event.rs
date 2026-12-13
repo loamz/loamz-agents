@@ -1,5 +1,6 @@
 //! What a turn tells whoever watches, as it happens.
 
+use loamz_agents_runtime::{Live, State};
 use serde_json::{Value, json};
 
 use crate::{model::Usage, session::Entry};
@@ -10,10 +11,8 @@ pub enum Event<'a> {
         run: &'a str,
         model: &'a str,
     },
-    /// Another server goes on from the last saved step: forget the text shown since then.
-    Reset,
-    /// Something from outside is now part of the conversation, behind everything that was said before.
-    Taken(&'a Entry),
+    Reset,            // Discard unsaved text after worker takeover
+    Taken(&'a Entry), // Incoming message committed to the session
     Delta {
         text: &'a str,
     },
@@ -32,8 +31,7 @@ pub enum Event<'a> {
         text: &'a str,
         usage: Usage,
     },
-    /// It goes on when a person has decided.
-    Waiting,
+    Waiting, // Paused for a human decision
     Failed {
         reason: &'a str,
     },
@@ -83,5 +81,19 @@ impl Event<'_> {
         };
         data["type"] = self.kind().into();
         data.to_string()
+    }
+}
+
+impl<'a> Event<'a> {
+    pub(crate) fn publish(&self, live: &Live) {
+        live.push(self.kind(), self.data());
+    }
+
+    pub(crate) fn terminal(state: State, reason: &'a str, text: &'a str, usage: Usage) -> Self {
+        match state {
+            State::Done => Self::Completed { text, usage },
+            State::Waiting => Self::Waiting,
+            _ => Self::Failed { reason },
+        }
     }
 }

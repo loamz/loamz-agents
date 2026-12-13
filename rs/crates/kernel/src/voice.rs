@@ -18,23 +18,18 @@ pub const FORMATS: [(&str, &str); 6] = [
 
 #[derive(Debug, thiserror::Error)]
 pub enum VoiceError {
-    /// What was asked cannot be done as asked (an empty recording, an unknown format); the person can change it.
     #[error("{0}")]
-    Invalid(String),
-    /// The speech service refused or could not be reached.
+    Invalid(String), // Input or format needs correction
     #[error("{0}")]
-    Unavailable(String),
+    Unavailable(String), // Provider refused or could not be reached
 }
 
-/// What helps a transcription: all optional.
+/// Optional hints for speech transcription.
 #[derive(Clone, Debug, Default)]
 pub struct Hints {
-    /// A model of the vendor's, instead of the server's default.
-    pub model: Option<String>,
-    /// The language spoken, as a two-letter code.
-    pub language: Option<String>,
-    /// Words that are likely to be said, so names and terms are spelled right.
-    pub prompt: Option<String>,
+    pub model: Option<String>,    // Override the default transcription model
+    pub language: Option<String>, // Two-letter language code
+    pub prompt: Option<String>,   // Expected words, names and terms
 }
 
 /// Text to speak.
@@ -43,10 +38,8 @@ pub struct Say {
     pub text: String,
     pub model: Option<String>,
     pub voice: Option<String>,
-    /// One of `FORMATS`; `mp3` when absent.
-    pub format: Option<String>,
-    /// A style to speak in, for models that take one.
-    pub style: Option<String>,
+    pub format: Option<String>, // Defaults to mp3
+    pub style: Option<String>,  // Speaking style, if supported
 }
 
 pub type Chunks = Pin<Box<dyn Stream<Item = Result<Vec<u8>, VoiceError>> + Send>>;
