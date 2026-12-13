@@ -123,13 +123,14 @@ function useFilters({ all, categories }: Marketplace) {
 
   const pool = useMemo(() => all.filter((i) => inMarketTab(i, tab) && matches(i)), [all, tab, matches]);
 
-  const categoryOptions = useMemo(
-    () => [
+  // Only those with something in this tab, and the chosen one, so that it can be seen and changed.
+  const categoryOptions = useMemo(() => {
+    const inTab = new Set(all.filter((i) => inMarketTab(i, tab)).map((i) => i.category));
+    return [
       { value: ALL_CATEGORIES, label: "All categories" },
-      ...categories.map((c) => ({ value: c, label: c })),
-    ],
-    [categories],
-  );
+      ...categories.filter((c) => inTab.has(c) || c === category).map((c) => ({ value: c, label: c })),
+    ];
+  }, [all, categories, category, tab]);
 
   return {
     tab,
