@@ -30,6 +30,7 @@ import {
 } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { AgentForm, type AgentFormValues } from "./AgentForm";
+import { AlwaysOnTab } from "./AlwaysOnTab";
 import { TEMPLATES } from "./templates";
 
 type FilterKind = "all" | "mine" | "published";
@@ -280,6 +281,7 @@ function AgentDetailView({ agentId }: { agentId: string }) {
           <TabsList variant="line">
             <TabsTrigger value="definition">Definition</TabsTrigger>
             <TabsTrigger value="versions">Versions ({detail.versions.length})</TabsTrigger>
+            <TabsTrigger value="always-on">Runs by itself</TabsTrigger>
           </TabsList>
 
           <TabsContent value="definition">
@@ -355,6 +357,10 @@ function AgentDetailView({ agentId }: { agentId: string }) {
                 );
               })}
             </SettingGroup>
+          </TabsContent>
+
+          <TabsContent value="always-on">
+            <AlwaysOnTab agent={detail} />
           </TabsContent>
         </Tabs>
       </WithRail>

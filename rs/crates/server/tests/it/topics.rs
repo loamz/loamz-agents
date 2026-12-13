@@ -65,41 +65,50 @@ async fn a_message_on_a_topic_starts_a_run_of_each_workflow_that_listens_and_nob
     let s = server(None).await;
     let (ana, bob, carol) = (token("ana"), token("bob"), token("carol"));
     let id = listening_workflow(&s).await;
-    let triggers = format!("{BASE}/workflows/{id}/triggers");
+    let triggers = format!("{BASE}/triggers");
     let publish = |topic: &str| format!("{BASE}/topics/{topic}/messages");
+    let on = |topic: &str| json!({"workflow_id": id, "topic": topic});
 
     // Only its maker sets what a workflow listens to, and only to plain topic names.
+    let bobs = s
+        .call("POST", &triggers, Some(&bob), Some(on("orders")))
+        .await;
     assert_eq!(
-        s.call(
-            "PUT",
-            &triggers,
-            Some(&bob),
-            Some(json!({"topics": ["orders"]}))
-        )
-        .await
-        .status,
-        StatusCode::NOT_FOUND, // not published yet: bob cannot even see it
+        bobs.status,
+        StatusCode::NOT_FOUND,
+        "not published yet: bob cannot even see it"
     );
     for bad in [
-        json!({"topics": ["a b"]}),
-        json!({"topics": [""]}),
-        json!({"topics": (0..21).map(|i| format!("t{i}")).collect::<Vec<_>>()}),
+        on("a b"),
+        on(""),
+        json!({"workflow_id": id, "schedule": {"cron": "0 9 * * *", "zone": "UTC"}}),
+        json!({"workflow_id": id}),
+        json!({"topic": "orders"}),
     ] {
-        assert_eq!(
-            s.call("PUT", &triggers, Some(&ana), Some(bad)).await.status,
-            StatusCode::BAD_REQUEST
-        );
+        let refused = s.call("POST", &triggers, Some(&ana), Some(bad)).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{}", refused.body);
     }
-    let set = s
+    for topic in ["orders", "alerts"] {
+        let set = s.call("POST", &triggers, Some(&ana), Some(on(topic))).await;
+        assert_eq!(set.status, StatusCode::CREATED, "{}", set.body);
+    }
+    let listed = s
         .call(
-            "PUT",
-            &triggers,
+            "GET",
+            &format!("{triggers}?workflow_id={id}"),
             Some(&ana),
-            Some(json!({"topics": ["orders", "alerts"]})),
+            None,
         )
-        .await;
-    assert_eq!(set.status, StatusCode::OK, "{}", set.body);
-    assert_eq!(set.json()["topics"], json!(["alerts", "orders"]));
+        .await
+        .json();
+    let topics: Vec<_> = listed["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|t| t["topic"].as_str().expect("topic").to_owned())
+        .collect();
+    assert_eq!(topics, ["orders", "alerts"]);
+    let first = listed["items"][1]["id"].as_str().expect("id").to_owned();
 
     // Published, anyone who builds in the workspace may send a message; a viewer may not.
     s.call(
@@ -109,11 +118,13 @@ async fn a_message_on_a_topic_starts_a_run_of_each_workflow_that_listens_and_nob
         Some(json!({"version": 1})),
     )
     .await;
+    let removed = s
+        .call("DELETE", &format!("{triggers}/{first}"), Some(&bob), None)
+        .await;
     assert_eq!(
-        s.call("PUT", &triggers, Some(&bob), Some(json!({"topics": []})))
-            .await
-            .status,
-        StatusCode::BAD_REQUEST
+        removed.status,
+        StatusCode::BAD_REQUEST,
+        "only its maker changes it"
     );
     assert_eq!(
         s.call(

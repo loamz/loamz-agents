@@ -123,12 +123,20 @@ pub struct Later {
     pub body: String, // Message delivered on wake-up
 }
 
+/// A question for another agent's session. Its answer comes back to this session as a message of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentRequest {
+    pub session: String, // The session that is asked
+    pub text: String,
+}
+
 /// A tool result and any session changes that must be committed with it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answer {
     pub output: ToolOutput,
     pub wake: Option<Later>,
-    pub notes: Option<String>, // Replacement session notes
+    pub notes: Option<String>,         // Replacement session notes
+    pub request: Option<AgentRequest>, // Sent in the same transaction as the answer
 }
 
 impl From<ToolOutput> for Answer {
@@ -137,6 +145,7 @@ impl From<ToolOutput> for Answer {
             output,
             wake: None,
             notes: None,
+            request: None,
         }
     }
 }

@@ -16,7 +16,8 @@ use utoipa::{IntoParams, ToSchema};
 
 use super::{
     SessionPath,
-    elsewhere::{elsewhere, own},
+    access::{Need, reachable},
+    elsewhere::elsewhere,
 };
 use crate::{
     error::Result,
@@ -132,8 +133,12 @@ async fn live(
     Query(q): Query<After>,
     parts: Parts,
 ) -> Result<Response> {
-    own(&app, &m, &id).await?;
-    if let Some(there) = elsewhere(&app, &m, &id, &parts, axum::body::Bytes::new()).await? {
+    let reached = reachable(&app, &m, &id, Need::Read).await?;
+    // An always-on agent works with nobody's sign-in, so it has no server of its own to pass the request on to.
+    let person_bound = reached.always_on.is_none();
+    if person_bound
+        && let Some(there) = elsewhere(&app, &m, &id, &parts, axum::body::Bytes::new()).await?
+    {
         return Ok(there);
     }
     let last = parts.headers.get("last-event-id");

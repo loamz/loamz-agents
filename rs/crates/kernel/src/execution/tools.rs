@@ -65,7 +65,7 @@ impl Turn<'_> {
             .tools
             .check_outcome(&operation, self.agent.limits.tool_timeout);
         match within_deadline(self.work, check).await? {
-            CallStatus::Completed(answer) => Ok(Step::Answered(vec![answer])),
+            CallStatus::Completed(answer) => Ok(Step::Answered(vec![*answer])),
             CallStatus::NotExecuted => self.execute_tools(&[operation]).await,
             CallStatus::Unknown => Ok(request_retry_approval(operation)),
         }

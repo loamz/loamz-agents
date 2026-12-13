@@ -275,6 +275,7 @@ impl<'a> Writer<'a> {
                 failed: true,
                 wake: None,
                 notes: None,
+                request: None,
             };
             self.answer(&answered).await?;
         }

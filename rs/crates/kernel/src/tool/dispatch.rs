@@ -12,7 +12,7 @@ use crate::{Answered, Operation, Standing, Step, Told};
 const MAX_RESULT_CHARS: usize = 20_000;
 
 pub(crate) enum CallStatus {
-    Completed(Answered),
+    Completed(Box<Answered>), // Boxed: an answer is much larger than the other cases
     NotExecuted,
     Unknown,
 }
@@ -58,7 +58,7 @@ impl ToolRegistry {
         };
         match timeout(limit, tool.outcome(&operation.id)).await {
             Ok(Ok(Outcome::Happened(answer))) => {
-                CallStatus::Completed(record_answer(operation, answer))
+                CallStatus::Completed(Box::new(record_answer(operation, answer)))
             }
             Ok(Ok(Outcome::DidNotHappen)) => CallStatus::NotExecuted,
             Ok(Ok(Outcome::Unknown) | Err(_)) | Err(_) => CallStatus::Unknown,
@@ -102,6 +102,7 @@ fn record_answer(operation: &Operation, answer: Answer) -> Answered {
         failed: false,
         wake: answer.wake,
         notes: answer.notes,
+        request: answer.request,
     }
 }
 

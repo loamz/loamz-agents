@@ -1,7 +1,7 @@
 //! A database from before workflows and imports ran on the runtime: what was under way ends, and what was set up is kept.
 #![allow(clippy::expect_used)]
 
-use loamz_agents_stores::{Approvals, Db, Imports, Workflows};
+use loamz_agents_stores::{Approvals, Db, Imports, Triggers, Workflows};
 
 use crate::chats::before;
 
@@ -42,7 +42,15 @@ async fn work_of_the_old_engines_ends_and_what_was_set_up_is_kept() {
     .expect("sql");
     assert_eq!(used, [(600_000, 570)]);
     // The workflow still listens; a workflow that is gone does not.
-    assert_eq!(workflows.topics("wf").await.expect("topics"), ["orders"]);
+    let triggers = Triggers::new(database.clone())
+        .of_workflow("w1", "wf")
+        .await;
+    let topics: Vec<_> = triggers
+        .expect("triggers")
+        .into_iter()
+        .map(|t| t.topic)
+        .collect();
+    assert_eq!(topics, ["orders"]);
     let triggers = "SELECT COUNT(*) FROM triggers";
     let count: i64 = sqlx::query_scalar(triggers)
         .fetch_one(database.pool())

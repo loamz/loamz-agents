@@ -32,7 +32,8 @@ pub use session::{
 };
 pub use tool::builtins::{WakeMe, WriteNotes};
 pub use tool::{
-    Answer, Approval, Later, Outcome, Recovery, Rules, Tool, ToolError, ToolOutput, ToolSpec,
+    AgentRequest, Answer, Approval, Later, Outcome, Recovery, Rules, Tool, ToolError, ToolOutput,
+    ToolSpec,
 };
 pub use topic::{Topic, TopicError};
 pub use voice::{Chunks, FORMATS, Hints, Realtime, Say, Speech, Voice, VoiceError};

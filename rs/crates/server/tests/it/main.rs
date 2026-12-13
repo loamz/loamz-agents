@@ -1,5 +1,6 @@
 //! The server's integration tests, one binary (each file of its own would link separately).
 
+mod always_on;
 mod api;
 mod audit;
 mod budget;

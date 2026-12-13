@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use loamz_agents_kernel::{Agent, AgentLoop, Entry, Prepare, Session};
+use loamz_agents_kernel::{Agent, AgentLoop, Entry, Prepare, Session, Tool, WakeMe, WriteNotes};
 use loamz_agents_runtime::{Ended, Executor, Task, TaskError, Work};
+use loamz_agents_stores::AlwaysOn;
 
-use super::{attach, view_file::ViewFile};
+use super::{ask_agent::ask_agent_tool, attach, view_file::ViewFile};
 use crate::{
     auth::Caller,
     code,
@@ -85,7 +86,7 @@ pub(super) async fn check(app: &Shared, m: &Member, agent: &str) -> Result<()> {
     Ok(())
 }
 
-/// Makes the agents ready: for a person who is there, or for a step of a workflow.
+/// Makes the agents ready: for a person who is there, for a step of a workflow, or for an always-on agent.
 struct AgentPreparer(Shared);
 
 impl AgentPreparer {
@@ -144,7 +145,7 @@ impl AgentPreparer {
         let interpreter = code::Session::Step(session.id.clone());
         let scope = Scope {
             workspace,
-            acting: Acting::Workflow {
+            acting: Acting::Service {
                 approved: pin.is_some(),
             },
             session: &interpreter,
@@ -152,14 +153,60 @@ impl AgentPreparer {
         };
         let Prepared {
             instructions,
-            tools,
+            mut tools,
         } = prepare(app, AgentSpec::of(spec), &scope).await?;
+        tools.extend(ask_agent_tool(app, workspace, &session.id, &session.owner).await?);
         Ok(Agent {
             version: version.to_string(),
             instructions: instructions.unwrap_or_default(),
             model: app.model.clone(),
             tools,
             identity: format!("workflow/{}", run.workflow_id),
+            ask_first: false,
+            limits: app.turns,
+        })
+    }
+
+    /// An always-on agent. In the version an admin approved, its tools read as the workspace's workflow identity; otherwise it is the
+    /// version its owner may use, and it has only the tools for its own session and for asking other agents.
+    async fn for_always_on(
+        &self,
+        task: &Task,
+        session: &Session,
+        settings: &AlwaysOn,
+    ) -> Result<Agent> {
+        let (app, workspace) = (&self.0, &task.workspace);
+        let approved = settings.approved_version > 0;
+        let version = if approved {
+            settings.approved_version
+        } else {
+            available_version(app, workspace, &settings.owner, &session.agent).await?
+        };
+        let spec = app.agents.version(&session.agent, version).await?;
+        let spec =
+            spec.ok_or_else(|| Error::Conflict("the agent has no such version any more".into()))?;
+
+        let interpreter = code::Session::Step(session.id.clone());
+        let scope = Scope {
+            workspace,
+            acting: Acting::Service { approved },
+            session: &interpreter,
+            file_run: None,
+        };
+        let Prepared {
+            instructions,
+            mut tools,
+        } = prepare(app, AgentSpec::of(spec), &scope).await?;
+        let own_session_tools: [Arc<dyn Tool>; 2] = [Arc::new(WakeMe), Arc::new(WriteNotes)];
+        tools.extend(own_session_tools);
+        tools.extend(ask_agent_tool(app, workspace, &session.id, &settings.owner).await?);
+
+        Ok(Agent {
+            version: version.to_string(),
+            instructions: instructions.unwrap_or_default(),
+            model: app.model.clone(),
+            tools,
+            identity: format!("always-on/{}", session.id),
             ask_first: false,
             limits: app.turns,
         })
@@ -194,6 +241,7 @@ impl AgentPreparer {
                 session: session.id.clone(),
             }));
         }
+        tools.extend(ask_agent_tool(app, workspace, &session.id, person).await?);
         Ok(Agent {
             version,
             instructions: instructions.unwrap_or_default(),
@@ -225,7 +273,16 @@ impl AgentPreparer {
 impl Prepare for AgentPreparer {
     async fn prepare(&self, task: &Task, session: &Session) -> std::result::Result<Agent, String> {
         let ready = if task.person.is_empty() {
-            self.for_step(task, session).await
+            match self
+                .0
+                .sessions
+                .always_on_agent(&task.workspace, &session.id)
+                .await
+            {
+                Ok(Some(settings)) => self.for_always_on(task, session, &settings).await,
+                Ok(None) => self.for_step(task, session).await,
+                Err(error) => Err(error.into()),
+            }
         } else {
             self.for_person(task, session).await
         };

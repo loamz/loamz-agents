@@ -145,7 +145,7 @@ async fn a_server_that_shuts_down_hands_over_after_the_step_it_is_at() {
     };
     let first = Stage::new(script().tool(look.clone())).await;
     let named = first
-        .session(loamz_agents_stores::SessionKind::Named, None)
+        .session(loamz_agents_stores::SessionKind::AlwaysOn, None)
         .await;
     let sent = first
         .sessions

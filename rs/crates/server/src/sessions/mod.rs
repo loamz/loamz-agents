@@ -1,7 +1,10 @@
 //! Conversations with agents: what a person sees of them and sends to them, the one stream of what happens in each, and how an agent is
 //! made ready to answer.
 
+mod access;
 mod agent;
+mod always_on;
+mod ask_agent;
 mod attach;
 mod conversations;
 mod elsewhere;
@@ -10,12 +13,12 @@ mod messages;
 mod sign_ins;
 mod view_file;
 
+pub(crate) use access::{Need, always_on_agent};
 pub(crate) use agent::AgentTurnExecutor;
 pub use elsewhere::Peers;
 pub(crate) use elsewhere::elsewhere;
 pub use sign_ins::SignIns;
 
-use loamz_agents_stores::SessionRow;
 use utoipa::{IntoParams, OpenApi as _};
 
 use crate::http::Routes;
@@ -33,6 +36,7 @@ struct SessionPath {
 #[must_use]
 pub fn openapi() -> utoipa::openapi::OpenApi {
     let mut doc = conversations::Doc::openapi();
+    doc.merge(always_on::Doc::openapi());
     doc.merge(messages::Doc::openapi());
     doc.merge(live::Doc::openapi());
     doc
@@ -41,6 +45,7 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
 #[must_use]
 pub fn routes() -> Routes {
     conversations::routes()
+        .merge(always_on::routes())
         .merge(messages::routes())
         .merge(live::routes())
 }

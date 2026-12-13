@@ -32,6 +32,7 @@ export type Step = components["schemas"]["Step"];
 export type RunView = components["schemas"]["RunView"];
 export type StepView = components["schemas"]["StepView"];
 export type ApprovalView = components["schemas"]["Approval"];
+export type TriggerView = components["schemas"]["TriggerView"];
 export type DataAccessView = components["schemas"]["DataAccessView"];
 
 export type BudgetView = components["schemas"]["BudgetView"];

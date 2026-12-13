@@ -15,6 +15,7 @@ const say = (id: string, role: string, text: string, unread = false): MessageVie
 
 const read = (state: SessionDetail["state"], live: number, ...messages: MessageView[]): SessionDetail => ({
   id: "s1",
+  kind: "chat",
   title: "t",
   agent_id: "",
   created_ms: 1,

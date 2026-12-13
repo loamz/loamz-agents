@@ -21,8 +21,8 @@ use loamz_agents_runtime::{
     Executor, Kind, Limits, Lives, Places, Runtime, Seen, Task, Timing, saved_id,
 };
 use loamz_agents_stores::{
-    ApprovalDecision, Approvals, Db, Events, NewEvent, NewMessage, NewSession, SessionKind,
-    Sessions, Tasks, When,
+    ApprovalDecision, Approvals, Db, Events, NewEvent, NewMessage, NewSession, NewTrigger,
+    SessionKind, Sessions, Tasks, TriggerTarget, Triggers, When,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
@@ -158,9 +158,14 @@ async fn obey(
                 zone: "UTC",
             };
             let body = "Say in one short sentence that you are awake.";
-            sessions
-                .add_trigger(WORKSPACE, session, every, body, "you")
-                .await??;
+            let trigger = NewTrigger {
+                workspace: WORKSPACE,
+                target: TriggerTarget::AlwaysOnAgent(session),
+                when: every,
+                message: body,
+                by: "you",
+            };
+            Triggers::new(db.clone()).add(&trigger).await??;
         }
         "/stop" => {
             if let Some(id) = Tasks::new(db.clone()).current(session).await? {
@@ -222,15 +227,22 @@ async fn main() -> Result<(), Failure> {
             workspace: WORKSPACE,
             agent: "shop",
             key: Some("main"),
-            kind: SessionKind::Named,
+            kind: SessionKind::AlwaysOn,
             owner: "you",
             title: "Shop",
         })
         .await?;
-    if sessions.triggers(WORKSPACE, &session).await?.is_empty() {
-        sessions
-            .add_trigger(WORKSPACE, &session, When::Topic("stock"), "", "you")
-            .await??;
+    let triggers = Triggers::new(db.clone());
+    if triggers.of_agent(WORKSPACE, &session).await?.is_empty() {
+        let stock = Topic::new("stock")?;
+        let trigger = NewTrigger {
+            workspace: WORKSPACE,
+            target: TriggerTarget::AlwaysOnAgent(&session),
+            when: When::Topic(&stock),
+            message: "",
+            by: "you",
+        };
+        triggers.add(&trigger).await??;
     }
     let said = sessions.said_after(&session, 0).await?;
     for entry in &said {

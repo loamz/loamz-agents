@@ -1,5 +1,5 @@
 //! What a person has to decide: whether an agent may do something, whether to do again what may have happened already, or whether a
-//! workflow goes on. All are approval in one place and decided in one place. Deciding changes exactly what was approval about and lets the
+//! workflow goes on. All are asked in one place and decided in one place. Deciding changes exactly what was asked about and lets the
 //! work go on, in one transaction.
 
 use loamz_agents_kernel::{Operation, Standing};
@@ -72,9 +72,8 @@ const COLUMNS: &str = "a.id, a.question, a.created_ms, a.step_id, COALESCE(a.run
      COALESCE(r.started_by, '') AS started_by, COALESCE(o.session_id, '') AS session_id, COALESCE(o.tool, '') AS tool, \
      COALESCE(o.arguments, 'null') AS arguments, COALESCE(s.agent, '') AS agent";
 
-/// What `$2` may decide: in a conversation of theirs, in a run they started, and in a run of a workflow they made.
-const DECIDABLE_BY_PERSON: &str =
-    "((s.kind = 'chat' AND s.owner = $2) OR r.started_by = $2 OR w.owner = $2)";
+/// What `$2` may decide: in a conversation or always-on agent of theirs, in a run they started, and in a run of a workflow they made.
+const DECIDABLE_BY_PERSON: &str = "(((s.kind = 'chat' OR s.kind = 'always_on') AND s.owner = $2) OR r.started_by = $2 OR w.owner = $2)";
 
 fn pending_approval(row: &AnyRow) -> Result<PendingApproval, DbError> {
     let (session, run): (String, String) = (row.try_get("session_id")?, row.try_get("run_id")?);
@@ -219,7 +218,7 @@ impl Approvals {
         .transpose()
     }
 
-    /// Decides, once. Whether somebody may decide for an agent that works by itself is the caller's to check.
+    /// Decides, once, if it is this person's to decide.
     pub async fn decide(
         &self,
         workspace: &str,
@@ -229,7 +228,7 @@ impl Approvals {
         let mut tx = self.db.change(workspace).await?;
         let row = sqlx::query(AssertSqlSafe(format!(
             "SELECT {COLUMNS}, a.state, COALESCE(a.operation_id, '') AS operation_id, COALESCE(s.kind, '') AS kind {SOURCES} \
-             WHERE a.workspace = $1 AND ({DECIDABLE_BY_PERSON} OR s.kind = 'named') AND a.id = $3"
+             WHERE a.workspace = $1 AND {DECIDABLE_BY_PERSON} AND a.id = $3"
         )))
         .bind(workspace)
         .bind(decision.by)
@@ -282,7 +281,7 @@ impl Approvals {
         Ok(DecisionResult::Recorded)
     }
 
-    /// Changes the call itself, exactly the one that was approval about, and gives its session a turn.
+    /// Changes the call itself, exactly the one that was asked about, and gives its session a turn.
     async fn resume_session(
         &self,
         tx: &mut Change,

@@ -31,7 +31,7 @@ The tables, types and rules behind [the high-level design](hld.md).
 ```
 
 ## 2. Tables
-The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`, `0023_model_cache.sql`, `0024_one_runtime.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
+The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`, `0023_model_cache.sql`, `0024_one_runtime.sql`, `0025_always_on.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
 ```
  tasks  <-- one row per piece of work, whatever kind
    ^
@@ -48,9 +48,9 @@ The migrations are the definition, with a reason for every column that needs one
 |---|---|---|
 | `tasks` | one row per piece of work | `line`: one running and one queued at most, by two unique indexes. `bound`: the only server that has the person's sign-in. `lost`: servers lost in a row |
 | `servers` | when each server was last alive | |
-| `sessions` | who the agent is here, its notes and summary | `unread`: nothing, answers of tools, or news from outside |
+| `sessions` | who the agent is here, its notes and summary | `kind`: chat, always_on or step. `unread`: nothing, answers of tools, or news from outside. An always-on agent also has `audience`, `paused` and the version an admin approved for its tools |
 | `session_messages` | the conversation | `cause` says whether a person, a schedule, a timer or an event put it there |
-| `wakes` | why it wakes up | unique by `origin`: the same reason counts once |
+| `wakes` | why it wakes up | unique by `origin`: the same reason counts once. A request of another agent names its `sender`, how many requests deep it is (`hops`), and when its answer went back |
 | `operations` | every tool call, exactly | `standing`: asked, approval, approved, refused, started, unsure, done |
 | `approvals` | every question to a person | about a call (`operation_id`), a workflow's approval step (`run_id`, `step_id`), or both when the agent of a step asks |
 | `triggers` | what wakes a session or starts a workflow: a schedule or a topic | names a session or a workflow, never both |
@@ -59,7 +59,7 @@ The migrations are the definition, with a reason for every column that needs one
 | `import_jobs` | what an import has counted | each file is a task, with the file in `pinned` |
 | `token_usage` | tokens per 5 minutes | |
 
-Later steps add what they need: who may ask an agent and as whom it runs, and an order key on triggers (step 5).
+Later steps add what they need: an order key on triggers, and connections (step 6).
 
 - `connections` gains a kind and is unique by workspace, kind and address (step 6).
 - Finished tasks are the run history. The partial indexes mean live queries never touch them.
@@ -137,7 +137,7 @@ So 100,000 events in one workspace cannot hold up another.
 | Waiting in one inbox | 1,000, then the sender is refused | same |
 | Queued in one workspace | 10,000, then publishing is refused; a Data feed simply stops reading | same |
 
-**Ordered events:** a trigger may name a key from the event, such as `invoice_id`. For agents it picks the session. For workflows, a run with the same key waits (`held`) until the one before it ends.
+**Ordered events (not built yet):** a trigger may name a key from the event, such as `invoice_id`. For agents it picks the session. For workflows, a run with the same key waits (`held`) until the one before it ends. Until then an always-on agent takes its events one turn at a time, which keeps them in order, and workflow runs do not wait for each other.
 
 ## 5. The agent loop
 ```rust
@@ -211,10 +211,10 @@ An approval covers the saved arguments and `tool_hash`: the tool as it was, and 
 
 | Question | Rule |
 |---|---|
-| As whom does it run? | A chat: the person, with their live sign-in, never stored. An always-on agent or a workflow: a service identity an admin gave it, kept in the vault |
+| As whom does it run? | A chat: the person, with their live sign-in, never stored. An always-on agent or a workflow: the workspace's workflow identity (kept in the vault), and only in a version an admin approved; otherwise without tools |
 | Who may continue a person's interrupted run? | Only that person, signed in again. An admin may stop it, not continue it |
 | Permissions changed while waiting? | Checked again when the operation runs, and when a protected result is released. The decider must be allowed to decide at that moment |
-| May a powerful agent pass data to someone weaker? | Each service agent has an **audience**: who may ask it and read it. Default: its owner and the admins. Requests from anyone else are refused, and an agent asking for a person counts as that person |
+| May a powerful agent pass data to someone weaker? | Each always-on agent has an **audience**: its owner and the admins (the default), or every member. Only they may write to it and read it. An agent asking it counts as the owner of the asking session: allowed when that is the agent's owner, or when the audience is every member |
 | Which version runs after recovery? | The one pinned when the work was accepted. A session changes to the newest published version only when it has no open operations |
 | Files and Python after a move? | Gone. The agent is told, and must fetch again, which checks access again. The existing checks before and after Python (`code/query_files.rs`) and the file cleanup stay |
 
@@ -247,6 +247,14 @@ Nothing looks at runs on a timer. A run moves on in the transaction that ends on
 - **Events:** publishing keeps the event once (`origin` is the sender's own `id`) and, in the same transaction, wakes every session and starts a run of every published workflow that listens: all hear it or nobody does. Sending the same `id` again answers `delivered: 0`. With 10,000 turns queued in the workspace it is refused (503), so it can be sent again later. The run is the publisher's, or the workflow owner's when a system published.
 - **Import:** one task per file, side by side within the import places, bound to the server that has the owner's sign-in. The task's end and the file's count are one transaction; the job is over with its last file. A file that cannot be read is left out with its reason; the others go on. A sign-in that ended stops the whole import: the files not begun are stopped, what was indexed stays. When the owner looks from another server and theirs is gone, the files move there. The report names the files in the order of their paths.
 
+## 9b. Always-on agents
+An always-on agent is a session of kind `always_on` that one person made from an agent, with a name. Nobody's sign-in is used. It wakes when someone in its audience writes to it, on its triggers (a schedule or a topic), when it set a timer (`wake_me`), and when another agent asks it something.
+- **Tools.** Its own tools are always there: `wake_me` and `write_notes`, plus `ask_agent` when there is anyone it may ask. The agent's other tools come only in the version an admin approved (`PUT /sessions/{id}/tool-access`), reading as the workspace's workflow identity, as a workflow step does. Who may reach it decides who sees what those tools read, so when anyone but an admin changes its audience, the approval is taken back.
+- **Switched off** (`paused`), nothing wakes it. Its queued turn is moved to a time that never comes (2100), and the turn under way is stopped. Switched on again, it takes in what waited.
+- **Asking another agent.** `ask_agent` sends the question with the answer of the call: a wake-up of the asked agent with `origin = request/<operation>` and the asking session as `sender`. The asker finishes its turn. When the asked agent's turn ends, every request it took in gets the last thing it said (or why it could not answer) as a wake-up of the asker with `origin = reply/<wake>`. A turn that waits for a person answers when it ends. Both are written under the workspace lock, so two agents that ask each other at the same moment lock in the same order: each its own task first, then the workspace. A question may go at most three agents deep (`MAX_REQUEST_DEPTH`).
+- **Erasing its owner** leaves it to the admins: its owner becomes `erased`.
+- **Several servers:** an always-on agent is worked on by any server, so its live text shows only to watchers on the server working it. What it saved shows everywhere.
+
 ## 10. Shutdown and settings
 On SIGTERM or Ctrl-C: stop claiming, let each task end or reach a saved step (up to 20 s), and keep answering and streaming until then; release the leases so another server continues within 5 s; end the streams; exit. Give a container 30 s to stop. Time limits: chat 5 min, background 30 min, one tool 1 min, 20 model calls a turn; a wait for a person or a reply does not count.
 
@@ -260,17 +268,18 @@ On SIGTERM or Ctrl-C: stop claiming, let each task end or reach a saved step (up
 Budget: spent = `token_usage` in the window (all tokens, cached ones too) + `reserved` on running tasks. Each model call reserves its own input and output first.
 
 ## 11. API
-Under `/api/v1/workspaces/{ws}`. No old routes are kept; the console, Loamz Chat (`chat-bridge`) and the Python client use these. In a chat the agent asks in the conversation (`asks` of the session), and the same `POST /approvals/{id}` answers; a run lists its questions as `approvals`. Until step 5 a workflow's topics are set with `PUT /workflows/{id}/triggers`.
+Under `/api/v1/workspaces/{ws}`. No old routes are kept; the console, Loamz Chat (`chat-bridge`) and the Python and Rust clients use these. In a chat or an always-on agent, the agent asks in the conversation (`asks` of the session), and the same `POST /approvals/{id}` answers; a run lists its questions as `approvals`.
 
 | Route | Does |
 |---|---|
-| `GET, POST /sessions`, `GET, PATCH, DELETE /sessions/{id}` | chats and always-on agents: title, notes, limits, audience, pause |
+| `GET, POST /sessions`, `GET, PATCH, DELETE /sessions/{id}` | chats and always-on agents (`kind`): title, audience, switched on or off |
+| `PUT, DELETE /sessions/{id}/tool-access` | an admin lets one version of an always-on agent use its tools |
 | `POST /sessions/{id}/messages` | send, with the browser's `id`; answers "accepted" |
 | `GET /sessions/{id}/messages` | the saved conversation, in pages |
 | `GET /sessions/{id}/live` | the one live stream |
 | `POST /sessions/{id}/stop`, `POST /workflow-runs/{id}/stop` | stop the work under way |
-| `GET, POST /triggers`, `DELETE /triggers/{id}` | what wakes an agent or starts a workflow |
-| `POST /topics/{topic}/messages` | an event from outside, with its own `id` and optional key |
+| `GET, POST /triggers`, `DELETE /triggers/{id}` | what wakes an always-on agent (schedule or topic) or starts a workflow (topic) |
+| `POST /topics/{topic}/messages` | an event from outside, with its own `id` |
 | `GET /approvals`, `POST /approvals/{id}` | decide, for agents and workflows |
 | `GET, POST /connections`, `GET, PATCH, DELETE /connections/{id}` | every outside system, with its service identity |
 | `POST /collections/{id}/imports` | the one way into knowledge |

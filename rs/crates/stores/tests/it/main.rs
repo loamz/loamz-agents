@@ -1,6 +1,7 @@
 //! The stores' integration tests, one binary.
 #![allow(clippy::expect_used)]
 
+mod always_on;
 mod chats;
 mod concurrent;
 mod imports;

@@ -1873,7 +1873,7 @@ paths:
     get:
       tags:
       - sessions
-      summary: The person's conversations in the workspace.
+      summary: The person's conversations in the workspace, or the always-on agents they may reach.
       operationId: sessions_list
       parameters:
       - name: ws
@@ -1881,6 +1881,12 @@ paths:
         required: true
         schema:
           type: string
+      - name: kind
+        in: query
+        description: '`chat` (the default) or `always_on`.'
+        required: false
+        schema:
+          $ref: '#/components/schemas/SessionKindView'
       responses:
         '200':
           description: The conversations.
@@ -1903,7 +1909,7 @@ paths:
     post:
       tags:
       - sessions
-      summary: Start a conversation, with the plain assistant or with an agent of the workspace.
+      summary: Start a conversation, with the plain assistant or with an agent of the workspace; or make an always-on agent.
       operationId: sessions_create
       parameters:
       - name: ws
@@ -1983,7 +1989,7 @@ paths:
     delete:
       tags:
       - sessions
-      summary: 'Deletes a conversation: what was said, and the files it made. The tokens it used stay counted.'
+      summary: 'Deletes a conversation or an always-on agent: what was said, its triggers, and the files it made. The tokens it used stay counted.'
       operationId: sessions_delete
       parameters:
       - name: ws
@@ -2021,8 +2027,9 @@ paths:
     patch:
       tags:
       - sessions
-      summary: Renames a conversation.
-      operationId: sessions_rename
+      summary: 'Rename a conversation, or change an always-on agent: its name, audience, and whether it is switched on.'
+      description: An always-on agent is changed by its owner and the admins. When anyone but an admin changes who may reach it, its tools are taken back until an admin allows them again.
+      operationId: sessions_update
       parameters:
       - name: ws
         in: path
@@ -2039,13 +2046,13 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Rename'
+              $ref: '#/components/schemas/SessionChange'
         required: true
       responses:
         '204':
-          description: Renamed.
+          description: Changed.
         '400':
-          description: The title is empty or too long.
+          description: The title is empty or too long, or a conversation was given more than a title.
           content:
             application/problem+json:
               schema:
@@ -2057,7 +2064,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '404':
-          description: It is not the person's, or does not exist.
+          description: It is not the person's to change, or does not exist.
           content:
             application/problem+json:
               schema:
@@ -2207,6 +2214,90 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '409':
           description: Nothing is being answered.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/sessions/{id}/tool-access:
+    put:
+      tags:
+      - sessions
+      summary: Let one version of an always-on agent use its tools, reading as the workspace's workflow identity. Admins only.
+      description: Without this an always-on agent has only the tools for its own session (wake_me, write_notes) and for asking other agents.
+      operationId: sessions_approve_tools
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The conversation's id.
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolAccess'
+        required: true
+      responses:
+        '204':
+          description: Approved.
+        '400':
+          description: The caller is not an admin, or there is no such version.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: There is no such always-on agent for the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    delete:
+      tags:
+      - sessions
+      summary: Take an always-on agent's tools away again. Admins only.
+      operationId: sessions_withdraw_tools
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        description: The conversation's id.
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Taken back.
+        '400':
+          description: The caller is not an admin.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: There is no such always-on agent for the person.
           content:
             application/problem+json:
               schema:
@@ -2550,7 +2641,7 @@ paths:
     post:
       tags:
       - topics
-      summary: Publish a message to a topic. Every workflow that listens to it starts a run.
+      summary: Publish a message to a topic. Every always-on agent and workflow with a trigger on it hears it.
       operationId: topics_publish
       parameters:
       - name: ws
@@ -2597,6 +2688,134 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '503':
           description: Too much is waiting in the workspace; send it again later.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/triggers:
+    get:
+      tags:
+      - triggers
+      summary: What wakes an always-on agent, or what starts a workflow.
+      operationId: triggers_list
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: always_on_agent_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: workflow_id
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: The triggers, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TriggerList'
+        '400':
+          description: Neither or both were named.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: It is not visible to the person, or does not exist.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+    post:
+      tags:
+      - triggers
+      summary: Wake an always-on agent on a schedule or a topic, or start a workflow on a topic.
+      description: 'A schedule counts from now: times missed while no server ran are not made up for. A workflow starts only on a topic.'
+      operationId: triggers_create
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewTriggerBody'
+        required: true
+      responses:
+        '201':
+          description: The trigger.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TriggerView'
+        '400':
+          description: The body is not valid, the schedule cannot be read, there are too many, or it is not the caller's to change.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: The agent or workflow is not visible to the person.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+  /api/v1/workspaces/{ws}/triggers/{id}:
+    delete:
+      tags:
+      - triggers
+      summary: Stop a trigger. A schedule's next time is forgotten.
+      operationId: triggers_delete
+      parameters:
+      - name: ws
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Removed.
+        '400':
+          description: It is not the caller's to change.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '401':
+          description: No valid token.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '404':
+          description: There is no such trigger for the person.
           content:
             application/problem+json:
               schema:
@@ -3115,91 +3334,6 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-  /api/v1/workspaces/{ws}/workflows/{id}/triggers:
-    get:
-      tags:
-      - workflows
-      summary: The topics that start this workflow.
-      operationId: workflows_triggers_get
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        description: The workflow's id.
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: The topics.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Triggers'
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: It is not visible to the person, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-    put:
-      tags:
-      - workflows
-      summary: Set the topics that start this workflow, replacing the list. Only the person who made it.
-      operationId: workflows_triggers_set
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: id
-        in: path
-        description: The workflow's id.
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Triggers'
-        required: true
-      responses:
-        '200':
-          description: The topics now.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Triggers'
-        '400':
-          description: A topic is not valid, there are too many, or the workflow is not the caller's.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: It is not visible to the person, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
   /api/v1/workspaces/{ws}/workflows/{id}/versions/{version}/data-access:
     get:
       tags:
@@ -3440,6 +3574,33 @@ components:
         updated_ms:
           type: integer
           format: int64
+    AlwaysOnView:
+      type: object
+      description: How an always-on agent is set up.
+      required:
+      - owner
+      - audience
+      - paused
+      properties:
+        audience:
+          $ref: '#/components/schemas/AudienceView'
+        owner:
+          type: string
+        paused:
+          type: boolean
+          description: 'Switched off: nothing wakes it, and what would have woken it waits.'
+        tools_approved_by:
+          type:
+          - string
+          - 'null'
+        tools_approved_version:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: |-
+            The agent version an admin let use its tools, as the workspace's identity; left out when none, and then it has only the tools
+            for its own session and for asking other agents.
     Approval:
       type: object
       description: A question that waits for an answer. It is asked in a conversation or in a step of a workflow run.
@@ -3536,6 +3697,12 @@ components:
           type: string
         tool:
           type: string
+    AudienceView:
+      type: string
+      description: Who may write to an always-on agent, read what it says, and ask it something.
+      enum:
+      - owner
+      - workspace
     Binary:
       type: string
       format: binary
@@ -4272,18 +4439,29 @@ components:
           - 'null'
     NewSessionBody:
       type: object
-      description: What to start a conversation with. Both are optional.
+      description: What to start a session with. For a conversation everything is optional; an always-on agent needs an agent and a title.
       properties:
         agent_id:
           type:
           - string
           - 'null'
           description: An agent of the workspace to talk to; left out, the plain assistant.
+        audience:
+          oneOf:
+          - $ref: '#/components/schemas/AudienceView'
+            description: 'For an always-on agent: who may reach it. Left out, its owner and the admins.'
+          - type: 'null'
+        kind:
+          oneOf:
+          - $ref: '#/components/schemas/SessionKindView'
+            description: '`chat` (the default) or `always_on`.'
+          - type: 'null'
         title:
           type:
           - string
           - 'null'
-          description: Left out, it is titled by what is first said in it.
+          description: A conversation left without one is titled by what is first said in it. An always-on agent is called by it.
+      additionalProperties: false
     NewSpace:
       type: object
       required:
@@ -4291,6 +4469,31 @@ components:
       properties:
         name:
           type: string
+    NewTriggerBody:
+      type: object
+      description: Name what it starts (one of the two) and when (one of the two).
+      properties:
+        always_on_agent_id:
+          type:
+          - string
+          - 'null'
+        message:
+          type: string
+          description: What the agent is told when its schedule comes, at most 2000 characters.
+        schedule:
+          oneOf:
+          - $ref: '#/components/schemas/ScheduleView'
+          - type: 'null'
+        topic:
+          type:
+          - string
+          - 'null'
+          description: Every message published to this topic wakes the agent or starts a run.
+        workflow_id:
+          type:
+          - string
+          - 'null'
+      additionalProperties: false
     NewVersion:
       type: object
       required:
@@ -4461,15 +4664,6 @@ components:
           description: When the secret expires, in seconds since 1970.
         model:
           type: string
-    Rename:
-      type: object
-      description: What to rename a conversation to.
-      required:
-      - title
-      properties:
-        title:
-          type: string
-          description: 'The new title: not empty, at most 200 characters.'
     RunList:
       type: object
       required:
@@ -4547,6 +4741,37 @@ components:
         version:
           type: integer
           format: int64
+    ScheduleView:
+      type: object
+      description: Five cron fields (`0 9 * * 1-5`), read in a time zone (`Europe/Berlin`).
+      required:
+      - cron
+      - zone
+      properties:
+        cron:
+          type: string
+        zone:
+          type: string
+    SessionChange:
+      type: object
+      description: What to change; what is left out stays. A conversation has only a title.
+      properties:
+        audience:
+          oneOf:
+          - $ref: '#/components/schemas/AudienceView'
+            description: Always-on agents only.
+          - type: 'null'
+        paused:
+          type:
+          - boolean
+          - 'null'
+          description: 'Always-on agents only: switched off, nothing wakes it and the answer under way stops.'
+        title:
+          type:
+          - string
+          - 'null'
+          description: Not empty, at most 200 characters.
+      additionalProperties: false
     SessionDetail:
       allOf:
       - $ref: '#/components/schemas/SessionView'
@@ -4576,6 +4801,12 @@ components:
           state:
             $ref: '#/components/schemas/SessionState'
       description: A conversation and everything said in it.
+    SessionKindView:
+      type: string
+      description: Whose a session is.
+      enum:
+      - chat
+      - always_on
     SessionList:
       type: object
       required:
@@ -4585,7 +4816,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SessionView'
-          description: The person's conversations in the workspace, the one touched last first.
+          description: The person's conversations, the one touched last first; or the always-on agents they may reach, by name.
     SessionState:
       type: string
       description: How a conversation stands.
@@ -4597,9 +4828,10 @@ components:
       - failed
     SessionView:
       type: object
-      description: A conversation with an agent.
+      description: A conversation with an agent, or an always-on agent.
       required:
       - id
+      - kind
       - title
       - agent_id
       - created_ms
@@ -4608,14 +4840,21 @@ components:
         agent_id:
           type: string
           description: The agent it talks to; empty for the plain assistant.
+        always_on:
+          oneOf:
+          - $ref: '#/components/schemas/AlwaysOnView'
+            description: 'For an always-on agent: how it is set up.'
+          - type: 'null'
         created_ms:
           type: integer
           format: int64
         id:
           type: string
+        kind:
+          $ref: '#/components/schemas/SessionKindView'
         title:
           type: string
-          description: What was first said in it, until it is renamed.
+          description: A conversation is called by what was first said in it, until it is renamed; an always-on agent by its name.
         updated_ms:
           type: integer
           format: int64
@@ -4966,6 +5205,17 @@ components:
       description: |-
         One event of the stream. An answer is `run.started`, then any number of `message.delta`, `tool.started` and `tool.finished`, and one of
         `run.completed`, `run.waiting` and `run.failed`.
+    ToolAccess:
+      type: object
+      description: Which version may use its tools.
+      required:
+      - version
+      properties:
+        version:
+          type: integer
+          format: int64
+          description: A version of the agent; from then on that version runs, until this is changed or taken back.
+      additionalProperties: false
     ToolCallView:
       type: object
       description: A tool the assistant asked for.
@@ -5016,16 +5266,49 @@ components:
       properties:
         text:
           type: string
-    Triggers:
+    TriggerList:
       type: object
       required:
-      - topics
+      - items
       properties:
-        topics:
+        items:
           type: array
           items:
-            type: string
-          description: The topics whose messages start a run of the workflow.
+            $ref: '#/components/schemas/TriggerView'
+    TriggerView:
+      type: object
+      required:
+      - id
+      - message
+      - created_by
+      - created_ms
+      properties:
+        always_on_agent_id:
+          type:
+          - string
+          - 'null'
+        created_by:
+          type: string
+        created_ms:
+          type: integer
+          format: int64
+        id:
+          type: string
+        message:
+          type: string
+          description: What the agent is told when its schedule comes.
+        schedule:
+          oneOf:
+          - $ref: '#/components/schemas/ScheduleView'
+          - type: 'null'
+        topic:
+          type:
+          - string
+          - 'null'
+        workflow_id:
+          type:
+          - string
+          - 'null'
     Trust:
       type: string
       enum:

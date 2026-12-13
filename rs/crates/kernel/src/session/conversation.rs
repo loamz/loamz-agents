@@ -12,15 +12,19 @@ pub enum Cause {
     Schedule, // Scheduled run
     Timer,    // Wake-up requested by the agent
     Event,    // Published topic event
+    Request,  // Another agent asks this one something
+    Reply,    // The answer to something this agent asked another
 }
 
 impl Cause {
-    const ALL: [(Self, &'static str); 5] = [
+    const ALL: [(Self, &'static str); 7] = [
         (Self::Agent, "agent"),
         (Self::Message, "message"),
         (Self::Schedule, "schedule"),
         (Self::Timer, "timer"),
         (Self::Event, "event"),
+        (Self::Request, "request"),
+        (Self::Reply, "reply"),
     ];
 
     #[must_use]

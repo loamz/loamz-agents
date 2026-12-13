@@ -218,6 +218,8 @@ pub enum Mode {
     RunsPythonThenSays,
     ReadsSkillThenSays,
     WebSearchThenSays,
+    /// Asks the first always-on agent it may ask, when a person wrote; otherwise counts.
+    AsksAgentThenSays,
 }
 
 pub struct Scripted {
@@ -238,6 +240,9 @@ impl Model for Scripted {
             .messages
             .last()
             .is_some_and(|m| m.role == Role::Tool);
+        if self.mode == Mode::AsksAgentThenSays {
+            return ask_agent(&request, gate);
+        }
         if self.mode != Mode::Count && !request.tools.is_empty() {
             if last_is_tool {
                 let said = format!(
@@ -292,6 +297,37 @@ impl Model for Scripted {
         }
         let said = format!("{} messages", request.messages.len());
         Box::pin(gated(gate, said))
+    }
+}
+
+/// Asks the first agent `ask_agent` offers what a person wrote, and says what came back; to anything else it counts.
+fn ask_agent(request: &ModelRequest, gate: Option<Arc<Notify>>) -> ModelStream {
+    let last = request.messages.last().expect("a message");
+    let offered = request.tools.iter().find(|t| t.name == "ask_agent");
+    let first = offered.and_then(|t| t.parameters["properties"]["agent_id"]["enum"][0].as_str());
+    let a_person_wrote = last.role == Role::User && !last.text.starts_with('[');
+    let usage = Usage {
+        input_tokens: 3,
+        output_tokens: 1,
+        cached_tokens: 0,
+    };
+    match (first, a_person_wrote, last.role == Role::Tool) {
+        (Some(agent), true, _) => {
+            let call = ToolCall {
+                id: "call_ask".into(),
+                name: "ask_agent".into(),
+                arguments: json!({"agent_id": agent, "question": last.text}),
+            };
+            Box::pin(futures_util::stream::iter(vec![
+                Ok(ModelEvent::Call(call)),
+                Ok(ModelEvent::Done(usage)),
+            ]))
+        }
+        (_, _, true) => Box::pin(futures_util::stream::iter(vec![
+            Ok(ModelEvent::Delta(format!("the tool said: {}", last.text))),
+            Ok(ModelEvent::Done(usage)),
+        ])),
+        _ => Box::pin(gated(gate, format!("{} messages", request.messages.len()))),
     }
 }
 
@@ -696,6 +732,7 @@ pub async fn build(setup: Setup) -> Server {
         agents: Agents::new(db.clone()),
         approvals: loamz_agents_stores::Approvals::new(db.clone()),
         audit: Audit::new(db.clone()),
+        triggers: loamz_agents_stores::Triggers::new(db.clone()),
         workflows: Workflows::new(db),
         voice: Arc::new(StubVoice),
         model: Arc::new(Scripted {

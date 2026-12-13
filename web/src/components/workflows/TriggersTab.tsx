@@ -1,50 +1,67 @@
 import { Plus, Trash2, Zap } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Button, Input, Section, toast } from "@/src/design";
-import { formatProblem, type WorkflowDetail } from "@/src/lib/api";
+import { formatProblem, type TriggerView, type WorkflowDetail } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 
 export function TriggersTab({ workflow }: { workflow: WorkflowDetail }) {
   const { workspace } = useAuth();
   const api = useAgentsApi();
 
-  const [topics, setTopics] = useState<string[]>([]);
+  const [triggers, setTriggers] = useState<TriggerView[]>([]);
   const [loading, setLoading] = useState(true);
   const [newTopic, setNewTopic] = useState("");
   const [saving, setSaving] = useState(false);
+  const topics = triggers.map((t) => t.topic ?? "");
 
-  useEffect(() => {
+  const load = useCallback(async () => {
     if (!api) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await api.GET("/api/v1/workspaces/{ws}/workflows/{id}/triggers", {
-          params: { path: { ws: workspace, id: workflow.id } },
-        });
-        if (!cancelled && res.data) setTopics(res.data.topics);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
+    try {
+      const res = await api.GET("/api/v1/workspaces/{ws}/triggers", {
+        params: { path: { ws: workspace }, query: { workflow_id: workflow.id } },
+      });
+      if (res.data) setTriggers(res.data.items);
+    } finally {
+      setLoading(false);
+    }
   }, [api, workspace, workflow.id]);
 
-  const saveTopics = async (next: string[]) => {
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const addTopic = async (topic: string) => {
     if (!api || !workflow.mine) return;
     setSaving(true);
     try {
-      const res = await api.PUT("/api/v1/workspaces/{ws}/workflows/{id}/triggers", {
-        params: { path: { ws: workspace, id: workflow.id } },
-        body: { topics: next },
+      const res = await api.POST("/api/v1/workspaces/{ws}/triggers", {
+        params: { path: { ws: workspace } },
+        body: { workflow_id: workflow.id, topic },
       });
-      if (res.error || !res.data) {
+      if (res.error) {
         toast.error(formatProblem(res.error, "Could not save triggers"));
         return;
       }
-      setTopics(res.data.topics);
       toast.success("Triggers saved");
+      await load();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeTrigger = async (trigger: TriggerView) => {
+    if (!api || !workflow.mine) return;
+    setSaving(true);
+    try {
+      const res = await api.DELETE("/api/v1/workspaces/{ws}/triggers/{id}", {
+        params: { path: { ws: workspace, id: trigger.id } },
+      });
+      if (res.error) {
+        toast.error(formatProblem(res.error, "Could not save triggers"));
+        return;
+      }
+      toast.success("Triggers saved");
+      await load();
     } finally {
       setSaving(false);
     }
@@ -55,11 +72,7 @@ export function TriggersTab({ workflow }: { workflow: WorkflowDetail }) {
     const t = newTopic.trim();
     if (!t || topics.includes(t)) return;
     setNewTopic("");
-    void saveTopics([...topics, t]);
-  };
-
-  const handleRemove = (topic: string) => {
-    void saveTopics(topics.filter((t) => t !== topic));
+    void addTopic(t);
   };
 
   if (loading) {
@@ -92,11 +105,11 @@ export function TriggersTab({ workflow }: { workflow: WorkflowDetail }) {
           <p className="text-xs text-muted">No topic triggers configured.</p>
         ) : (
           <ul className="divide-y divide-border rounded-lg border border-border">
-            {topics.map((topic) => (
-              <li key={topic} className="flex items-center justify-between gap-3 px-3 py-2">
+            {triggers.map((trigger) => (
+              <li key={trigger.id} className="flex items-center justify-between gap-3 px-3 py-2">
                 <div className="flex items-center gap-2">
                   <Zap className="size-4 text-muted" />
-                  <span className="font-mono text-xs text-foreground">{topic}</span>
+                  <span className="font-mono text-xs text-foreground">{trigger.topic}</span>
                 </div>
                 {workflow.mine && (
                   <Button
@@ -104,8 +117,8 @@ export function TriggersTab({ workflow }: { workflow: WorkflowDetail }) {
                     variant="danger"
                     size="icon-sm"
                     disabled={saving}
-                    aria-label={`Remove ${topic}`}
-                    onClick={() => handleRemove(topic)}
+                    aria-label={`Remove ${trigger.topic}`}
+                    onClick={() => void removeTrigger(trigger)}
                   >
                     <Trash2 />
                   </Button>

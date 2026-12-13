@@ -4,7 +4,7 @@
 use loamz_agents_kernel::{Cause, Entry, Message, Role, SentFile};
 use sqlx::{AnyConnection, AssertSqlSafe, Row};
 
-use super::{SessionKind, Sessions, files, known, say, triggers, turn};
+use super::{SessionKind, Sessions, files, known, say, schedules, turn};
 use crate::{
     DbError,
     clock::new_id,
@@ -125,7 +125,7 @@ pub(super) async fn take(
             .execute(&mut *tx)
             .await?;
         if cause == Cause::Schedule {
-            triggers::again(
+            schedules::again(
                 engine,
                 &mut *tx,
                 held,
@@ -182,15 +182,16 @@ impl Sessions {
                 .await?;
             return Ok(Sent::Already(row.try_get("id")?));
         };
-        // A conversation is called by what was first said in it.
+        // A conversation is called by what was first said in it; an always-on agent keeps its name.
         let first = match (message.text.trim(), message.files) {
             ("", [file, ..]) => &file.path,
             (text, _) => text,
         };
         let now = self.db.engine.now();
         sqlx::query(AssertSqlSafe(format!(
-            "UPDATE sessions SET title = CASE WHEN title = '' THEN $1 ELSE title END, updated_ms = {now} WHERE id = $2"
+            "UPDATE sessions SET title = CASE WHEN title = '' AND kind = $1 THEN $2 ELSE title END, updated_ms = {now} WHERE id = $3"
         )))
+        .bind(SessionKind::Chat.as_str())
         .bind(first.chars().take(TITLE).collect::<String>())
         .bind(session)
         .execute(&mut *tx)

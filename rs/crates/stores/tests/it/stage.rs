@@ -17,11 +17,12 @@ use loamz_agents_kernel::{
     SessionStore, Step, Tool, ToolCall, ToolError, ToolSpec, TurnLimits, Usage, model::ModelStream,
 };
 use loamz_agents_runtime::{
-    End, Executor, Kind, Limits, Lives, Owned, Places, Runtime, State, Task, TaskError, Timing,
+    BadSchedule, End, Executor, Kind, Limits, Lives, Owned, Places, Runtime, State, Task,
+    TaskError, Timing,
 };
 use loamz_agents_stores::{
-    ApprovalDecision, Approvals, Db, DecisionResult, NewMessage, NewSession, PendingApproval, Sent,
-    SessionKind, Sessions, Tasks,
+    ApprovalDecision, Approvals, Db, DecisionResult, NewMessage, NewSession, NewTrigger,
+    PendingApproval, Sent, SessionKind, Sessions, Tasks, TriggerTarget, Triggers, When,
 };
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
@@ -419,6 +420,23 @@ impl Stage {
                 format!("{who}: {}{}", e.message.text, calls.join("+"))
             })
             .collect()
+    }
+
+    /// Ana adds a trigger to one of her always-on agents.
+    pub async fn trigger(
+        &self,
+        session: &str,
+        when: When<'_>,
+        message: &str,
+    ) -> Result<String, BadSchedule> {
+        let new = NewTrigger {
+            workspace: "w1",
+            target: TriggerTarget::AlwaysOnAgent(session),
+            when,
+            message,
+            by: "ana",
+        };
+        Triggers::new(self.db.clone()).add(&new).await.expect("sql")
     }
 
     /// What waits for Ana.

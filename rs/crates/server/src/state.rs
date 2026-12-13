@@ -4,7 +4,7 @@ use loamz_agents_kernel::{Model, TurnLimits, Voice};
 use loamz_agents_runtime::{Lives, Runtime};
 use loamz_agents_stores::{
     Agents, Approvals, Audit, Budgets, Eraser, Events, Feed, Identities, Installs, Sessions,
-    Skills, Tasks, Workflows,
+    Skills, Tasks, Triggers, Workflows,
 };
 
 use crate::{
@@ -39,6 +39,7 @@ pub struct App {
     pub identities: Identities,
     pub installs: Installs,
     pub workflows: Workflows,
+    pub triggers: Triggers,
     pub model: Arc<dyn Model>,
     /// Speech to text, text to speech and live voice keys.
     pub voice: Arc<dyn Voice>,

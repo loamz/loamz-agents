@@ -20,6 +20,7 @@ pub fn generated() -> utoipa::openapi::OpenApi {
     doc.merge(crate::erase::Doc::openapi());
     doc.merge(crate::identity::Doc::openapi());
     doc.merge(crate::topics::Doc::openapi());
+    doc.merge(crate::triggers::Doc::openapi());
     doc.merge(crate::knowledge::doc());
     doc.merge(crate::mcp::Doc::openapi());
     doc.merge(crate::marketplace::Doc::openapi());
