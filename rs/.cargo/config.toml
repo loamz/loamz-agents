@@ -1,0 +1,3 @@
+# `cargo xtask <task>`: our own build tools, written in Rust like everything else here. See xtask/src/main.rs.
+[alias]
+xtask = "run --quiet --locked --package xtask --"

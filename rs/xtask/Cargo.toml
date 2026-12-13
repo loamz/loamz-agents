@@ -1,0 +1,17 @@
+[package]
+name = "xtask"
+description = "Build tools of this repository, run as `cargo xtask <task>`. Nothing of it is in the server."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }

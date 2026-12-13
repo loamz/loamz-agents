@@ -15,7 +15,8 @@ members = [
     "integrations/loamz-data",
     "integrations/mcp",
     "integrations/exa",
-    "integrations/document-reader"
+    "integrations/document-reader",
+    "xtask"
 ]
 
 [workspace.package]

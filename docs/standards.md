@@ -36,7 +36,7 @@ SQL lives only in `stores`. HTTP calls to other systems live only in `providers`
 ## Libraries first
 
 Write only what is ours: the product's rules, sign-in, authorization, audit. For the rest use an official or popular library, with
-its entry in `rs/DEPENDENCIES.toml`. One way to do each job: when a second appears, keep the better one and delete the other.
+its entry in `rs/DEPENDENCIES.toml` (`cargo xtask check-deps`). One way to do each job: when a second appears, keep the better one and delete the other.
 
 ## Size and names
 
