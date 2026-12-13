@@ -58,7 +58,7 @@ enum Event {
     #[serde(rename = "response.refusal.delta")]
     Refusal { delta: String },
     #[serde(rename = "response.output_item.done")]
-    Item { item: OutputItem },
+    Item { item: Value },
     #[serde(rename = "response.completed")]
     Completed { response: Final },
     #[serde(rename = "response.incomplete")]
@@ -107,6 +107,13 @@ struct PendingCall {
 struct WireUsage {
     input_tokens: u64,
     output_tokens: u64,
+    input_tokens_details: Option<InputDetails>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+struct InputDetails {
+    #[serde(default)]
+    cached_tokens: u64,
 }
 
 impl From<WireUsage> for Usage {
@@ -114,6 +121,7 @@ impl From<WireUsage> for Usage {
         Self {
             input_tokens: u.input_tokens,
             output_tokens: u.output_tokens,
+            cached_tokens: u.input_tokens_details.map_or(0, |d| d.cached_tokens),
         }
     }
 }
@@ -136,19 +144,30 @@ impl Model for OpenAi {
 
     fn stream(&self, request: ModelRequest) -> ModelStream {
         let aliases = wire::aliases(&request.tools);
-        let body = wire::body(&self.model, &request);
-        drop(request);
-        let gate = self.gate.clone();
+        let body = wire::body(&self.model, &request, true);
+        // Kept only where it may be sent a second time, in plain words.
+        let spare = wire::has_originals(&self.model, &request).then_some(request);
+        let (gate, model) = (self.gate.clone(), self.model.clone());
         let post = self
             .http
             .post(format!("{}/v1/responses", self.base))
             .bearer_auth(&self.key)
             .header("content-type", "application/json");
         Box::pin(try_stream! {
-            let body = body.map_err(|_| ModelError::Transport("the request could not be written".into()))?;
-            let mut begun = gate.send(post.body(body)).await?;
+            let unwritable = |_| ModelError::Transport("the request could not be written".into());
+            let plain = post.try_clone();
+            let mut begun = match (gate.send(post.body(body.map_err(unwritable)?)).await, spare, plain) {
+                (Ok(begun), ..) => begun,
+                // A vendor does not take back what it sealed for another key. Then the model is told what it said, without its thoughts.
+                (Err(refused), Some(request), Some(plain)) if refused.invalid => {
+                    let body = wire::body(&model, &request, false).map_err(unwritable)?;
+                    gate.send(plain.body(body)).await?
+                }
+                (Err(refused), ..) => Err(refused)?,
+            };
             let mut lines = Lines::default();
             let mut calls: Vec<PendingCall> = Vec::new();
+            let mut items: Vec<Value> = Vec::new();
             let mut said = false;
             while let Some(piece) = begun.response.chunk().await.map_err(|_| ModelError::Transport("the model provider's answer broke off".into()))? {
                 lines.add(&piece)?;
@@ -158,13 +177,17 @@ impl Model for OpenAi {
                             said = true;
                             yield ModelEvent::Delta(delta);
                         }
-                        Event::Item { item: OutputItem::FunctionCall { call_id, name, arguments } } => {
-                            if calls.len() >= MAX_CALLS {
-                                Err(ModelError::Provider("the model asked for too many tools at once".into()))?;
+                        Event::Item { item } => {
+                            if let OutputItem::FunctionCall { call_id, name, arguments } = OutputItem::deserialize(&item).map_err(|_| unreadable())? {
+                                if calls.len() >= MAX_CALLS {
+                                    Err(ModelError::Provider("the model asked for too many tools at once".into()))?;
+                                }
+                                calls.push(PendingCall { id: call_id, name, arguments });
                             }
-                            calls.push(PendingCall { id: call_id, name, arguments });
+                            items.push(item);
                         }
                         Event::Completed { response } | Event::Incomplete { response } => {
+                            let whole = response.incomplete_details.is_none();
                             let reason = response.incomplete_details.map(|d| d.reason);
                             if let Some(why) = unanswered(reason.as_deref(), !said || !calls.is_empty()) {
                                 Err(ModelError::Provider(why.into()))?;
@@ -175,6 +198,9 @@ impl Model for OpenAi {
                                 let name = aliases.get(&c.name).cloned().unwrap_or(c.name);
                                 yield ModelEvent::Call(ToolCall { id: c.id, name, arguments });
                             }
+                            if whole && let Some(original) = wire::keep(&model, std::mem::take(&mut items)) {
+                                yield ModelEvent::Original(original);
+                            }
                             yield ModelEvent::Done(response.usage.map(Usage::from).unwrap_or_default());
                             return;
                         }
@@ -183,7 +209,7 @@ impl Model for OpenAi {
                             Err(ModelError::Provider(why))?;
                         }
                         Event::Error { message } => Err(ModelError::Provider(message))?,
-                        Event::Text { .. } | Event::Refusal { .. } | Event::Item { item: OutputItem::Other } | Event::Other => {}
+                        Event::Text { .. } | Event::Refusal { .. } | Event::Other => {}
                     }
                 }
             }

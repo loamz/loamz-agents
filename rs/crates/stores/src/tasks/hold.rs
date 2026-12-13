@@ -46,14 +46,15 @@ pub(crate) async fn hold(
     let now = db.engine.now();
     let row = sqlx::query(AssertSqlSafe(format!(
         "UPDATE tasks SET lease_ms = {now} + {LEASE_MS}, lost = CASE WHEN $1 = 1 THEN 0 ELSE lost END, reserved = $2, \
-         input_tokens = input_tokens + $3, output_tokens = output_tokens + $4 \
-         WHERE id = $5 AND generation = $6 AND state = 'running' AND lease_ms > {now} \
+         input_tokens = input_tokens + $3, output_tokens = output_tokens + $4, cached_tokens = cached_tokens + $5 \
+         WHERE id = $6 AND generation = $7 AND state = 'running' AND lease_ms > {now} \
          RETURNING workspace, subject, person, bound, lane, stop, lease_ms"
     )))
     .bind(i64::from(progress.made))
     .bind(progress.reserve)
     .bind(big(progress.used.input_tokens))
     .bind(big(progress.used.output_tokens))
+    .bind(big(progress.used.cached_tokens))
     .bind(&owned.id)
     .bind(owned.generation)
     .fetch_optional(&mut *tx)

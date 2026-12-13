@@ -71,6 +71,23 @@ impl std::fmt::Debug for Attachment {
     }
 }
 
+/// An answer exactly as the model gave it, with what it thought on the way: sealed, only its provider can read that. The same model gets
+/// it back like this and goes on from there. Any other is given the text and the calls.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Original {
+    /// Which model said it.
+    pub model: String,
+    /// In its provider's own format; nothing else looks inside.
+    pub items: Vec<Value>,
+}
+
+/// What a model thought is not for logs either.
+impl std::fmt::Debug for Original {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Original({}, {} items)", self.model, self.items.len())
+    }
+}
+
 /// One thing in a conversation. An assistant message may carry the tool calls it made; a tool message says which call it answers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
@@ -88,6 +105,9 @@ pub struct Message {
     /// stay in the file they came from.
     #[serde(skip)]
     pub attachments: Vec<Attachment>,
+    /// For an assistant message: what it was, where the text and the calls do not say it all.
+    #[serde(skip)]
+    pub original: Option<Original>,
 }
 
 impl Message {
@@ -100,6 +120,7 @@ impl Message {
             call_id: None,
             failed: false,
             attachments: Vec::new(),
+            original: None,
         }
     }
 
@@ -112,6 +133,7 @@ impl Message {
             call_id: None,
             failed: false,
             attachments: Vec::new(),
+            original: None,
         }
     }
 
@@ -124,6 +146,7 @@ impl Message {
             call_id: Some(call_id.into()),
             failed: false,
             attachments: Vec::new(),
+            original: None,
         }
     }
 }
@@ -131,6 +154,9 @@ impl Message {
 /// What one model call asks for.
 #[derive(Clone, Debug)]
 pub struct ModelRequest {
+    /// Which conversation it belongs to, or nothing. Its requests begin alike, and a provider that knows they belong together need not
+    /// read that beginning again.
+    pub conversation: String,
     pub messages: Vec<Message>,
     pub tools: Vec<ToolSpec>,
     /// The most the answer may be, in tokens. The loop always sets one: nothing runs unbounded.
@@ -142,6 +168,8 @@ pub struct ModelRequest {
 pub struct Usage {
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// The part of the input that the provider still had from an earlier request. It costs a fraction of the rest.
+    pub cached_tokens: u64,
 }
 
 impl Usage {
@@ -150,6 +178,7 @@ impl Usage {
         Self {
             input_tokens: self.input_tokens + other.input_tokens,
             output_tokens: self.output_tokens + other.output_tokens,
+            cached_tokens: self.cached_tokens + other.cached_tokens,
         }
     }
 }
@@ -160,6 +189,8 @@ pub enum ModelEvent {
     Delta(String),
     /// The model asks for a tool; its arguments are complete.
     Call(ToolCall),
+    /// The whole answer as it was, when there is more to it than its text and calls. It comes right before the end.
+    Original(Original),
     /// The model has finished this turn.
     Done(Usage),
 }

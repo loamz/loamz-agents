@@ -327,7 +327,7 @@ async fn time_passes(stage: &Stage) {
     .await;
 }
 
-async fn number(stage: &Stage, sql: &'static str) -> i64 {
+pub(crate) async fn number(stage: &Stage, sql: &'static str) -> i64 {
     let row = sqlx::query_scalar(sql).fetch_one(stage.db.pool()).await;
     row.expect("a number")
 }
@@ -374,7 +374,7 @@ async fn an_event_wakes_once_and_the_agent_can_ask_to_be_woken_again() {
     assert_eq!(causes(&stage, &named).await, [Cause::Event, Cause::Timer]);
     let last = stage.model.asked.lock().expect("lock").last().cloned();
     let last = last.expect("asked").messages;
-    assert!(last[0].text.contains("# Your notes\nstock is low"));
+    assert_eq!(last[1].text, "# Your notes\nstock is low");
     assert!(last[last.len() - 1].text.ends_with("look again"));
     stage.runtime.close().await;
 }
@@ -413,53 +413,5 @@ async fn a_schedule_wakes_it_every_time_but_not_for_the_times_it_missed() {
     assert!(gone.expect("remove"));
     let left = "SELECT COUNT(*) FROM wakes WHERE taken_ms = 0";
     assert_eq!(number(&stage, left).await, 0);
-    stage.runtime.close().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_long_conversation_is_summed_up_and_an_old_question_still_runs_exactly() {
-    let pay = Doer::acting(
-        "pay",
-        Recovery::Ask,
-        Approval::Always,
-        Duration::ZERO,
-        |_, arguments| Ok(format!("paid {}", arguments["for"]).into()),
-    );
-    let mut script = Script::new(|r| match newest(r).text.as_str() {
-        "pay them" => Reply::Calls(vec![("a", "pay")]),
-        _ if r.messages[0].text.contains("You keep the memory") => text("They talked."),
-        _ => text("word ".repeat(100)),
-    })
-    .tool(pay.clone());
-    script.limits.context_tokens = 1500;
-    let stage = Stage::new(script).await;
-    let chat = stage.chat().await;
-    stage.say(&chat, "m0", "pay them").await;
-    stage.rest(&chat).await;
-    for i in 0..8 {
-        stage
-            .say(&chat, &format!("m{}", i + 1), &"talk ".repeat(50))
-            .await;
-        assert_eq!(stage.rest(&chat).await.0, State::Waiting);
-    }
-    let shown = stage.model.asked.lock().expect("lock").last().cloned();
-    let shown = shown.expect("asked").messages;
-    assert!(
-        shown[0]
-            .text
-            .contains("# What happened before\nThey talked.")
-    );
-    assert!(shown.len() < 10, "{} messages", shown.len());
-    // Everything that was said is still there, and the question is the one that was asked.
-    assert_eq!(stage.said(&chat).await.len(), 2 + 16);
-    stage.decide(true).await;
-    assert_eq!(stage.rest(&chat).await.0, State::Done);
-    assert!(
-        stage
-            .story(&chat)
-            .await
-            .iter()
-            .any(|s| s == "tool: paid \"a\"")
-    );
     stage.runtime.close().await;
 }

@@ -92,6 +92,7 @@ pub fn run(
         yield RunEvent::Started { model: model.name().to_owned() };
         for _ in 0..limits.max_steps {
             let mut events = model.stream(ModelRequest {
+                conversation: String::new(),
                 messages: messages.clone(),
                 tools: specs.clone(),
                 max_output_tokens: limits.max_output_tokens,
@@ -115,6 +116,7 @@ pub fn run(
                         yield RunEvent::Delta { text };
                     }
                     Ok(Some(Ok(ModelEvent::Call(call)))) => calls.push(call),
+                    Ok(Some(Ok(ModelEvent::Original(_)))) => {}
                     Ok(Some(Ok(ModelEvent::Done(u)))) => {
                         usage = usage.plus(u);
                         turn_done = true;

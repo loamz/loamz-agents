@@ -52,6 +52,7 @@ impl Model for Slow {
         let done = ModelEvent::Done(Usage {
             input_tokens: 6000,
             output_tokens: 600,
+            cached_tokens: 0,
         });
         futures_util::stream::iter(0..words)
             .then(|_| async {

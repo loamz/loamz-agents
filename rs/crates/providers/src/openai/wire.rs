@@ -4,7 +4,7 @@
 use std::{borrow::Cow, collections::HashMap};
 
 use base64::{display::Base64Display, engine::general_purpose::STANDARD};
-use loamz_agents_kernel::{Attachment, Message, ModelRequest, Role, ToolSpec};
+use loamz_agents_kernel::{Attachment, Message, ModelRequest, Original, Role, ToolSpec};
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -16,6 +16,9 @@ struct Body<'a> {
     /// Nothing is kept by the vendor: each request carries the whole conversation.
     store: bool,
     max_output_tokens: u32,
+    /// Sends the requests of a conversation to where its beginning was read before, and keeps conversations apart.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    prompt_cache_key: &'a str,
     input: Vec<Item<'a>>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tools: Vec<Function<'a>>,
@@ -39,6 +42,7 @@ enum Item<'a> {
         call_id: &'a str,
         output: Content<'a>,
     },
+    AsItWas(&'a Value),
 }
 
 #[derive(Serialize)]
@@ -128,6 +132,36 @@ fn content(message: &Message) -> Content<'_> {
     Content::Parts(text.into_iter().chain(files).collect())
 }
 
+/// The answer as `model` gave it, if it did.
+fn original<'a>(message: &'a Message, model: &str) -> Option<&'a Original> {
+    message.original.as_ref().filter(|o| o.model == model)
+}
+
+/// Whether anything in a conversation would be sent back to `model` as it was.
+pub(super) fn has_originals(model: &str, request: &ModelRequest) -> bool {
+    request
+        .messages
+        .iter()
+        .any(|m| original(m, model).is_some())
+}
+
+/// What an answer was, when its text and calls do not say it all: thoughts go back where they were, and text with the part it played.
+pub(super) fn keep(model: &str, items: Vec<Value>) -> Option<Original> {
+    let thought = |item: &Value| item["type"] == "reasoning";
+    // A thought that is not sealed into the item is only the name of something that the vendor did not keep.
+    let sealed = |item: &Value| {
+        item["encrypted_content"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty())
+    };
+    let more = items.iter().any(|i| thought(i) || i["phase"].is_string());
+    let whole = items.iter().all(|i| !thought(i) || sealed(i));
+    (more && whole).then(|| Original {
+        model: model.to_owned(),
+        items,
+    })
+}
+
 /// One message: a turn that called tools is its words and then one item per call.
 fn items(message: &Message) -> Vec<Item<'_>> {
     match message.role {
@@ -157,13 +191,25 @@ fn items(message: &Message) -> Vec<Item<'_>> {
     }
 }
 
-pub(super) fn body(model: &str, request: &ModelRequest) -> Result<Vec<u8>, serde_json::Error> {
+/// The request. With `originals`, the model gets its own answers back as they were.
+pub(super) fn body(
+    model: &str,
+    request: &ModelRequest,
+    originals: bool,
+) -> Result<Vec<u8>, serde_json::Error> {
+    let input = request.messages.iter().flat_map(|message| {
+        match original(message, model).filter(|_| originals) {
+            Some(original) => original.items.iter().map(Item::AsItWas).collect(),
+            None => items(message),
+        }
+    });
     serde_json::to_vec(&Body {
         model,
         stream: true,
         store: false,
         max_output_tokens: request.max_output_tokens,
-        input: request.messages.iter().flat_map(items).collect(),
+        prompt_cache_key: &request.conversation,
+        input: input.collect(),
         tools: request
             .tools
             .iter()

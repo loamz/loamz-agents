@@ -4,6 +4,7 @@
 mod bus;
 mod chats;
 mod concurrent;
+mod memory;
 mod records;
 mod recovery;
 mod runtime;

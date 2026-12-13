@@ -31,7 +31,7 @@ The tables, types and rules behind [the high-level design](hld.md).
 ```
 
 ## 2. Tables
-The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
+The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`, `0023_model_cache.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
 ```
  tasks  <-- one row per piece of work, whatever kind
    ^
@@ -163,9 +163,9 @@ pub fn next(state: &ExecState) -> Next;     // no I/O, no conversation, no model
 ```
 `ExecState` is always loaded whole. The conversation is loaded separately, only for `Think`.
 
-**Model context**, rebuilt for each model call: instructions, notes, summary, open operations, then the newest whole turns that fit. A call is never separated from its result. Over 60% of the model's limit, one model call notes what is worth remembering of the older part; the conversation itself is not touched. **The memory is only added to,** and written anew as a whole when it is longer than a fifth of the limit (4,000 tokens at most): a text that is rewritten every time loses a little each time, and what is lost once is gone. Events are marked as outside data, not instructions. Open calls are written in by us, never by a summary. An answer that comes after other talk is told as news where it came, because a provider wants every call answered right behind it.
+**Model context**, rebuilt for each model call: the instructions, what the agent remembers (notes and summary) as a message of its own, then the newest whole turns that fit. What changes least comes first and nothing shown once is changed, so the provider need not read the same beginning twice. How long it is comes from the provider's own count of the last request; only what came later is guessed. A call is never separated from its result. Over 60% of the model's limit, one model call notes what is worth remembering of the older part; the conversation itself is not touched. The request shows only that part, not what is noted already, and the task stands behind the text: a model that sees the old notes writes them again and passes over what is new, and one that reads a person's question last answers it. A short message of a person whose numbers, dates or ids are in no note is kept word for word. **The memory is only added to**, so a later line counts over an earlier one. When it is longer than a fifth of the limit (4,000 tokens at most), a request of its own first asks for the same memory in fewer words: a text that is rewritten every time loses a little each time, and what is lost once is gone. An answer that lost more than half of the numbers, dates and ids is not taken; the memory then stays as it was, and only at twice that length its oldest lines go. Events are marked as outside data, not instructions. Open calls are written in by us, never by a summary. An answer that comes after other talk is told as news where it came, because a provider wants every call answered right behind it.
 
-**Provider:** the request is written straight to bytes; replies are cut into whole frames before decoding; one retry on 429, 5xx or no connection, before any text is shown; after a 429 everybody waits as long as the provider says.
+**Provider:** the request is written straight to bytes; replies are cut into whole frames before decoding; one retry on 429, 5xx or no connection, before any text is shown; after a 429 everybody waits as long as the provider says. Nothing is stored there (`store: false`). Each conversation has its own cache key (the session id), and the tokens read from the cache are recorded with every turn. An answer with sealed reasoning is kept as it came (`messages.original`) and goes back to the same model unchanged until the memory takes it over; another model gets the plain words, and so does one that refuses the original. A token budget counts cached tokens in full.
 
 ## 6. Operations on the outside world
 ```rust
@@ -242,7 +242,7 @@ On SIGTERM or Ctrl-C: stop claiming, let each task end or reach a saved step (up
 | `LOAMZ_AGENTS_MODEL_CONTEXT` | 128000 | tokens the model can be shown |
 | `LOAMZ_AGENTS_ADDRESS` | none | where the other servers reach this one; needed with more than one |
 
-Budget: spent = `token_usage` in the window + `reserved` on running tasks. Each model call reserves its own input and output first.
+Budget: spent = `token_usage` in the window (all tokens, cached ones too) + `reserved` on running tasks. Each model call reserves its own input and output first.
 
 ## 11. API
 Under `/api/v1/workspaces/{ws}`. No old routes are kept; the console, Loamz Chat (`chat-bridge`) and the Python client use these. In a chat the agent asks in the conversation (`asks` of the session), and the same `POST /approvals/{id}` answers.

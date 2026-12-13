@@ -63,6 +63,7 @@ fn done(i: u64, o: u64) -> Result<ModelEvent, ModelError> {
     Ok(ModelEvent::Done(Usage {
         input_tokens: i,
         output_tokens: o,
+        cached_tokens: 0,
     }))
 }
 
@@ -153,7 +154,8 @@ async fn a_run_streams_the_text_and_ends_with_what_was_said() {
         *usage,
         Usage {
             input_tokens: 3,
-            output_tokens: 2
+            output_tokens: 2,
+            cached_tokens: 0,
         }
     );
     assert_eq!(transcript, &vec![Message::assistant("Hello", vec![])]);
@@ -194,7 +196,8 @@ async fn the_model_asks_for_a_tool_and_is_asked_again_with_its_answer() {
         *usage,
         Usage {
             input_tokens: 30,
-            output_tokens: 9
+            output_tokens: 9,
+            cached_tokens: 0,
         },
         "usage adds up over the steps"
     );

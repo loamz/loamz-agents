@@ -77,7 +77,7 @@ impl Event<'_> {
                 output,
             } => json!({"id": id, "name": name, "ok": ok, "output": output}),
             Self::Completed { text, usage } => {
-                json!({"text": text, "input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens})
+                json!({"text": text, "input_tokens": usage.input_tokens, "cached_tokens": usage.cached_tokens, "output_tokens": usage.output_tokens})
             }
             Self::Failed { reason } => json!({"reason": reason}),
         };

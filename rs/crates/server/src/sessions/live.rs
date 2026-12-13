@@ -65,6 +65,8 @@ pub(super) enum StreamEvent {
     RunCompleted {
         text: String,
         input_tokens: u64,
+        /// The part of the input that the model provider still had from an earlier request.
+        cached_tokens: u64,
         output_tokens: u64,
     },
     /// The person has to decide something; the conversation says what.
