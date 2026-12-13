@@ -111,6 +111,8 @@ pub(crate) struct Turn<'a> {
     position: i64,
     /// How often the model was asked.
     asked: u32,
+    /// The memory was to be made shorter in this turn. Once is enough: if that did not work, it is added to as it is.
+    shortened: bool,
     usage: Usage,
     /// What the model says now and is not saved yet.
     said: String,
@@ -138,6 +140,7 @@ impl<'a> Turn<'a> {
             talk,
             position,
             asked: 0,
+            shortened: false,
             usage: Usage::default(),
             said: String::new(),
             last: String::new(),
@@ -302,14 +305,23 @@ impl<'a> Turn<'a> {
             .collect()
     }
 
+    /// Takes the part before `begin` into the memory, or first makes the memory shorter when it has become too long.
     async fn summarise(&mut self, begin: usize) -> Result<Step, Cut> {
-        let (older, _) = self.talk.entries.split_at(begin);
-        let upto = older.last().map_or(0, |e| e.seq);
         let room = self.agent.limits.context_tokens;
         let memory = &self.talk.session.summary;
+        let shorten = !self.shortened && context::too_long(memory, room);
+        let (older, _) = self.talk.entries.split_at(begin);
+        let (messages, upto) = if shorten {
+            self.shortened = true;
+            let first = self.talk.entries.first().map_or(0, |e| e.seq);
+            (context::to_shorten(memory, room), first - 1)
+        } else {
+            let last = older.last().map_or(0, |e| e.seq);
+            (context::to_remember(memory, older, room), last)
+        };
         let request = ModelRequest {
             conversation: String::new(),
-            messages: context::to_remember(memory, older, room),
+            messages,
             tools: Vec::new(),
             max_output_tokens: self.agent.limits.max_output_tokens,
         };
@@ -318,7 +330,12 @@ impl<'a> Turn<'a> {
         // It is not something the agent said: it must not be kept as such when the turn is cut here.
         let told = std::mem::take(&mut self.said);
         let usage = heard??.usage;
-        let text = context::remembered(&self.talk.session.summary, &told, room);
+        let memory = &self.talk.session.summary;
+        let text = if shorten {
+            context::shortened(memory, &told, room)
+        } else {
+            context::remembered(memory, &told)
+        };
         Ok(Step::Summary { text, upto, usage })
     }
 
