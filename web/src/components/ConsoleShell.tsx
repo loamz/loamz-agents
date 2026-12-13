@@ -13,7 +13,15 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const { ready, framed, token } = useAuth();
   const dialog = useWorkspaceDialog();
   const createWorkspace = () => dialog.setNewWsOpen(true);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState<boolean>();
+  const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 640px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 640px)");
+    const follow = () => setNarrow(query.matches);
+    query.addEventListener("change", follow);
+    return () => query.removeEventListener("change", follow);
+  }, []);
+  const compact = collapsed ?? (narrow && pathname.startsWith("/agents"));
   const [dark, setDark] = useState(false);
   useEffect(() => {
     const sync = () => setDark(effectiveTheme() === "dark");
@@ -37,9 +45,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         {/* The host provides navigation when the console is embedded. */}
         {!framed && (
           <ConsoleSidebar
-            collapsed={collapsed}
+            collapsed={compact}
             dark={dark}
-            onToggle={() => setCollapsed(!collapsed)}
+            onToggle={() => setCollapsed(!compact)}
             onCreate={createWorkspace}
           />
         )}
