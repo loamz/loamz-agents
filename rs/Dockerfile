@@ -10,13 +10,12 @@ RUN pnpm build
 
 FROM rust:1.95-slim-bookworm@sha256:d7482085ff5b415f84dba5647ae71606650bdef00db7aeb69f4b3d170c3e4082 AS build
 WORKDIR /src
-RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*
 # The server holds its API description to the committed one at compile time.
 COPY specs/agents/v1 specs/agents/v1
 COPY rs rs
 WORKDIR /src/rs
 RUN cargo build --locked --release -p loamz-agents --no-default-features --features postgres,add-ons \
-    && python3 notices.py > /src/THIRD-PARTY-NOTICES.txt
+    && cargo xtask notices > /src/THIRD-PARTY-NOTICES.txt
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/* \
