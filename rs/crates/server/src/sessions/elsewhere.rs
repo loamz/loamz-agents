@@ -87,7 +87,7 @@ impl Peers {
 
 /// The answer of the server where the conversation is worked on, or nothing when that is this one. A server that cannot be reached loses
 /// it to this one.
-pub(super) async fn elsewhere(
+pub(crate) async fn elsewhere(
     app: &Shared,
     m: &Member,
     session: &str,

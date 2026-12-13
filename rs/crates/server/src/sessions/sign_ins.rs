@@ -18,7 +18,7 @@ impl SignIns {
     }
 
     /// Remembers the one that lasts longest, and forgets those that are over.
-    pub(super) fn keep(&self, who: &Caller) {
+    pub(crate) fn keep(&self, who: &Caller) {
         let now = SystemTime::now();
         let mut people = self.people();
         people.retain(|_, kept| kept.expires > now);
@@ -29,7 +29,7 @@ impl SignIns {
         }
     }
 
-    pub(super) fn of(&self, person: &str) -> Option<Caller> {
+    pub(crate) fn of(&self, person: &str) -> Option<Caller> {
         let people = self.people();
         people
             .get(person)

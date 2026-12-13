@@ -84,7 +84,7 @@ fn item(event: &Value) -> Option<Item> {
     let kind = KINDS.iter().find(|k| **k == kind)?;
     Some(Item {
         topic: Topic::new(&format!("{PREFIX}{kind}")).ok()?,
-        kind: (*kind).to_owned(),
+        id: event["id"].as_str()?.to_owned(),
         body: event.to_string(),
     })
 }

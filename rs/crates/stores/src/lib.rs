@@ -2,14 +2,15 @@
 //! Every read and write of a person's conversation names the workspace and the person: another person's is "not found".
 
 mod agents;
+mod approvals;
 mod audit;
 mod budgets;
-mod bus;
 mod clock;
 mod connections;
 mod db;
 mod directory;
 mod erase;
+mod events;
 mod feed;
 mod identities;
 mod imports;
@@ -21,22 +22,27 @@ mod tasks;
 mod workflows;
 
 pub use agents::{Agent, AgentVersion, Agents, NewVersion, Saved};
+pub use approvals::{
+    ApprovalDecision, Approvals, DecisionResult, PendingApproval, RequestedCall, WaitingStep,
+};
 pub use audit::{Audit, Entry};
 pub use budgets::{Budgets, Usage as BudgetUsage, Window as BudgetWindow};
-pub use bus::{Bus, Delivery, MAX_BODY, MAX_TRIES};
 pub use connections::{Connection, Connections, NewConnection};
 pub use db::{Db, DbError};
 pub use directory::{Directory, Membered, Space, SpaceMember};
 pub use erase::{ERASED, Erased, Eraser, Erasure};
+pub use events::{Events, MAX_BODY, NewEvent, PublishResult};
 pub use feed::{Feed, Item};
 pub use identities::Identities;
-pub use imports::{ImportJob, Imports, Progress};
+pub use imports::{
+    FileOutcome, ImportFile, ImportJob, Imports, Incomplete, LeftOut, NewImport, Report,
+};
 pub use installs::{Install, Installs};
 pub use knowledge::{Collection, Document, IndexedDocument, Knowledge, Match, Search};
 pub use sessions::{
-    Decision, Deletion, Doing, MAX_WAITING, NewMessage, NewSession, Sent, SessionKind, SessionRow,
-    Sessions, Talk, Trigger, Waits, When,
+    Deletion, Doing, MAX_WAITING, NewMessage, NewSession, Sent, SessionKind, SessionRow, Sessions,
+    Talk, Trigger, When,
 };
 pub use skills::{NewSkill, Skill, SkillInfo, SkillRef, Skills};
 pub use tasks::{NewTask, Tasks};
-pub use workflows::{MAX_ATTEMPTS, Run, StepRow, Waiting, Workflow, WorkflowVersion, Workflows};
+pub use workflows::{Run, StepRow, Workflow, WorkflowVersion, Workflows};

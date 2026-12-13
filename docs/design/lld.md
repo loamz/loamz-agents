@@ -24,19 +24,22 @@ The tables, types and rules behind [the high-level design](hld.md).
    tool.rs        Tool, Recovery, Approval
    own.rs         the agent's tools for its own session: wake_me, write_notes
    event.rs       what a watcher is told
-   model.rs, address.rs, voice.rs, web.rs         (kept)
- rs/crates/workflows/src/    the graph: ready, blocked, outcome (kept)
- rs/crates/stores/src/       tasks/, sessions/, workflows.rs, imports.rs: the same in SQL
- rs/crates/server/src/       work/agent.rs, work/step.rs, work/import.rs: one executor each
+   model.rs, topic.rs, voice.rs, web.rs           (kept)
+ rs/crates/workflows/src/    the graph: ready, blocked, outcome, upstream_steps (kept)
+ rs/crates/stores/src/       tasks/, sessions/, workflows/ (runs, steps), approvals.rs, events.rs, imports.rs
+ rs/crates/server/src/       work.rs starts one executor per kind: sessions/agent.rs (chats and workflow steps),
+                             knowledge/import.rs (files)
 ```
 
 ## 2. Tables
-The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`, `0023_model_cache.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
+The migrations are the definition, with a reason for every column that needs one: `0020_tasks.sql`, `0021_sessions.sql`, `0022_chats.sql`, `0023_model_cache.sql`, `0024_one_runtime.sql`. They use the SQL that SQLite and PostgreSQL share. A migration that is merged is never edited.
 ```
  tasks  <-- one row per piece of work, whatever kind
    ^
    | agent turn          | workflow step           | import file
- sessions ---< wakes     workflow_runs ---< steps   import_jobs ---< import_files
+ sessions ---< wakes     workflow_runs ---< steps   import_jobs (counts only)
+     ^                                          |
+     +------------ an agent step's own session -+
      |-------< messages        (conversation)
      |-------< operations      (execution state)
      +-------< triggers        events (one body, many wakes)      usage
@@ -50,17 +53,19 @@ The migrations are the definition, with a reason for every column that needs one
 | `session_messages` | the conversation | `cause` says whether a person, a schedule, a timer or an event put it there |
 | `wakes` | why it wakes up | unique by `origin`: the same reason counts once |
 | `operations` | every tool call, exactly | `standing`: asked, approval, approved, refused, started, unsure, done |
-| `approvals` | every question to a person | |
-| `triggers`, `events` | schedules and topics; an event is kept once | |
+| `approvals` | every question to a person | about a call (`operation_id`), a workflow's approval step (`run_id`, `step_id`), or both when the agent of a step asks |
+| `triggers` | what wakes a session or starts a workflow: a schedule or a topic | names a session or a workflow, never both |
+| `events` | what happened | kept once per workspace, topic and the sender's `id` (`origin`) |
+| `workflow_runs`, `workflow_steps` | a run with its own copy of the definition, and how far each step is | `session_id`: the private session of an agent step |
+| `import_jobs` | what an import has counted | each file is a task, with the file in `pinned` |
 | `token_usage` | tokens per 5 minutes | |
 
-Later steps add what they need: who may ask an agent and as whom it runs (step 5), workflow steps as a subject of approvals (step 4).
+Later steps add what they need: who may ask an agent and as whom it runs, and an order key on triggers (step 5).
 
-- `triggers` will also start workflows and name an order key. `connections` gains a kind and is unique by workspace, kind and address.
-- `workflow_runs` and `workflow_steps` stay; their lease columns go, `order_key` and pinned agent versions are added. `import_files` is new.
+- `connections` gains a kind and is unique by workspace, kind and address (step 6).
 - Finished tasks are the run history. The partial indexes mean live queries never touch them.
 
-**Today's data:** `threads` become `sessions`, `runs` become `tasks`, `subscriptions` become `triggers`. `mailbox` and `run_events` go.
+**Today's data:** `threads` become `sessions`, `runs` become `tasks`, `subscriptions` become `triggers`. `mailbox` and `run_events` go. Workflow runs and imports that were under way when the server is updated end (`stopped`, `failed`) and can be started again; what workflow steps used moves into `token_usage`.
 
 ## 3. Ownership
 ```
@@ -228,9 +233,18 @@ pub struct Live { buffer: Mutex<Buffer>, count: watch::Sender<u64> }   // one pe
 - **A chat has one server at a time,** the one that has the person's sign-in. The others pass on what concerns it (`LOAMZ_AGENTS_ADDRESS` is where they reach each other), with the same sign-in and once only. If that server cannot be reached, the one that was asked takes the chat over. Not covered: two servers that both reach the database but not each other; the console looks again after 30 s without a sign of life.
 - Text is sent at most every 40 ms.
 
-## 9. Workflows and imports
-- **Workflow step:** finishing one saves its result, works out the ready steps (`ready`, `blocked`, `outcome`) and queues them, in one transaction. They run side by side. An agent step runs the same agent loop in a private session, so it also continues from its last saved step. A prompt may use only steps it depends on. An approval shows its question. Nothing is read while a run waits.
-- **Import:** one task per file, side by side within the import places. The job row only counts. A failed file does not stop the others.
+## 9. Workflows, events and imports
+Nothing looks at runs on a timer. A run moves on in the transaction that ends one of its steps, so a server that is lost leaves nothing half done.
+```
+ start ----> steps that need nothing: an agent step gets a session of its own and a turn; an approval step a question
+ a step ends (its session's turn is over, or a person decides)
+     same transaction: save its answer -> skip what can never run -> start what is ready -> end the run when nothing is left
+```
+- **An agent step** is a session of kind `step`: nobody's chat, background lane. It runs the agent loop as every agent does, so it continues from its last saved step, asks before it acts, and counts its tokens in `token_usage`. Its prompt may use only the answers of the steps before it (`upstream_steps`); a prompt that cannot be filled in fails the step.
+- **An approval step** puts a question in `approvals`. Whoever started the run or made the workflow decides it with `POST /approvals/{id}`; the comment is the step's answer. A refusal fails the step and skips what comes after it. When the agent of a step asks before it acts, the question names the run and the step, and the step waits until it is decided.
+- **Stop:** the run becomes `stopped`, its open steps `skipped` and its questions `stopped`, in one transaction. Then, in a second one, the tasks of its agents are asked to stop: a save holds its task before the workspace, so doing both at once could make the two wait for each other. A turn that still saves after that changes nothing in the run.
+- **Events:** publishing keeps the event once (`origin` is the sender's own `id`) and, in the same transaction, wakes every session and starts a run of every published workflow that listens: all hear it or nobody does. Sending the same `id` again answers `delivered: 0`. With 10,000 turns queued in the workspace it is refused (503), so it can be sent again later. The run is the publisher's, or the workflow owner's when a system published.
+- **Import:** one task per file, side by side within the import places, bound to the server that has the owner's sign-in. The task's end and the file's count are one transaction; the job is over with its last file. A file that cannot be read is left out with its reason; the others go on. A sign-in that ended stops the whole import: the files not begun are stopped, what was indexed stays. When the owner looks from another server and theirs is gone, the files move there. The report names the files in the order of their paths.
 
 ## 10. Shutdown and settings
 On SIGTERM or Ctrl-C: stop claiming, let each task end or reach a saved step (up to 20 s), and keep answering and streaming until then; release the leases so another server continues within 5 s; end the streams; exit. Give a container 30 s to stop. Time limits: chat 5 min, background 30 min, one tool 1 min, 20 model calls a turn; a wait for a person or a reply does not count.
@@ -245,7 +259,7 @@ On SIGTERM or Ctrl-C: stop claiming, let each task end or reach a saved step (up
 Budget: spent = `token_usage` in the window (all tokens, cached ones too) + `reserved` on running tasks. Each model call reserves its own input and output first.
 
 ## 11. API
-Under `/api/v1/workspaces/{ws}`. No old routes are kept; the console, Loamz Chat (`chat-bridge`) and the Python client use these. In a chat the agent asks in the conversation (`asks` of the session), and the same `POST /approvals/{id}` answers.
+Under `/api/v1/workspaces/{ws}`. No old routes are kept; the console, Loamz Chat (`chat-bridge`) and the Python client use these. In a chat the agent asks in the conversation (`asks` of the session), and the same `POST /approvals/{id}` answers; a run lists its questions as `approvals`. Until step 5 a workflow's topics are set with `PUT /workflows/{id}/triggers`.
 
 | Route | Does |
 |---|---|

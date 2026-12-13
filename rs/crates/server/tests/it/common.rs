@@ -41,7 +41,7 @@ use base64::{
 use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use loamz_agents_kernel::{
-    Limits, Model, ModelEvent, ModelRequest, Role, ToolCall, TurnLimits, Usage, model::ModelStream,
+    Model, ModelEvent, ModelRequest, Role, ToolCall, TurnLimits, Usage, model::ModelStream,
 };
 use loamz_agents_knowledge::{EmbedError, Embedder};
 use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
@@ -53,13 +53,13 @@ use loamz_agents_server::{
         data::{Data, Exchange},
     },
     router,
-    sessions::{self, Peers, SignIns},
+    sessions::{Peers, SignIns},
     state::{App, Shared},
     web::Web,
 };
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Connections, Db, Eraser, Feed, Identities, Knowledge, Sessions,
-    Tasks, Workflows,
+    Agents, Audit, Budgets, Connections, Db, Eraser, Feed, Identities, Knowledge, Sessions, Tasks,
+    Workflows,
 };
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -677,7 +677,6 @@ pub async fn build(setup: Setup) -> Server {
             ])),
             store: Knowledge::new(db.clone()),
             imports: loamz_agents_stores::Imports::new(db.clone()),
-            importing: Arc::new(tokio::sync::Semaphore::new(2)),
             embedder: Arc::new(TestEmbedder),
         },
         sessions: Sessions::new(db.clone()),
@@ -688,16 +687,16 @@ pub async fn build(setup: Setup) -> Server {
         peers: Peers::default(),
         turns: TurnLimits::default(),
         budgets: Budgets::new(db.clone()),
-        bus: Bus::new(db.clone()),
+        events: loamz_agents_stores::Events::new(db.clone()),
         eraser: Eraser::new(db.clone()),
         feed: Feed::new(db.clone()),
         identities: Identities::new(db.clone()),
         installs: loamz_agents_stores::Installs::new(db.clone()),
         mcp,
         agents: Agents::new(db.clone()),
+        approvals: loamz_agents_stores::Approvals::new(db.clone()),
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
-        slots: Arc::new(tokio::sync::Semaphore::new(8)),
         voice: Arc::new(StubVoice),
         model: Arc::new(Scripted {
             gate,
@@ -712,14 +711,9 @@ pub async fn build(setup: Setup) -> Server {
             ))
         }),
         platform,
-        limits: Limits {
-            timeout: Duration::from_secs(20),
-            ..Limits::default()
-        },
     });
-    sessions::start(&app).await;
+    loamz_agents_server::work::start(&app).await;
     loamz_agents_server::events::spawn(app.clone(), std::time::Duration::from_millis(50));
-    loamz_agents_server::engine::spawn(app.clone(), Duration::from_millis(30));
     Server {
         router: router(app.clone()),
         app,

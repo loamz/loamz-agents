@@ -19,7 +19,10 @@ use loamz_agents_kernel::{
 use loamz_agents_runtime::{
     End, Executor, Kind, Limits, Lives, Owned, Places, Runtime, State, Task, TaskError, Timing,
 };
-use loamz_agents_stores::{Db, NewMessage, NewSession, Sent, SessionKind, Sessions, Tasks};
+use loamz_agents_stores::{
+    ApprovalDecision, Approvals, Db, DecisionResult, NewMessage, NewSession, PendingApproval, Sent,
+    SessionKind, Sessions, Tasks,
+};
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep};
 
@@ -291,6 +294,7 @@ impl Script {
 pub struct Stage {
     pub db: Db,
     pub sessions: Sessions,
+    pub approvals: Approvals,
     pub model: Arc<Fake>,
     pub runtime: Runtime,
     pub lives: Lives,
@@ -347,6 +351,7 @@ impl Stage {
             )]))
             .await;
         Self {
+            approvals: Approvals::new(db.clone()),
             db,
             sessions,
             model,
@@ -416,18 +421,30 @@ impl Stage {
             .collect()
     }
 
+    /// What waits for Ana.
+    pub async fn waiting(&self) -> Vec<PendingApproval> {
+        let waiting = self.approvals.waiting_for("w1", "ana").await;
+        waiting.expect("waiting")
+    }
+
+    pub async fn verdict(&self, id: &str, by: &str, yes: bool, comment: &str) -> DecisionResult {
+        let server = self.runtime.server();
+        let verdict = ApprovalDecision {
+            by,
+            yes,
+            comment,
+            server,
+        };
+        let decided = self.approvals.decide("w1", id, &verdict).await;
+        decided.expect("decide")
+    }
+
     /// Ana decides the only question that waits.
     pub async fn decide(&self, yes: bool) -> String {
-        let waits = self.sessions.waiting("w1", None).await.expect("waiting");
+        let waits = self.waiting().await;
         assert_eq!(waits.len(), 1, "{waits:?}");
-        let decided = self
-            .sessions
-            .decide("w1", &waits[0].id, "ana", yes, self.runtime.server())
-            .await;
-        assert_eq!(
-            decided.expect("decide"),
-            loamz_agents_stores::Decision::Taken
-        );
+        let decided = self.verdict(&waits[0].id, "ana", yes, "").await;
+        assert_eq!(decided, DecisionResult::Recorded);
         waits[0].question.clone()
     }
 }

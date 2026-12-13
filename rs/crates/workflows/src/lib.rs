@@ -32,8 +32,19 @@ pub struct Step {
 pub enum Kind {
     /// An agent answers the prompt. The prompt may use `{{ input.x }}` and `{{ steps.<id>.output }}`.
     Agent { agent_id: String, prompt: String },
-    /// A person decides before anything after it runs.
+    /// A person decides before anything after it runs. The message may use what a prompt may.
     Approval { message: String },
+}
+
+impl Kind {
+    /// What the agent is told, or the person is asked.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        match self {
+            Self::Agent { prompt, .. } => prompt,
+            Self::Approval { message } => message,
+        }
+    }
 }
 
 /// A step in the API document is one of the kinds, each a flat object that also has `id` and `needs`: written out, because deriving
@@ -78,7 +89,7 @@ impl utoipa::PartialSchema for Step {
                 ))
                 .item(variant(
                     "approval",
-                    "A person decides before anything after it runs.",
+                    "A person decides before anything after it runs. The message may use what a prompt may.",
                     &["message"],
                 ))
                 .build(),
@@ -145,11 +156,9 @@ pub fn validate(definition: &Definition) -> Result<(), Invalid> {
     }
     let env = environment();
     for s in steps {
-        if let Kind::Agent { prompt, .. } = &s.kind
-            && let Err(e) = env.template_from_str(prompt)
-        {
+        if let Err(e) = env.template_from_str(s.kind.text()) {
             return Err(Invalid(format!(
-                "the prompt of step {} is not a valid template: {}",
+                "the text of step {} is not a valid template: {}",
                 s.id,
                 e.kind()
             )));
@@ -277,6 +286,21 @@ pub fn outcome(definition: &Definition, states: &States) -> Option<Outcome> {
     })
 }
 
+/// Every step that has to be over before this one, however far back. Only their answers are sure to be there, so only those may be used.
+#[must_use]
+pub fn upstream_steps<'a>(definition: &'a Definition, step: &'a Step) -> HashSet<&'a str> {
+    let mut found = HashSet::new();
+    let mut look: Vec<&str> = step.needs.iter().map(String::as_str).collect();
+    while let Some(id) = look.pop() {
+        if found.insert(id)
+            && let Some(step) = definition.steps.iter().find(|s| s.id == id)
+        {
+            look.extend(step.needs.iter().map(String::as_str));
+        }
+    }
+    found
+}
+
 /// A step's text with `{{ input.x }}` and `{{ steps.<id>.output }}` filled in. A name that is not there is an error, not an empty space.
 pub fn render(
     template: &str,
@@ -292,5 +316,5 @@ pub fn render(
             template,
             minijinja::context! { input => input, steps => steps },
         )
-        .map_err(|e| Invalid(format!("the prompt could not be filled in: {}", e.kind())))
+        .map_err(|e| Invalid(format!("its text could not be filled in: {}", e.kind())))
 }

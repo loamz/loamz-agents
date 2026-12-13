@@ -1,12 +1,12 @@
 //! The Loamz Agents REST API.
 
 pub mod agents;
+pub mod approvals;
 pub mod audit;
 pub mod auth;
 pub mod budget;
 pub mod code;
 pub mod console;
-pub mod engine;
 pub mod erase;
 pub mod error;
 pub mod events;
@@ -30,6 +30,7 @@ pub mod tools;
 pub mod topics;
 pub mod voice;
 pub mod web;
+pub mod work;
 pub mod workflows;
 
 use axum::{Router, http::StatusCode, routing::get};
@@ -42,6 +43,7 @@ pub fn routes() -> Routes {
     sessions::routes()
         .merge(agents::routes())
         .merge(workflows::routes())
+        .merge(approvals::routes())
         .merge(audit::routes())
         .merge(budget::routes())
         .merge(files::routes())

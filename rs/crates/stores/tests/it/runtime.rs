@@ -68,7 +68,7 @@ async fn server(db: &Db, script: &Script, places: usize, time: Duration) -> Runt
     );
     runtime
         .start(HashMap::from([(
-            Kind::Step,
+            Kind::Agent,
             Arc::new(script.clone()) as Arc<dyn Executor>,
         )]))
         .await;
@@ -206,7 +206,7 @@ async fn work_starts_when_it_is_queued_not_at_the_next_look() {
     );
     runtime
         .start(HashMap::from([(
-            Kind::Step,
+            Kind::Agent,
             Arc::new(script.clone()) as Arc<dyn Executor>,
         )]))
         .await;

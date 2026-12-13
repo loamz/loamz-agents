@@ -1,190 +1,164 @@
-//! The import of a volume's files into a collection, which goes on after the request that started it has been answered.
+//! The import of files into a collection: every file is a task, read and indexed with the sign-in of the collection's owner.
 
-use std::{sync::Arc, time::Duration};
-
+use async_trait::async_trait;
 use loamz_agents_knowledge::ReadError;
-use loamz_agents_stores::{IndexedDocument, Progress};
-use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use loamz_agents_runtime::{Ended, Executor, Halt, TaskError, Work};
+use loamz_agents_stores::{DbError, FileOutcome, ImportFile, ImportJob, IndexedDocument};
 
-use super::service::{KnowledgeApi, MAX_NAMED, index};
+use super::service::index;
 use crate::{
     error::{Error, Result},
-    files::{Access, FileEntry, Files, MAX_FILE_BYTES},
+    files::{Access, MAX_FILE_BYTES},
+    state::Shared,
 };
 
-/// How often a running import says it is alive.
-pub(crate) const IMPORT_BEAT: Duration = Duration::from_secs(5);
+/// Reads the files of imports.
+pub(crate) struct ImportFileExecutor(pub(crate) Shared);
 
-/// One import being worked on: whose it is, where its files are and what it may read them with.
-pub(crate) struct Importing {
-    pub(super) api: KnowledgeApi,
-    pub(super) files: Arc<dyn Files>,
-    pub(super) workspace: String,
-    pub(super) owner: String,
-    pub(super) token: String,
-    pub(super) collection: String,
-    pub(super) job: String,
-    pub(super) volume: String,
+/// Why a file was not read: the next one may still be, or the whole import cannot go on.
+enum ImportFailure {
+    ThisFile(String),
+    WholeImport(String),
 }
 
-/// What became of one file.
-pub(crate) enum Outcome {
-    Indexed(Box<IndexedDocument>, Vec<u32>),
-    Unchanged(Vec<u32>),
-    LeftOut(String),
+impl From<Error> for ImportFailure {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::Unauthorized => {
+                Self::WholeImport("your sign-in expired; import again to continue".into())
+            }
+            other => Self::ThisFile(other.to_string()),
+        }
+    }
 }
 
-impl Importing {
-    /// One file, read and indexed. A file that cannot be read is left out and said why; a service that cannot be reached ends the
-    /// import.
-    async fn one(&self, file: &FileEntry) -> Result<Outcome> {
-        if !self.api.reader.reads(&file.path) {
-            return Ok(Outcome::LeftOut("not a kind of file that is read".into()));
+impl From<DbError> for ImportFailure {
+    fn from(error: DbError) -> Self {
+        Error::from(error).into()
+    }
+}
+
+fn pinned_file(work: &Work) -> ImportFile {
+    serde_json::from_str(&work.task.pinned).unwrap_or(ImportFile {
+        path: String::new(),
+        size: 0,
+    })
+}
+
+impl ImportFileExecutor {
+    /// One file, read and indexed. What is saved stays saved, also when the server is lost before it has counted it: then the file is
+    /// found unchanged.
+    async fn import_file(
+        &self,
+        work: &Work,
+        job: &ImportJob,
+        file: &ImportFile,
+    ) -> std::result::Result<FileOutcome, ImportFailure> {
+        let (app, owner) = (&self.0, &work.task.person);
+        let api = &app.knowledge;
+        if !api.reader.reads(&file.path) {
+            return Err(ImportFailure::ThisFile(
+                "not a kind of file that is read".into(),
+            ));
         }
         if usize::try_from(file.size).map_or(true, |size| size > MAX_FILE_BYTES) {
-            return Ok(Outcome::LeftOut("too large".into()));
+            return Err(ImportFailure::ThisFile("too large".into()));
         }
+        let who = app.sign_ins.of(owner).ok_or(Error::Unauthorized)?;
+        let credential = app.platform.act_for(&who).await?;
         let access = Access {
-            workspace: &self.workspace,
-            token: &self.token,
+            workspace: &work.task.workspace,
+            token: credential.token(),
             catalogs: None,
         };
-        let bytes = self
-            .files
-            .read(&access, &self.volume, &file.path, MAX_FILE_BYTES)
+        let files = app.platform.files();
+        let files =
+            files.ok_or_else(|| ImportFailure::WholeImport("this server keeps no files".into()))?;
+        let bytes = files
+            .read(&access, &job.volume, &file.path, MAX_FILE_BYTES)
             .await?;
-        let read = match self.api.reader.read(&file.path, bytes).await {
+        let read = match api.reader.read(&file.path, bytes).await {
             Ok(read) => read,
-            Err(ReadError::Unreadable(why)) => return Ok(Outcome::LeftOut(why)),
-            Err(ReadError::Unavailable(why)) => return Err(Error::Unavailable(why)),
+            Err(ReadError::Unreadable(why) | ReadError::Unavailable(why)) => {
+                return Err(ImportFailure::ThisFile(why));
+            }
         };
-        let known = self
-            .api
+        let unread = read.unread_pages;
+        let known = api
             .store
             .indexed_hash(
-                &self.collection,
-                &self.volume,
+                &job.collection,
+                &job.volume,
                 &file.path,
-                self.api.embedder.model(),
+                api.embedder.model(),
             )
             .await?;
         if known.is_some_and(|hash| hash == IndexedDocument::hash(&read.text)) {
-            return Ok(Outcome::Unchanged(read.unread_pages));
+            return Ok(FileOutcome::Unchanged { unread });
         }
-        match index(
-            self.api.embedder.as_ref(),
-            &file.path,
-            &read.text,
-            &self.volume,
-            &file.path,
-        )
-        .await
-        {
-            Ok(doc) => Ok(Outcome::Indexed(Box::new(doc), read.unread_pages)),
-            Err(Error::Invalid(why)) => Ok(Outcome::LeftOut(why)),
-            Err(other) => Err(other),
-        }
+        let embedder = api.embedder.as_ref();
+        let document = index(embedder, &file.path, &read.text, &job.volume, &file.path).await?;
+        api.store
+            .replace_documents(
+                &work.task.workspace,
+                owner,
+                &job.collection,
+                std::slice::from_ref(&document),
+            )
+            .await?
+            .ok_or_else(|| ImportFailure::WholeImport("the collection is gone".into()))?;
+        Ok(FileOutcome::Indexed { unread })
     }
 
-    /// Every file in turn, each saved as soon as it is read, so that what is done stays done.
-    async fn all(&self, selected: Vec<FileEntry>) -> Result<()> {
-        let mut report = Report::default();
-        let mut at = Progress::default();
-        for file in selected {
-            let (unread, left_out) = match self.one(&file).await? {
-                Outcome::Indexed(doc, unread) => {
-                    // The collection can be deleted while it is being filled.
-                    self.api
-                        .store
-                        .replace_documents(
-                            &self.workspace,
-                            &self.owner,
-                            &self.collection,
-                            std::slice::from_ref(&doc),
-                        )
-                        .await?
-                        .ok_or(Error::NotFound)?;
-                    at.indexed += 1;
-                    (unread, None)
-                }
-                Outcome::Unchanged(unread) => {
-                    at.unchanged += 1;
-                    (unread, None)
-                }
-                Outcome::LeftOut(reason) => (vec![], Some(reason)),
-            };
-            if let Some(reason) = left_out {
-                report.left_out_total += 1;
-                if report.left_out.len() < MAX_NAMED {
-                    report.left_out.push(LeftOut {
-                        path: file.path.clone(),
-                        reason,
-                    });
-                }
-            }
-            if !unread.is_empty() {
-                report.incomplete_total += 1;
-                if report.incomplete.len() < MAX_NAMED {
-                    report.incomplete.push(Incomplete {
-                        path: file.path,
-                        unread_pages: unread,
-                    });
-                }
-            }
-            at.done += 1;
-            let written = serde_json::to_string(&report).map_err(|_| Error::Internal)?;
-            self.api.imports.progress(&self.job, at, &written).await?;
-        }
-        Ok(())
+    async fn job(&self, work: &Work) -> Result<Option<ImportJob>> {
+        Ok(self.0.knowledge.imports.job(&work.task.subject).await?)
     }
+}
 
-    /// Runs the job to its end, saying all along that it is alive, also while it waits its turn.
-    pub(super) async fn run(self, selected: Vec<FileEntry>) {
-        let (imports, job) = (self.api.imports.clone(), self.job.clone());
-        let beating = tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(IMPORT_BEAT).await;
-                if let Err(error) = imports.beat(&job).await {
-                    tracing::warn!(%error, "could not say an import is alive");
-                }
-            }
-        });
-        let result = match self.api.importing.clone().acquire_owned().await {
-            Ok(_turn) => self.all(selected).await,
-            Err(_) => Err(Error::Internal),
+fn store_error(error: Error) -> TaskError {
+    TaskError::Store(Box::new(error))
+}
+
+#[async_trait]
+impl Executor for ImportFileExecutor {
+    async fn run(&self, work: &Work) -> std::result::Result<Ended, TaskError> {
+        let (imports, file) = (&self.0.knowledge.imports, pinned_file(work));
+        // Its collection was deleted, or the import came to an end without this file.
+        let job = self.job(work).await.map_err(store_error)?;
+        let Some(job) = job.filter(|job| job.state == "running") else {
+            return self.give_up(work, "the import is over").await;
         };
-        beating.abort();
-        let why = result.err().map(|error| match error {
-            Error::Unauthorized => "your sign-in expired; import again to continue".to_owned(),
-            Error::NotFound => "the collection or a file is gone".to_owned(),
-            other => other.to_string(),
+        let outcome = tokio::select! {
+            biased;
+            why = work.cut() => return if why == Halt::Lost {
+                Err(TaskError::Lost)
+            } else {
+                self.give_up(work, "it was stopped").await
+            },
+            () = tokio::time::sleep_until(work.deadline()) => Err(ImportFailure::ThisFile("it took longer than its time limit".into())),
+            outcome = self.import_file(work, &job, &file) => outcome,
+        };
+        let outcome = outcome.unwrap_or_else(|stop| match stop {
+            ImportFailure::ThisFile(why) => FileOutcome::LeftOut(why),
+            ImportFailure::WholeImport(why) => FileOutcome::ImportAborted(why),
         });
-        if let Err(error) = self.api.imports.finish(&self.job, why.as_deref()).await {
-            tracing::error!(%error, "could not record how an import ended");
-        }
+        imports
+            .finish_file(&work.task.owned, &job.id, &file.path, &outcome)
+            .await?;
+        Ok(Ended::Closed)
     }
-}
 
-/// A file an import did not index, and why.
-#[derive(Serialize, Deserialize, ToSchema)]
-pub(crate) struct LeftOut {
-    pub(super) path: String,
-    pub(super) reason: String,
-}
-
-/// A file indexed without some of its pages.
-#[derive(Serialize, Deserialize, ToSchema)]
-pub(crate) struct Incomplete {
-    pub(super) path: String,
-    pub(super) unread_pages: Vec<u32>,
-}
-
-/// What an import has to say about files that did not go in whole.
-#[derive(Default, Serialize, Deserialize)]
-pub(crate) struct Report {
-    pub(super) left_out: Vec<LeftOut>,
-    pub(super) left_out_total: u64,
-    pub(super) incomplete: Vec<Incomplete>,
-    pub(super) incomplete_total: u64,
+    async fn give_up(&self, work: &Work, why: &str) -> std::result::Result<Ended, TaskError> {
+        let outcome = FileOutcome::LeftOut(why.to_owned());
+        let imports = &self.0.knowledge.imports;
+        imports
+            .finish_file(
+                &work.task.owned,
+                &work.task.subject,
+                &pinned_file(work).path,
+                &outcome,
+            )
+            .await?;
+        Ok(Ended::Closed)
+    }
 }

@@ -1,7 +1,7 @@
-//! What a person may do with workflows and their runs: who may change or start one, what a run starts from, approvals. Knows nothing
-//! of HTTP.
+//! What a person may do with workflows and their runs: who may change, start or stop one, and what a run starts from. Knows nothing of
+//! HTTP.
 
-use loamz_agents_stores::{Run, StepRow, Waiting, Workflow};
+use loamz_agents_stores::{PendingApproval, Run, StepRow, Workflow};
 use loamz_agents_workflows::{Definition, Kind, validate};
 use serde_json::Value;
 
@@ -47,29 +47,6 @@ fn only_the_owner(w: &Workflow, m: &Member) -> Result<()> {
             "only the person who made a workflow changes it".into(),
         ))
     }
-}
-
-/// Starts a run of `version` of a workflow for `by` with `input`: the run keeps a copy of the definition and every step starts pending.
-pub(crate) async fn begin(
-    app: &Shared,
-    w: &Workflow,
-    version: i64,
-    by: &str,
-    input: &Value,
-) -> Result<String> {
-    let v = app
-        .workflows
-        .version(&w.id, version)
-        .await?
-        .ok_or(Error::Internal)?;
-    let definition: Definition =
-        serde_json::from_str(&v.definition).map_err(|_| Error::Internal)?;
-    let ids: Vec<String> = definition.steps.iter().map(|s| s.id.clone()).collect();
-    let input = serde_json::to_string(input).map_err(|_| Error::Internal)?;
-    Ok(app
-        .workflows
-        .start_run(w, version, &v.definition, &ids, by, &input)
-        .await?)
 }
 
 pub(super) async fn list(app: &Shared, m: &Member) -> Result<Vec<Workflow>> {
@@ -151,20 +128,19 @@ pub(super) async fn publish(app: &Shared, m: &Member, id: &str, version: i64) ->
 pub(super) async fn delete(app: &Shared, m: &Member, id: &str) -> Result<()> {
     let w = visible(app, m, id).await?;
     only_the_owner(&w, m)?;
-    app.workflows.delete(&w, &m.caller.subject).await?;
-    if let Ok(actor) = loamz_agents_kernel::Actor::new("workflow", &w.id) {
-        app.bus.forget(&w.workspace, &actor).await?;
-    }
-    Ok(())
+    Ok(app.workflows.delete(&w, &m.caller.subject).await?)
 }
 
-/// Starts a run of the version the person may start: the published one, else the owner's newest.
+/// A run, how far its steps are, and what in it waits for the person.
+pub(super) type RunDetails = (Run, Vec<StepRow>, Vec<PendingApproval>);
+
+/// Starts a run of the version the person may start: the published one, else the owner's newest. It keeps a copy of the definition.
 pub(super) async fn start_run(
     app: &Shared,
     m: &Member,
     id: &str,
     input: &Value,
-) -> Result<(Run, Vec<StepRow>)> {
+) -> Result<RunDetails> {
     let w = visible(app, m, id).await?;
     let version = if w.published_version > 0 {
         w.published_version
@@ -173,68 +149,57 @@ pub(super) async fn start_run(
     } else {
         return Err(Error::Conflict("the workflow is not published".into()));
     };
-    let run_id = begin(app, &w, version, &m.caller.subject, input).await?;
-    run(app, m, &run_id).await
+    let version = app.workflows.version(&w.id, version).await?;
+    let version = version.ok_or(Error::Internal)?;
+    let input = serde_json::to_string(input).map_err(|_| Error::Internal)?;
+    let started = app
+        .workflows
+        .start_run(&w, &version, &m.caller.subject, &input)
+        .await?;
+    run(app, m, &started).await
 }
 
-/// The person's latest runs, each with its steps.
-pub(super) async fn runs(app: &Shared, m: &Member) -> Result<Vec<(Run, Vec<StepRow>)>> {
+fn approvals_in_run(run: &Run, waiting: &[PendingApproval]) -> Vec<PendingApproval> {
+    let here = |approvals: &&PendingApproval| {
+        approvals
+            .step
+            .as_ref()
+            .is_some_and(|step| step.run == run.id)
+    };
+    waiting.iter().filter(here).cloned().collect()
+}
+
+/// The person's latest runs.
+pub(super) async fn runs(app: &Shared, m: &Member) -> Result<Vec<RunDetails>> {
+    let waiting = app.approvals.waiting_for(&m.ws, &m.caller.subject).await?;
     let mut found = Vec::new();
-    for r in app.workflows.runs(&m.ws, &m.caller.subject, 50).await? {
-        let steps = app.workflows.steps(&r.id).await?;
-        found.push((r, steps));
+    for run in app.workflows.runs(&m.ws, &m.caller.subject, 50).await? {
+        let steps = app.workflows.steps(&run.id).await?;
+        let approvals = approvals_in_run(&run, &waiting);
+        found.push((run, steps, approvals));
     }
     Ok(found)
 }
 
-/// One of the person's runs with its steps.
-pub(super) async fn run(app: &Shared, m: &Member, id: &str) -> Result<(Run, Vec<StepRow>)> {
-    let run = app
-        .workflows
-        .run(&m.ws, &m.caller.subject, id)
-        .await?
-        .ok_or(Error::NotFound)?;
-    let steps = app.workflows.steps(&run.id).await?;
-    Ok((run, steps))
+async fn visible_run(app: &Shared, m: &Member, id: &str) -> Result<Run> {
+    let run = app.workflows.run(&m.ws, &m.caller.subject, id).await?;
+    run.ok_or(Error::NotFound)
 }
 
-pub(super) async fn cancel(app: &Shared, m: &Member, id: &str) -> Result<()> {
-    let (run, _) = run(app, m, id).await?;
-    if app.workflows.cancel(&run, &m.caller.subject).await? {
+/// One of the runs the person may see.
+pub(super) async fn run(app: &Shared, m: &Member, id: &str) -> Result<RunDetails> {
+    let run = visible_run(app, m, id).await?;
+    let steps = app.workflows.steps(&run.id).await?;
+    let waiting = app.approvals.waiting_for(&m.ws, &m.caller.subject).await?;
+    let approvals = approvals_in_run(&run, &waiting);
+    Ok((run, steps, approvals))
+}
+
+pub(super) async fn stop(app: &Shared, m: &Member, id: &str) -> Result<()> {
+    let run = visible_run(app, m, id).await?;
+    if app.workflows.stop(&run, &m.caller.subject).await? {
         Ok(())
     } else {
         Err(Error::Conflict("the run is over already".into()))
-    }
-}
-
-/// The approvals waiting for the person.
-pub(super) async fn approvals(app: &Shared, m: &Member) -> Result<Vec<Waiting>> {
-    Ok(app.workflows.waiting_for(&m.ws, &m.caller.subject).await?)
-}
-
-pub(super) async fn decide(
-    app: &Shared,
-    m: &Member,
-    id: &str,
-    step: &str,
-    approve: bool,
-    comment: &str,
-) -> Result<()> {
-    let (run, _) = run(app, m, id).await?;
-    if comment.chars().count() > 2000 {
-        return Err(Error::Invalid(
-            "a comment is at most 2000 characters".into(),
-        ));
-    }
-    if app
-        .workflows
-        .decide(&run, step, &m.caller.subject, approve, comment)
-        .await?
-    {
-        Ok(())
-    } else {
-        Err(Error::Conflict(
-            "the step is not waiting for a decision".into(),
-        ))
     }
 }

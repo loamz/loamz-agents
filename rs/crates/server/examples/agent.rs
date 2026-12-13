@@ -14,13 +14,16 @@ use std::{collections::HashMap, io::Write as _, sync::Arc, time::Duration};
 use async_trait::async_trait;
 use loamz_agents_kernel::{
     Agent, AgentLoop, Answer, Approval, Prepare, Recovery, Rules, Session, Tool, ToolError,
-    ToolSpec, TurnLimits, WakeMe, WriteNotes,
+    ToolSpec, Topic, TurnLimits, WakeMe, WriteNotes,
 };
 use loamz_agents_providers::OpenAi;
 use loamz_agents_runtime::{
     Executor, Kind, Limits, Lives, Places, Runtime, Seen, Task, Timing, saved_id,
 };
-use loamz_agents_stores::{Db, NewMessage, NewSession, SessionKind, Sessions, Tasks, When};
+use loamz_agents_stores::{
+    ApprovalDecision, Approvals, Db, Events, NewEvent, NewMessage, NewSession, SessionKind,
+    Sessions, Tasks, When,
+};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, BufReader};
 
@@ -129,18 +132,24 @@ async fn obey(
     line: &str,
     count: u128,
     session: &str,
-    sessions: &Sessions,
+    db: &Db,
     runtime: &Runtime,
-    tasks: &Tasks,
 ) -> Result<(), Failure> {
+    let sessions = Sessions::new(db.clone());
     match line {
         "/yes" | "/no" => {
-            for waits in sessions.waiting(WORKSPACE, None).await? {
-                println!("  [{} {} {}]", waits.question, waits.arguments, &line[1..]);
-                let yes = line == "/yes";
-                sessions
-                    .decide(WORKSPACE, &waits.id, "you", yes, runtime.server())
-                    .await?;
+            let approvals = Approvals::new(db.clone());
+            for waiting in approvals.waiting_in(WORKSPACE, session).await? {
+                let arguments = waiting.call.map(|call| call.arguments.to_string());
+                let arguments = arguments.unwrap_or_default();
+                println!("  [{} {arguments} {}]", waiting.question, &line[1..]);
+                let decision = ApprovalDecision {
+                    by: "you",
+                    yes: line == "/yes",
+                    comment: "",
+                    server: runtime.server(),
+                };
+                approvals.decide(WORKSPACE, &waiting.id, &decision).await?;
             }
         }
         "/every" => {
@@ -154,23 +163,30 @@ async fn obey(
                 .await??;
         }
         "/stop" => {
-            if let Some(id) = tasks.current(session).await? {
+            if let Some(id) = Tasks::new(db.clone()).current(session).await? {
                 runtime.stop(WORKSPACE, &id).await?;
             }
         }
         line => {
             let id = count.to_string();
-            let sent = if let Some(event) = line.strip_prefix("/event ") {
-                sessions.publish(WORKSPACE, "stock", &id, event).await?
+            if let Some(body) = line.strip_prefix("/event ") {
+                let event = NewEvent {
+                    topic: &Topic::new("stock")?,
+                    id: &id,
+                    body,
+                    person: None,
+                };
+                let published = Events::new(db.clone()).publish(WORKSPACE, &event).await?;
+                println!("  [{published:?}]");
             } else {
-                let new = NewMessage {
+                let message = NewMessage {
                     id: &id,
                     text: line,
                     files: &[],
                 };
-                sessions.send(WORKSPACE, session, &new, None).await?
-            };
-            println!("  [{sent:?}]");
+                let sent = sessions.send(WORKSPACE, session, &message, None).await?;
+                println!("  [{sent:?}]");
+            }
         }
     }
     Ok(())
@@ -186,11 +202,7 @@ async fn main() -> Result<(), Failure> {
         .unwrap_or_else(|_| "https://api.openai.com".into());
     let name = std::env::var("LOAMZ_AGENTS_MODEL").unwrap_or_else(|_| "gpt-5.4-mini".into());
     let db = Db::connect(&url).await?;
-    let (sessions, tasks, lives) = (
-        Sessions::new(db.clone()),
-        Tasks::new(db.clone()),
-        Lives::default(),
-    );
+    let (sessions, lives) = (Sessions::new(db.clone()), Lives::default());
     let agents = AgentLoop {
         store: Arc::new(sessions.clone()),
         prepare: Arc::new(Shop(Arc::new(OpenAi::new(&base, key, &name)))),
@@ -201,7 +213,7 @@ async fn main() -> Result<(), Failure> {
         time: Duration::from_mins(5),
     };
     let runtime = Runtime::new(
-        Arc::new(tasks.clone()),
+        Arc::new(Tasks::new(db.clone())),
         Places::new(limits, limits, limits),
         Timing::default(),
     );
@@ -233,7 +245,7 @@ async fn main() -> Result<(), Failure> {
     while let Some(line) = typed.next_line().await? {
         let count = std::time::UNIX_EPOCH.elapsed()?.as_micros();
         if !line.trim().is_empty() {
-            obey(line.trim(), count, &session, &sessions, &runtime, &tasks).await?;
+            obey(line.trim(), count, &session, &db, &runtime).await?;
         }
     }
     runtime.close().await;

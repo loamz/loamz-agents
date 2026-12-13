@@ -213,7 +213,11 @@ impl Tasks {
         .collect()
     }
 
-    async fn ask_to_stop(&self, workspace: &str, id: &str) -> Result<Stopping, sqlx::Error> {
+    pub(crate) async fn ask_to_stop(
+        &self,
+        workspace: &str,
+        id: &str,
+    ) -> Result<Stopping, sqlx::Error> {
         let now = self.db.engine.now();
         let mut tx = self.db.pool().begin().await?;
         let queued = sqlx::query(AssertSqlSafe(format!(

@@ -2,13 +2,13 @@
 
 use std::{sync::Arc, time::Duration};
 
-use loamz_agents_kernel::{Limits, TurnLimits};
+use loamz_agents_kernel::TurnLimits;
 use loamz_agents_knowledge::{DocumentReader, PlainText, Readers};
 use loamz_agents_providers::{HttpReader, OpenAi, OpenAiEmbedder, OpenAiVoice, VoiceModels};
 use loamz_agents_runtime::{Lives, Places, Runtime, Timing};
 use loamz_agents_stores::{
-    Agents, Audit, Budgets, Bus, Connections, Db, DbError, Directory, Eraser, Feed, Identities,
-    Imports, Installs, Knowledge, Sessions, Skills, Tasks, Workflows,
+    Agents, Approvals, Audit, Budgets, Connections, Db, DbError, Directory, Eraser, Events, Feed,
+    Identities, Imports, Installs, Knowledge, Sessions, Skills, Tasks, Workflows,
 };
 use loamz_sandbox::HttpCodeRunner;
 use tokio::signal::unix::{SignalKind, signal};
@@ -24,10 +24,11 @@ use crate::{
         data::{Data, Exchange},
     },
     router,
-    sessions::{self, Peers, SignIns},
+    sessions::{Peers, SignIns},
     settings::{Settings, SettingsError},
     state::App,
     web::{Exa, Web},
+    work,
 };
 
 /// Why the server could not start, or stopped.
@@ -215,10 +216,6 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
     let db = Db::connect(&settings.database_url()?).await?;
     let verifier = Verifier::new(issuer, settings.audience()).discovering_at(discovery);
     realm_keys(&verifier).await?;
-    let limits = Limits {
-        timeout: Duration::from_mins(2),
-        ..Limits::default()
-    };
     let mcp = Arc::new(Mcp::configured(
         Connections::new(db.clone()),
         settings.mcp_hosts(),
@@ -233,7 +230,6 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
             reader: Arc::new(readers(settings)?),
             store: Knowledge::new(db.clone()),
             imports: Imports::new(db.clone()),
-            importing: Arc::new(tokio::sync::Semaphore::new(2)),
             embedder: Arc::new(embedder(settings, base, &key)?),
         },
         mcp,
@@ -250,24 +246,22 @@ pub async fn serve(settings: &Settings) -> Result<(), StartError> {
             ..TurnLimits::default()
         },
         budgets: Budgets::new(db.clone()),
-        bus: Bus::new(db.clone()),
         eraser: Eraser::new(db.clone()),
+        events: Events::new(db.clone()),
         feed: Feed::new(db.clone()),
         identities: Identities::new(db.clone()),
         installs: Installs::new(db.clone()),
         agents: Agents::new(db.clone()),
+        approvals: Approvals::new(db.clone()),
         audit: Audit::new(db.clone()),
         workflows: Workflows::new(db),
-        slots: Arc::new(tokio::sync::Semaphore::new(8)),
         code: code(settings, platform.uploads().cloned()).await?,
         platform,
         voice: Arc::new(voice(settings, base, &key)?),
         model: Arc::new(OpenAi::new(base, key, settings.model())),
         verifier,
-        limits,
     });
-    sessions::start(&app).await;
-    crate::engine::spawn(app.clone(), Duration::from_millis(500));
+    work::start(&app).await;
     crate::events::spawn(app.clone(), Duration::from_secs(10));
     let listen = settings.listen();
     let listener = tokio::net::TcpListener::bind(listen).await?;

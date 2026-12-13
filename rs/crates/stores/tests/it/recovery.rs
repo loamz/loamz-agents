@@ -122,7 +122,7 @@ async fn a_write_that_never_answers_is_a_question_not_a_failure() {
         stage.say(&chat, "m1", "go").await;
         assert_eq!(stage.rest(&chat).await.0, State::Waiting);
         assert_eq!(write.made().len(), 1);
-        let waits = stage.sessions.waiting("w1", None).await.expect("waiting");
+        let waits = stage.waiting().await;
         assert!(waits[0].question.contains("not known whether"));
         stage.runtime.close().await;
     }

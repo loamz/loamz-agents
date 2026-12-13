@@ -51,23 +51,23 @@ export function WorkflowRunView() {
     return () => clearInterval(t);
   }, [run?.state, load]);
 
-  const handleCancel = async () => {
+  const handleStop = async () => {
     if (!api || !runId) return;
     const ok = await confirmAction({
-      title: "Cancel this run?",
-      description: "Steps that already finished stay finished.",
-      confirmLabel: "Cancel run",
+      title: "Stop this run?",
+      description: "Steps that already finished stay finished; what its agents are doing is stopped.",
+      confirmLabel: "Stop run",
       danger: true,
     });
     if (!ok) return;
-    const res = await api.POST("/api/v1/workspaces/{ws}/workflow-runs/{run}/cancel", {
+    const res = await api.POST("/api/v1/workspaces/{ws}/workflow-runs/{run}/stop", {
       params: { path: { ws: workspace, run: runId } },
     });
     if (res.error) {
-      toast.error(formatProblem(res.error, "Could not cancel run"));
+      toast.error(formatProblem(res.error, "Could not stop run"));
       return;
     }
-    toast.success("Run cancelled");
+    toast.success("Run stopped");
     await load();
   };
 
@@ -125,9 +125,9 @@ export function WorkflowRunView() {
               <RefreshCw />
             </Button>
             {active && (
-              <Button size="md" variant="secondary" onClick={() => void handleCancel()}>
+              <Button size="md" variant="secondary" onClick={() => void handleStop()}>
                 <XOctagon />
-                <span>Cancel run</span>
+                <span>Stop run</span>
               </Button>
             )}
           </>
@@ -162,7 +162,6 @@ export function WorkflowRunView() {
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-semibold text-foreground">{s.id}</span>
                     <Badge tone={stateTone(s.state)}>{s.state}</Badge>
-                    <span className="text-2xs text-muted">attempt {s.attempt}</span>
                   </div>
                   {s.decided_by && (
                     <span className="text-2xs text-muted">Decided by {s.decided_by}</span>

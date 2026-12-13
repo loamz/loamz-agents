@@ -5,11 +5,13 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use loamz_agents_kernel::{
-    Answer, Approval, Cause, ModelRequest, Recovery, Role, Rules, Tool, ToolError, ToolSpec,
+    Answer, Approval, Cause, ModelRequest, Recovery, Role, Rules, Tool, ToolError, ToolSpec, Topic,
     TurnLimits, WakeMe, WriteNotes,
 };
 use loamz_agents_runtime::{Seen, State};
-use loamz_agents_stores::{BudgetWindow, Budgets, Decision, Sent, SessionKind, When};
+use loamz_agents_stores::{
+    BudgetWindow, Budgets, DecisionResult, Events, NewEvent, PublishResult, Sent, SessionKind, When,
+};
 use serde_json::{Value, json};
 use tokio::{
     sync::Barrier,
@@ -163,21 +165,15 @@ async fn a_person_agrees_to_exactly_what_will_run() {
 
     // The tool is not what it was when the question was asked: the question is asked again.
     pay.rules.lock().expect("lock").recovery = Recovery::Check;
-    let waits = stage.sessions.waiting("w1", None).await.expect("waiting");
+    let waits = stage.waiting().await;
     assert_eq!(stage.decide(true).await, "Run pay?");
     assert_eq!(stage.rest(&chat).await.0, State::Waiting);
     assert!(pay.made().is_empty());
-    let late = stage
-        .sessions
-        .decide("w1", &waits[0].id, "ana", true, "s")
-        .await;
-    assert_eq!(late.expect("decide"), Decision::Already);
-    let stranger = stage.sessions.waiting("w1", None).await.expect("waiting");
-    let stranger = stage
-        .sessions
-        .decide("w1", &stranger[0].id, "bo", true, "s")
-        .await;
-    assert_eq!(stranger.expect("decide"), Decision::NotFound);
+    let late = stage.verdict(&waits[0].id, "ana", true, "").await;
+    assert_eq!(late, DecisionResult::AlreadyDecided);
+    let waits = stage.waiting().await;
+    let stranger = stage.verdict(&waits[0].id, "bo", true, "").await;
+    assert_eq!(stranger, DecisionResult::NotFound);
 
     stage.decide(true).await;
     assert_eq!(stage.rest(&chat).await.0, State::Done);
@@ -351,7 +347,7 @@ async fn an_event_wakes_once_and_the_agent_can_ask_to_be_woken_again() {
         named,
         "one for each key"
     );
-    let sessions = &stage.sessions;
+    let (sessions, events) = (&stage.sessions, Events::new(stage.db.clone()));
     let listens = sessions.add_trigger("w1", &named, When::Topic("orders"), "", "ana");
     listens.await.expect("sql").expect("trigger");
     for (workspace, topic, event, new) in [
@@ -360,9 +356,19 @@ async fn an_event_wakes_once_and_the_agent_can_ask_to_be_woken_again() {
         ("w1", "weather", "e2", true),
         ("w2", "orders", "e3", true),
     ] {
-        let published = sessions.publish(workspace, topic, event, "stock changed");
-        let sent = published.await.expect("publish");
-        assert_eq!(matches!(sent, Sent::Accepted(_)), new, "{topic} {event}");
+        let topic = Topic::new(topic).expect("topic");
+        let event = NewEvent {
+            topic: &topic,
+            id: event,
+            body: "stock changed",
+            person: None,
+        };
+        let published = events.publish(workspace, &event).await.expect("publish");
+        assert_eq!(
+            matches!(published, PublishResult::Delivered(..)),
+            new,
+            "{event:?}"
+        );
     }
     woken(&stage, &named, 1).await;
     // It sleeps until the time it asked for.

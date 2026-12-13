@@ -7,10 +7,10 @@ use loamz_agents_kernel::{
 use sqlx::{AnyConnection, Row};
 
 use super::{
-    approvals, open, say,
+    open, say,
     wakes::{self, Wake},
 };
-use crate::{DbError, budgets, clock::new_id, db::Engine, tasks::Held};
+use crate::{DbError, approvals, budgets, clock::new_id, db::Engine, tasks::Held};
 
 const fn number(unread: Unread) -> i64 {
     match unread {
@@ -140,7 +140,7 @@ impl<'a> Writer<'a> {
                     .bind(&operation.id)
                     .execute(&mut *self.tx)
                     .await?;
-                approvals::ask(self.tx, &self.held.workspace, operation, self.held.now_ms).await?;
+                self.ask(operation).await?;
             }
             Step::Summary { text, upto, .. } => {
                 sqlx::query(
@@ -183,9 +183,17 @@ impl<'a> Writer<'a> {
             .execute(&mut *self.tx)
             .await?;
         if operation.standing.waits() {
-            approvals::ask(self.tx, &self.held.workspace, operation, self.held.now_ms).await?;
+            self.ask(operation).await?;
         }
         Ok(())
+    }
+
+    async fn ask(&mut self, operation: &Operation) -> Result<(), DbError> {
+        let Held {
+            workspace, subject, ..
+        } = self.held;
+        approvals::request_call_approval(self.tx, workspace, subject, operation, self.held.now_ms)
+            .await
     }
 
     async fn answer(&mut self, answered: &Answered) -> Result<(), DbError> {

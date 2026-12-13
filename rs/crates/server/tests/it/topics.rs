@@ -138,16 +138,19 @@ async fn a_message_on_a_topic_starts_a_run_of_each_workflow_that_listens_and_nob
         StatusCode::BAD_REQUEST
     );
 
-    let sent = s
-        .call(
-            "POST",
-            &publish("orders"),
-            Some(&bob),
-            Some(json!({"kind": "order.created", "body": {"order": 42}})),
-        )
-        .await;
-    assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", sent.body);
-    assert_eq!(sent.json()["delivered"], 1);
+    // Sending it again, because the first answer got lost, starts nothing more.
+    let mut ids = Vec::new();
+    for delivered in [1, 0] {
+        let order = json!({"id": "order-42", "body": {"order": 42}});
+        let sent = s
+            .call("POST", &publish("orders"), Some(&bob), Some(order))
+            .await;
+        assert_eq!(sent.status, StatusCode::ACCEPTED, "{}", sent.body);
+        let sent = sent.json();
+        assert_eq!(sent["delivered"], delivered);
+        ids.push(sent["id"].clone());
+    }
+    assert_eq!(ids[0], ids[1]);
     let nobody = s
         .call(
             "POST",
@@ -158,7 +161,7 @@ async fn a_message_on_a_topic_starts_a_run_of_each_workflow_that_listens_and_nob
         .await;
     assert_eq!(nobody.json()["delivered"], 0);
 
-    // The engine picks the message up and a run starts, as the person who published it.
+    // The run is the one of the person who published the message.
     let found = eventually(EVENTUAL_TIMEOUT, || async {
         let found = runs_of(&s, "bob").await;
         found

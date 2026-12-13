@@ -1543,6 +1543,7 @@ dependencies = [
  "loamz-agents-kernel",
  "loamz-agents-knowledge",
  "loamz-agents-runtime",
+ "loamz-agents-workflows",
  "serde",
  "serde_json",
  "sha2 0.10.9",

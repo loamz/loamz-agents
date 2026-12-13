@@ -119,6 +119,6 @@ export const runLabel: Record<string, string> = {
   running: "Running",
   succeeded: "Succeeded",
   failed: "Failed",
-  cancelled: "Cancelled",
+  stopped: "Stopped",
 };
 

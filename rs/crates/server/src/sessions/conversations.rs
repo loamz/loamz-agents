@@ -8,7 +8,9 @@ use axum::{
 };
 use loamz_agents_kernel::Entry;
 use loamz_agents_runtime::saved_id;
-use loamz_agents_stores::{Deletion, Doing, NewSession, SessionKind, SessionRow, Talk, Waits};
+use loamz_agents_stores::{
+    Deletion, Doing, NewSession, PendingApproval, SessionKind, SessionRow, Talk,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
@@ -135,15 +137,17 @@ struct AskView {
     created_ms: i64,
 }
 
-impl From<Waits> for AskView {
-    fn from(waits: Waits) -> Self {
-        Self {
-            id: waits.id,
-            question: waits.question,
-            tool: waits.tool,
-            arguments: waits.arguments,
-            created_ms: waits.created_ms,
-        }
+impl AskView {
+    /// In a conversation every question is about a call.
+    fn new(asked: PendingApproval) -> Option<Self> {
+        let call = asked.call?;
+        Some(Self {
+            id: asked.id,
+            question: asked.question,
+            tool: call.tool,
+            arguments: call.arguments,
+            created_ms: asked.created_ms,
+        })
     }
 }
 
@@ -182,7 +186,7 @@ impl SessionDetail {
             session: session.into(),
             state,
             failure,
-            asks: asks.into_iter().map(AskView::from).collect(),
+            asks: asks.into_iter().filter_map(AskView::new).collect(),
             messages: said.chain(unread).collect(),
             live,
         }

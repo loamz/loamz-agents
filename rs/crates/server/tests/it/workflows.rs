@@ -117,6 +117,16 @@ async fn wait_for_run(s: &Server, who: &str, run: &str, state: &str) {
     .await;
 }
 
+/// Where to decide the only question that waits in the run.
+async fn approval_path(s: &Server, who: &str, run: &str) -> String {
+    let path = format!("{BASE}/workflow-runs/{run}");
+    let run = s.call("GET", &path, Some(&token(who)), None).await.json();
+    let waiting = run["approvals"].as_array().expect("approvals");
+    assert_eq!(waiting.len(), 1, "{run}");
+    let id = waiting[0]["id"].as_str().expect("id");
+    format!("{BASE}/approvals/{id}")
+}
+
 #[tokio::test]
 async fn a_definition_that_cannot_run_is_refused_and_an_agent_must_be_one_the_workspace_has() {
     let s = server(None).await;
@@ -321,10 +331,11 @@ async fn a_run_goes_step_by_step_waits_for_a_person_and_fills_each_prompt_from_w
         .status,
         StatusCode::NOT_FOUND
     );
+    let decision = approval_path(&s, "bob", &run).await;
     assert_eq!(
         s.call(
             "POST",
-            &format!("{BASE}/workflow-runs/{run}/steps/check/decision"),
+            &decision,
             Some(&carol),
             Some(json!({"approve": true}))
         )
@@ -335,7 +346,7 @@ async fn a_run_goes_step_by_step_waits_for_a_person_and_fills_each_prompt_from_w
     assert_eq!(
         s.call(
             "POST",
-            &format!("{BASE}/workflow-runs/{run}/steps/check/decision"),
+            &decision,
             Some(&ana),
             Some(json!({"approve": true, "comment": "ship it"}))
         )
@@ -346,7 +357,7 @@ async fn a_run_goes_step_by_step_waits_for_a_person_and_fills_each_prompt_from_w
     assert_eq!(
         s.call(
             "POST",
-            &format!("{BASE}/workflow-runs/{run}/steps/check/decision"),
+            &decision,
             Some(&bob),
             Some(json!({"approve": true}))
         )
@@ -429,10 +440,11 @@ async fn a_refusal_fails_the_step_skips_what_comes_after_and_ends_the_run_failed
         .expect("run")
         .to_owned();
     wait_for_step(&s, "bob", &run, "check", "awaiting_approval").await;
+    let decision = approval_path(&s, "ana", &run).await;
     assert_eq!(
         s.call(
             "POST",
-            &format!("{BASE}/workflow-runs/{run}/steps/check/decision"),
+            &decision,
             Some(&ana),
             Some(json!({"approve": false, "comment": "too long"}))
         )
@@ -451,7 +463,7 @@ async fn a_refusal_fails_the_step_skips_what_comes_after_and_ends_the_run_failed
 }
 
 #[tokio::test]
-async fn a_run_can_be_cancelled_while_it_waits_and_not_twice() {
+async fn a_run_can_be_stopped_while_it_waits_and_not_twice() {
     let s = server(None).await;
     let bob = token("bob");
     let agent = an_agent(&s).await;
@@ -472,7 +484,7 @@ async fn a_run_can_be_cancelled_while_it_waits_and_not_twice() {
     assert_eq!(
         s.call(
             "POST",
-            &format!("{BASE}/workflow-runs/{run}/cancel"),
+            &format!("{BASE}/workflow-runs/{run}/stop"),
             Some(&bob),
             None
         )
@@ -483,7 +495,7 @@ async fn a_run_can_be_cancelled_while_it_waits_and_not_twice() {
     assert_eq!(
         s.call(
             "POST",
-            &format!("{BASE}/workflow-runs/{run}/cancel"),
+            &format!("{BASE}/workflow-runs/{run}/stop"),
             Some(&bob),
             None
         )
@@ -491,7 +503,7 @@ async fn a_run_can_be_cancelled_while_it_waits_and_not_twice() {
         .status,
         StatusCode::CONFLICT
     );
-    wait_for_run(&s, "bob", &run, "cancelled").await;
+    wait_for_run(&s, "bob", &run, "stopped").await;
     assert!(
         s.call("GET", &format!("{BASE}/approvals"), Some(&bob), None)
             .await

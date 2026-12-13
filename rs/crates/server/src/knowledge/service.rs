@@ -8,7 +8,6 @@ use std::{
 
 use loamz_agents_knowledge::{Chunker, DocumentReader, Embedder, normalize};
 use loamz_agents_stores::{Document, Imports, IndexedDocument, Knowledge, Match, Search};
-use tokio::sync::Semaphore;
 
 use crate::{
     error::{Error, Result},
@@ -19,9 +18,6 @@ use crate::{
 pub(crate) const MAX_TEXT: usize = 128 * 1024;
 
 pub(crate) const MAX_FILES: usize = 2000;
-
-/// How many files left out, and how many read in part, an import names; the counts are of all of them.
-pub(crate) const MAX_NAMED: usize = 200;
 
 /// Passages one document may become.
 pub(crate) const MAX_PASSAGES: usize = 1000;
@@ -35,8 +31,6 @@ pub struct KnowledgeApi {
     /// Turns the files of an import into text.
     pub reader: Arc<dyn DocumentReader>,
     pub imports: Imports,
-    /// How many imports are read at once on this server; the others wait their turn.
-    pub importing: Arc<Semaphore>,
 }
 
 pub(crate) fn label(value: &str, max: usize) -> Result<&str> {

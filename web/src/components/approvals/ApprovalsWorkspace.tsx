@@ -2,14 +2,35 @@ import { Link } from "@/src/lib/router";
 import { useCallback, useEffect, useState } from "react";
 import { Check, CheckSquare, RefreshCw, X } from "lucide-react";
 import { Badge, Button, Input, Page, PageEmpty, toast } from "@/src/design";
-import { formatProblem, formatTime, type WaitingView } from "@/src/lib/api";
+import { formatProblem, formatTime, type ApprovalView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+
+/** Where a question is asked: in a step of a workflow run, or in a conversation. */
+function where(item: ApprovalView) {
+  const { step, call } = item;
+  if (step) {
+    return {
+      href: `/workflows/run?id=${encodeURIComponent(step.run_id)}`,
+      name: step.workflow_name,
+      badge: `step “${step.step_id}”`,
+      who: `Started by ${step.started_by} · `,
+      open: "See the run",
+    };
+  }
+  return {
+    href: `/chat/?thread=${encodeURIComponent(item.conversation_id ?? "")}`,
+    name: "Conversation",
+    badge: call?.tool ?? "question",
+    who: "",
+    open: "Open the conversation",
+  };
+}
 
 export function ApprovalsWorkspace() {
   const { workspace } = useAuth();
   const api = useAgentsApi();
 
-  const [items, setItems] = useState<WaitingView[]>([]);
+  const [items, setItems] = useState<ApprovalView[]>([]);
   const [loading, setLoading] = useState(true);
   const [comments, setComments] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -45,13 +66,13 @@ export function ApprovalsWorkspace() {
     };
   }, [api, workspace]);
 
-  const decide = async (item: WaitingView, approve: boolean) => {
+  const decide = async (item: ApprovalView, approve: boolean) => {
     if (!api) return;
-    const key = `${item.run_id}:${item.step_id}`;
+    const key = item.id;
     setBusyKey(key);
     try {
-      const res = await api.POST("/api/v1/workspaces/{ws}/workflow-runs/{run}/steps/{step}/decision", {
-        params: { path: { ws: workspace, run: item.run_id, step: item.step_id } },
+      const res = await api.POST("/api/v1/workspaces/{ws}/approvals/{id}", {
+        params: { path: { ws: workspace, id: item.id } },
         body: {
           approve,
           comment: comments[key]?.trim() || undefined,
@@ -71,7 +92,7 @@ export function ApprovalsWorkspace() {
   return (
     <Page
       title="Approvals"
-      subtitle="When a workflow asks you to approve a step, it shows here."
+      subtitle="When an agent or a workflow asks you to approve something, it shows here."
       actions={
         <div className="flex items-center gap-2">
           {items.length > 0 && <Badge tone="accent">{items.length}</Badge>}
@@ -85,34 +106,33 @@ export function ApprovalsWorkspace() {
         <p className="text-sm text-muted">Loading approvals…</p>
       ) : items.length === 0 ? (
         <PageEmpty icon={CheckSquare} title="Nothing waits for you">
-          Workflow runs paused at an approval step appear here.
+          Agents and workflow runs that wait for your decision appear here.
         </PageEmpty>
       ) : (
         <ul className="divide-y divide-border rounded-lg border border-border bg-card">
           {items.map((item) => {
-            const key = `${item.run_id}:${item.step_id}`;
+            const key = item.id;
             const busy = busyKey === key;
+            const place = where(item);
             return (
               <li key={key} className="space-y-3 px-4 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <Link
-                        href={`/workflows/run?id=${encodeURIComponent(item.run_id)}`}
+                        href={place.href}
                         className="truncate text-sm font-medium text-foreground hover:underline"
                       >
-                        {item.workflow_name}
+                        {place.name}
                       </Link>
-                      <Badge tone="warning">step “{item.step_id}”</Badge>
+                      <Badge tone="warning">{place.badge}</Badge>
                     </div>
                     <p className="mt-0.5 text-xs text-muted">
-                      Started by {item.started_by} · waiting since {formatTime(item.waiting_since_ms)}
+                      {item.question} · {place.who}waiting since {formatTime(item.waiting_since_ms)}
                     </p>
                   </div>
                   <Button variant="ghost" size="sm" asChild>
-                    <Link href={`/workflows/run?id=${encodeURIComponent(item.run_id)}`}>
-                      See the run
-                    </Link>
+                    <Link href={place.href}>{place.open}</Link>
                   </Button>
                 </div>
 

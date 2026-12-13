@@ -1,16 +1,18 @@
 //! The stores' integration tests, one binary.
 #![allow(clippy::expect_used)]
 
-mod bus;
 mod chats;
 mod concurrent;
+mod imports;
 mod memory;
 mod records;
 mod recovery;
+mod runs;
 mod runtime;
 mod sessions;
 mod stage;
 mod tasks;
+mod upgrade;
 
 use loamz_agents_stores::Db;
 

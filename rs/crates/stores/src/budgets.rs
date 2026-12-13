@@ -75,9 +75,8 @@ async fn spent(
         .try_get("used")?)
 }
 
-/// What sessions used, what the calls of a model that are under way may cost, and the steps of workflow runs (counted once they have
-/// ended).
-const SPENT: &str = "SELECT CAST(COALESCE((SELECT SUM(s.tokens) FROM workflow_steps s JOIN workflow_runs w ON w.id = s.run_id WHERE w.workspace = $1 AND s.updated_ms >= $2), 0) + COALESCE((SELECT SUM(u.input_tokens + u.output_tokens) FROM token_usage u WHERE u.workspace = $1 AND u.slot_ms >= $2), 0) + COALESCE((SELECT SUM(k.reserved) FROM tasks k WHERE k.workspace = $1 AND k.state = 'running'), 0) AS BIGINT) AS used";
+/// What models used, and what the calls that are under way may cost.
+const SPENT: &str = "SELECT CAST(COALESCE((SELECT SUM(u.input_tokens + u.output_tokens) FROM token_usage u WHERE u.workspace = $1 AND u.slot_ms >= $2), 0) + COALESCE((SELECT SUM(k.reserved) FROM tasks k WHERE k.workspace = $1 AND k.state = 'running'), 0) AS BIGINT) AS used";
 
 /// The limits a workspace has.
 async fn limits(

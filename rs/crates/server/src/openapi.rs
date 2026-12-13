@@ -11,6 +11,7 @@ pub fn generated() -> utoipa::openapi::OpenApi {
     let mut doc = crate::sessions::openapi();
     doc.merge(crate::agents::Doc::openapi());
     doc.merge(crate::workflows::Doc::openapi());
+    doc.merge(crate::approvals::Doc::openapi());
     doc.merge(crate::audit::Doc::openapi());
     doc.merge(crate::budget::Doc::openapi());
     doc.merge(crate::files::Doc::openapi());
@@ -19,7 +20,7 @@ pub fn generated() -> utoipa::openapi::OpenApi {
     doc.merge(crate::erase::Doc::openapi());
     doc.merge(crate::identity::Doc::openapi());
     doc.merge(crate::topics::Doc::openapi());
-    doc.merge(crate::knowledge::Doc::openapi());
+    doc.merge(crate::knowledge::doc());
     doc.merge(crate::mcp::Doc::openapi());
     doc.merge(crate::marketplace::Doc::openapi());
     doc.merge(crate::voice::Doc::openapi());

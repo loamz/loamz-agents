@@ -371,8 +371,8 @@ paths:
   /api/v1/workspaces/{ws}/approvals:
     get:
       tags:
-      - workflows
-      summary: 'The steps waiting for the caller to decide: in runs they started and in workflows they made.'
+      - approvals
+      summary: 'What waits for the caller to decide: in their conversations, in runs they started and in workflows they made.'
       operationId: approvals_list
       parameters:
       - name: ws
@@ -382,11 +382,11 @@ paths:
           type: string
       responses:
         '200':
-          description: The waiting steps, oldest first.
+          description: The questions, oldest first.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WaitingList'
+                $ref: '#/components/schemas/ApprovalList'
         '401':
           description: No valid token.
           content:
@@ -402,10 +402,10 @@ paths:
   /api/v1/workspaces/{ws}/approvals/{id}:
     post:
       tags:
-      - sessions
-      summary: Answer what an agent asks before it goes on.
-      description: Approving runs exactly the call that was asked about, once. The agent goes on, and its answer comes on the conversation's stream.
-      operationId: approvals_answer
+      - approvals
+      summary: Approve or refuse.
+      description: Approving runs exactly the call that was asked about, once, or lets the workflow go on. A refused step of a workflow fails, and the steps behind it are skipped.
+      operationId: approvals_decide
       parameters:
       - name: ws
         in: path
@@ -414,7 +414,7 @@ paths:
           type: string
       - name: id
         in: path
-        description: The question's id, as the conversation says it.
+        description: The question's id.
         required: true
         schema:
           type: string
@@ -422,7 +422,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Answer'
+              $ref: '#/components/schemas/ApprovalDecision'
         required: true
       responses:
         '204':
@@ -446,7 +446,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Problem'
         '409':
-          description: It was decided before.
+          description: It was decided before, or what asked was stopped.
           content:
             application/problem+json:
               schema:
@@ -981,7 +981,7 @@ paths:
       tags:
       - knowledge
       summary: 'Start indexing the files of a volume folder: text and Markdown, and with a document reader PDF, Office, OpenDocument, HTML, CSV, JSON and images.'
-      description: At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. A file that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.
+      description: At most 2000 files of 20 MiB each. The answer is the job; ask for it to see how far it has got. Files are read side by side, with the rights of the caller. One that cannot be read is left out and named; the others are indexed. A file whose text has not changed is not indexed again.
       operationId: collections_import
       parameters:
       - name: ws
@@ -2572,7 +2572,7 @@ paths:
         required: true
       responses:
         '202':
-          description: Written for each listener; they are handled shortly.
+          description: Every listener has it, or had it before.
           content:
             application/json:
               schema:
@@ -2591,6 +2591,12 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '404':
           description: The workspace is not one the person belongs to.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '503':
+          description: Too much is waiting in the workspace; send it again later.
           content:
             application/problem+json:
               schema:
@@ -2768,12 +2774,12 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-  /api/v1/workspaces/{ws}/workflow-runs/{run}/cancel:
+  /api/v1/workspaces/{ws}/workflow-runs/{run}/stop:
     post:
       tags:
       - workflows
-      summary: 'Cancel a run that is going: its steps that have not ended are skipped.'
-      operationId: workflow_runs_cancel
+      summary: 'Stop a run that is going: its steps that have not ended are skipped, and what its agents are doing is stopped.'
+      operationId: workflow_runs_stop
       parameters:
       - name: ws
         in: path
@@ -2788,7 +2794,7 @@ paths:
           type: string
       responses:
         '204':
-          description: Cancelled.
+          description: Stopped.
         '401':
           description: No valid token.
           content:
@@ -2803,56 +2809,6 @@ paths:
                 $ref: '#/components/schemas/Problem'
         '409':
           description: The run is over already.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-  /api/v1/workspaces/{ws}/workflow-runs/{run}/steps/{step}/decision:
-    post:
-      tags:
-      - workflows
-      summary: Approve or refuse a step that waits. A refusal fails the step and everything after it is skipped.
-      operationId: approvals_decide
-      parameters:
-      - name: ws
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: run
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: step
-        in: path
-        description: The step's id in the workflow.
-        required: true
-        schema:
-          type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/Decision'
-        required: true
-      responses:
-        '204':
-          description: Decided.
-        '401':
-          description: No valid token.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '404':
-          description: The run is not one the person may decide in, or does not exist.
-          content:
-            application/problem+json:
-              schema:
-                $ref: '#/components/schemas/Problem'
-        '409':
-          description: The step is not waiting.
           content:
             application/problem+json:
               schema:
@@ -3130,7 +3086,7 @@ paths:
         required: true
       responses:
         '201':
-          description: The run, with every step pending.
+          description: The run, with its first steps under way.
           content:
             application/json:
               schema:
@@ -3484,13 +3440,81 @@ components:
         updated_ms:
           type: integer
           format: int64
-    Answer:
+    Approval:
+      type: object
+      description: A question that waits for an answer. It is asked in a conversation or in a step of a workflow run.
+      required:
+      - id
+      - question
+      - waiting_since_ms
+      properties:
+        call:
+          oneOf:
+          - $ref: '#/components/schemas/ApprovalCall'
+            description: The call that an agent wants to make; left out when the workflow itself asks.
+          - type: 'null'
+        conversation_id:
+          type:
+          - string
+          - 'null'
+          description: The conversation it is asked in.
+        id:
+          type: string
+          description: Answer it with `POST /approvals/{id}`.
+        question:
+          type: string
+        step:
+          oneOf:
+          - $ref: '#/components/schemas/ApprovalStep'
+            description: The step that waits for it.
+          - type: 'null'
+        waiting_since_ms:
+          type: integer
+          format: int64
+    ApprovalCall:
+      type: object
+      required:
+      - tool
+      - arguments
+      properties:
+        arguments: {}
+        tool:
+          type: string
+    ApprovalDecision:
       type: object
       required:
       - approve
       properties:
         approve:
           type: boolean
+        comment:
+          type: string
+          description: Why, at most 2000 characters. The answer of a workflow's approval step keeps it, for the steps behind it to use.
+    ApprovalList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Approval'
+    ApprovalStep:
+      type: object
+      required:
+      - run_id
+      - workflow_name
+      - step_id
+      - started_by
+      properties:
+        run_id:
+          type: string
+        started_by:
+          type: string
+        step_id:
+          type: string
+        workflow_name:
+          type: string
     AskView:
       type: object
       description: What the agent asks before it goes on.
@@ -3599,15 +3623,6 @@ components:
         approved:
           type: boolean
           description: Whether this version of the workflow may read as the workspace's identity.
-    Decision:
-      type: object
-      required:
-      - approve
-      properties:
-        approve:
-          type: boolean
-        comment:
-          type: string
     DocumentView:
       type: object
       required:
@@ -4407,12 +4422,16 @@ components:
     Published:
       type: object
       required:
+      - id
       - delivered
       properties:
         delivered:
           type: integer
-          description: How many listeners the message was written for.
+          description: How many listeners it started something for; 0 when it was sent before.
           minimum: 0
+        id:
+          type: string
+          description: The message's id here.
     Question:
       type: object
       required:
@@ -4473,7 +4492,13 @@ components:
       - created_ms
       - finished_ms
       - steps
+      - approvals
       properties:
+        approvals:
+          type: array
+          items:
+            $ref: '#/components/schemas/Approval'
+          description: What in it waits for the caller to decide.
         created_ms:
           type: integer
           format: int64
@@ -4486,7 +4511,7 @@ components:
           type: string
         state:
           type: string
-          description: '`running`, `succeeded`, `failed` or `cancelled`.'
+          description: '`running`, `succeeded`, `failed` or `stopped`.'
         steps:
           type: array
           items:
@@ -4740,7 +4765,7 @@ components:
           prompt:
             type: string
       - type: object
-        description: A person decides before anything after it runs.
+        description: A person decides before anything after it runs. The message may use what a prompt may.
         required:
         - id
         - kind
@@ -4768,12 +4793,8 @@ components:
       - state
       - output
       - error
-      - attempt
       - decided_by
       properties:
-        attempt:
-          type: integer
-          format: int64
         decided_by:
           type: string
           description: Who decided an approval.
@@ -4983,9 +5004,11 @@ components:
       properties:
         body:
           description: 'The message itself: any JSON. A workflow that listens gets it as `{{ input }}`.'
-        kind:
-          type: string
-          description: What happened, in a few words (`order.created`).
+        id:
+          type:
+          - string
+          - 'null'
+          description: The sender's own id for it, at most 128 characters. Sending the same id to a topic again changes nothing.
     Transcript:
       type: object
       required:
@@ -5064,36 +5087,6 @@ components:
         version:
           type: integer
           format: int64
-    WaitingList:
-      type: object
-      required:
-      - items
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/WaitingView'
-    WaitingView:
-      type: object
-      description: A step that waits for a decision.
-      required:
-      - run_id
-      - workflow_name
-      - step_id
-      - started_by
-      - waiting_since_ms
-      properties:
-        run_id:
-          type: string
-        started_by:
-          type: string
-        step_id:
-          type: string
-        waiting_since_ms:
-          type: integer
-          format: int64
-        workflow_name:
-          type: string
     WindowView:
       type: object
       required:

@@ -5,4 +5,4 @@ mod api;
 mod service;
 
 pub use api::{Doc, routes};
-pub(crate) use service::{begin, visible};
+pub(crate) use service::visible;
