@@ -79,10 +79,49 @@ async fn available_version(
     }
 }
 
-/// Whether the person can talk to this agent now.
-pub(super) async fn check(app: &Shared, m: &Member, agent: &str) -> Result<()> {
+/// The version a conversation runs: the one it tries out, else what [`available_version`] gives.
+async fn conversation_version(
+    app: &Shared,
+    workspace: &str,
+    person: &str,
+    agent: &str,
+    testing: i64,
+) -> Result<i64> {
+    if testing == 0 {
+        return available_version(app, workspace, person, agent).await;
+    }
+    let agent = app
+        .agents
+        .get(workspace, agent)
+        .await?
+        .ok_or_else(|| Error::Conflict("the agent of this conversation was deleted".into()))?;
+    if may_try(app, &agent, person, testing).await? {
+        Ok(testing)
+    } else {
+        Err(Error::Conflict(format!(
+            "version {testing} of this agent is not published any more"
+        )))
+    }
+}
+
+/// Whether a person may try out a version: its maker any version of the agent, anyone else only the published one.
+pub(super) async fn may_try(
+    app: &Shared,
+    agent: &loamz_agents_stores::Agent,
+    person: &str,
+    version: i64,
+) -> Result<bool> {
+    if agent.owner == person {
+        Ok(app.agents.version(&agent.id, version).await?.is_some())
+    } else {
+        Ok(agent.published_version > 0 && version == agent.published_version)
+    }
+}
+
+/// Whether the person can talk to this agent now, in the version the conversation tries out (0: what is published).
+pub(super) async fn check(app: &Shared, m: &Member, agent: &str, testing: i64) -> Result<()> {
     if !agent.is_empty() {
-        available_version(app, &m.ws, &m.caller.subject, agent).await?;
+        conversation_version(app, &m.ws, &m.caller.subject, agent, testing).await?;
     }
     Ok(())
 }
@@ -110,8 +149,9 @@ impl AgentPreparer {
             return Ok((String::new(), spec));
         }
         // Asked also when the version is settled: an agent that was deleted or withdrawn does not go on.
-        let newest = available_version(app, workspace, person, &session.agent).await?;
-        let version = session.pinned.parse().unwrap_or(newest);
+        let chosen =
+            conversation_version(app, workspace, person, &session.agent, session.version).await?;
+        let version = session.pinned.parse().unwrap_or(chosen);
         let spec = app.agents.version(&session.agent, version).await?;
         Ok((
             version.to_string(),

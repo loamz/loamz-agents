@@ -176,6 +176,33 @@ impl Sessions {
         Ok(true)
     }
 
+    /// Changes the version a conversation tries out; `false` when it is not the person's or tries out none. Whether the person may use
+    /// that version is the caller's to check. A call that is under way finishes on the version it started with.
+    pub async fn try_version(
+        &self,
+        workspace: &str,
+        owner: &str,
+        id: &str,
+        version: i64,
+    ) -> Result<bool, DbError> {
+        let mut tx = self.db.change(workspace).await?;
+        let changed = sqlx::query("UPDATE sessions SET version = $1 WHERE id = $2 AND workspace = $3 AND owner = $4 AND kind = $5 AND version > 0")
+            .bind(version)
+            .bind(id)
+            .bind(workspace)
+            .bind(owner)
+            .bind(SessionKind::Chat.as_str())
+            .execute(&mut *tx)
+            .await?;
+        if changed.rows_affected() == 0 {
+            return Ok(false);
+        }
+        let detail = version.to_string();
+        audit::record(&mut tx, now_ms(), owner, "session.version", id, &detail).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     /// Deletes a conversation with everything in it. Its tasks stay as the history of what ran, and the tokens they used stay counted.
     /// One that is being answered is told to stop, and the answer is `Busy`: ask again.
     pub async fn delete(

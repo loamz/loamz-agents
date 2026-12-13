@@ -78,6 +78,7 @@ pub struct Session {
     pub agent: String,
     pub owner: String,
     pub pinned: String,  // Agent version retained for pending calls
+    pub version: i64,    // Agent version chosen to try out; 0 follows the published one
     pub notes: String,   // Notes written explicitly by the agent
     pub summary: String, // History before the first visible entry
     pub measured: Measured,

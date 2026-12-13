@@ -20,6 +20,7 @@ mod mcp;
 mod skills;
 mod standalone;
 mod talk;
+mod testing;
 mod topics;
 mod voice;
 mod web;

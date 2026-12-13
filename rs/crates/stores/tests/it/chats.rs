@@ -132,6 +132,7 @@ async fn a_conversation_is_worked_on_at_one_server_until_that_one_is_gone() {
             kind: SessionKind::Chat,
             owner: "ana",
             title: "",
+            version: 0,
         })
         .await
         .expect("session");

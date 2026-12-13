@@ -92,7 +92,7 @@ async fn send(
         return Ok(there);
     }
     // Better said now than as a failed answer.
-    agent::check(&app, &m, &reached.session.agent).await?;
+    agent::check(&app, &m, &reached.session.agent, reached.session.version).await?;
     if let Some(window) = app.budgets.exhausted(&m.ws).await? {
         return Err(Error::Exhausted(window.used_up()));
     }

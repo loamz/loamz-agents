@@ -2045,6 +2045,20 @@ paths:
         required: false
         schema:
           $ref: '#/components/schemas/SessionKindView'
+      - name: agent_id
+        in: query
+        description: Only those with this agent.
+        required: false
+        schema:
+          type: string
+      - name: testing
+        in: query
+        description: |-
+          Conversations only: `true` lists those that try out a version of an agent (see `version`), and leaves out all others. Left out,
+          the others.
+        required: false
+        schema:
+          type: boolean
       responses:
         '200':
           description: The conversations.
@@ -2052,6 +2066,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SessionList'
+        '400':
+          description: '`testing` was asked of always-on agents.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '401':
           description: No valid token.
           content:
@@ -2090,7 +2110,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/SessionView'
         '400':
-          description: The body is not valid.
+          description: The body is not valid, or the version is not one the person may try out.
           content:
             application/problem+json:
               schema:
@@ -2185,7 +2205,7 @@ paths:
     patch:
       tags:
       - sessions
-      summary: 'Rename a conversation, or change an always-on agent: its name, audience, and whether it is switched on.'
+      summary: 'Rename a conversation, change the version a conversation tries out, or change an always-on agent: its name, audience, and whether it is switched on.'
       description: An always-on agent is changed by its owner and the admins. When anyone but an admin changes who may reach it, its tools are taken back until an admin allows them again.
       operationId: sessions_update
       parameters:
@@ -2210,7 +2230,7 @@ paths:
         '204':
           description: Changed.
         '400':
-          description: The title is empty or too long, or a conversation was given more than a title.
+          description: The title is empty or too long, a conversation was given what only an always-on agent has, or the version is not one the person may try out here.
           content:
             application/problem+json:
               schema:
@@ -4591,6 +4611,14 @@ components:
           - string
           - 'null'
           description: A conversation left without one is titled by what is first said in it. An always-on agent is called by it.
+        version:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: |-
+            A conversation that tries out this version of the agent, instead of following the published one: any version for the agent's
+            maker, the published one for anyone else. It is listed apart (`testing=true`), and keeps the version until it is changed.
       additionalProperties: false
     NewSpace:
       type: object
@@ -4905,6 +4933,14 @@ components:
           - string
           - 'null'
           description: Not empty, at most 200 characters.
+        version:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: |-
+            Conversations that try out a version only: the version to try from the next answer on. A call under way finishes on the version it
+            started with.
       additionalProperties: false
     SessionDetail:
       allOf:
@@ -4992,6 +5028,12 @@ components:
         updated_ms:
           type: integer
           format: int64
+        version:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: The version of the agent this conversation tries out; left out when it follows the published one.
     SkillDetail:
       allOf:
       - $ref: '#/components/schemas/SkillSummary'

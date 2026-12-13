@@ -373,6 +373,7 @@ impl Stage {
             kind,
             owner: "ana",
             title: "",
+            version: 0,
         };
         self.sessions.create(&new).await.expect("session")
     }

@@ -218,6 +218,7 @@ async fn chat(server: &Server, n: usize) -> Result<(Duration, Duration, bool), F
             kind: SessionKind::Chat,
             owner: "ana",
             title: "t",
+            version: 0,
         })
         .await?;
     let mut watch = server.lives.of(&session).watch(0);
@@ -275,6 +276,7 @@ async fn named(server: &Server, workspace: &str, agent: &str, n: usize) -> Resul
         kind: SessionKind::AlwaysOn,
         owner: "ana",
         title: "t",
+        version: 0,
     };
     Ok(server.sessions.create(&new).await?)
 }

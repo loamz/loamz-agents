@@ -95,7 +95,7 @@ pub(super) async fn create(
             "an always-on agent needs an agent_id and a title".into(),
         ));
     }
-    match agent::check(app, m, agent_id).await {
+    match agent::check(app, m, agent_id, 0).await {
         // Whether there is such an agent that is not theirs to see is not told.
         Err(Error::Conflict(_)) => return Err(Error::NotFound),
         checked => checked?,
@@ -107,6 +107,7 @@ pub(super) async fn create(
         kind: SessionKind::AlwaysOn,
         owner: &m.caller.subject,
         title: name.trim(),
+        version: 0,
     };
     let id = app.sessions.create(&new).await?;
     if let Some(audience) = audience {
