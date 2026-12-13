@@ -29,7 +29,7 @@ export function WorkspaceContent({ children, onCreate }: { children: ReactNode; 
         <p className="text-xs text-muted">
           {serverMe?.may_create_workspaces
             ? "Make your first workspace to start."
-            : "Ask an admin of a workspace to add you. They need your subject ID, shown in your account menu."}
+            : "Ask an admin of a workspace to add you. They need your subject ID: copy it from the menu under your name."}
         </p>
         {serverMe?.may_create_workspaces && (
           <Button size="sm" onClick={onCreate}>

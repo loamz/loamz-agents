@@ -85,23 +85,19 @@ export interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
   replace?: boolean;
 }
 
+/** Follows a click on a link inside the console. `false` leaves it to the browser: a new tab, another site. */
+export function followLink(event: MouseEvent<HTMLElement>, href: string, replace = false): boolean {
+  const opensElsewhere = event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+  if (event.defaultPrevented || opensElsewhere || /^(https?:|mailto:|tel:)/.test(href)) return false;
+  event.preventDefault();
+  navigate(href, replace);
+  return true;
+}
+
 export function Link({ href, replace = false, onClick, target, ...rest }: LinkProps) {
-  const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    onClick?.(e);
-    if (
-      e.defaultPrevented ||
-      e.button !== 0 ||
-      e.metaKey ||
-      e.ctrlKey ||
-      e.shiftKey ||
-      e.altKey ||
-      (target && target !== "_self") ||
-      /^(https?:|mailto:|tel:)/.test(href)
-    ) {
-      return;
-    }
-    e.preventDefault();
-    navigate(href, replace);
+  const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    if (!target || target === "_self") followLink(event, href, replace);
   };
 
   return <a href={href} target={target} onClick={handleClick} {...rest} />;
