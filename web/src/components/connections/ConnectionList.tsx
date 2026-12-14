@@ -1,30 +1,28 @@
 import { LoadError } from "../LoadError";
 import { requireData } from "@/src/lib/useWorkspaceLoad";
 import { useState } from "react";
-import { KeyRound, Plug, Plus, RefreshCw, Trash2, Wrench } from "lucide-react";
-import { Button, DataTable, Page, PageEmpty, Section, confirmAction, toast, type Column } from "@/src/design";
+import { KeyRound, Plug, RefreshCw, Trash2, Wrench } from "lucide-react";
+import { Button, DataTable, Section, confirmAction, toast, type Column } from "@/src/design";
 import { formatProblem, formatTime, type Connection, type ConnectionTool } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
-import { useConnections } from "@/src/lib/connections";
-import { AddConnectionDialog } from "./AddConnectionDialog";
+import { usePeople } from "@/src/lib/people";
+import { type WorkspaceConnections } from "@/src/lib/connections";
 import { ChangeSecretDialog } from "./ChangeSecretDialog";
 
-export function ConnectionsWorkspace() {
-  const { workspace, isWorkspaceAdmin } = useAuth();
+/** The systems this workspace is connected to: what each offers, its secret, and taking it away. */
+export function ConnectionList({
+  connections,
+  kinds,
+  reload,
+}: Pick<WorkspaceConnections, "connections" | "kinds" | "reload">) {
+  const { workspace } = useAuth();
+  const { nameOf } = usePeople();
   const api = useAgentsApi();
-  const { kinds, connections, loading, error, reload } = useConnections();
-
   const [toolsByConn, setToolsByConn] = useState<Record<string, ConnectionTool[]>>({});
   const [loadingTools, setLoadingTools] = useState<Record<string, boolean>>({});
-  const [addOpen, setAddOpen] = useState(false);
   const [changingSecret, setChangingSecret] = useState<Connection | null>(null);
 
   const kindOf = (connection: Connection) => kinds.find((k) => k.kind === connection.kind);
-  const addableKinds = kinds.filter((k) => {
-    const mayAdd = isWorkspaceAdmin || !k.only_admins_add;
-    const isTaken = k.one_per_workspace && connections.some((c) => c.kind === k.kind);
-    return mayAdd && !isTaken;
-  });
   const kindOfChanging = changingSecret && kindOf(changingSecret);
 
   const [toolErrors, setToolErrors] = useState<Record<string, string>>({});
@@ -51,10 +49,10 @@ export function ConnectionsWorkspace() {
       params: { path: { ws: workspace, id: connId } },
     });
     if (res.error) {
-      toast.error(formatProblem(res.error, "Connection check failed"));
+      toast.error(formatProblem(res.error, "Could not reach it"));
       return;
     }
-    toast.success("Connection reachable");
+    toast.success("It answers");
     await loadTools(connId);
   };
 
@@ -70,8 +68,8 @@ export function ConnectionsWorkspace() {
     const res = await api.DELETE("/api/v1/workspaces/{ws}/connections/{id}", {
       params: { path: { ws: workspace, id: conn.id } },
     });
-    if (res.error) toast.error(formatProblem(res.error, "Could not remove connection"));
-    else toast.success("Connection removed");
+    if (res.error) toast.error(formatProblem(res.error, "Could not remove the connector"));
+    else toast.success("Connector removed");
     await reload();
   };
 
@@ -99,8 +97,8 @@ export function ConnectionsWorkspace() {
     },
     {
       key: "owner",
-      header: "Owner",
-      cell: (c) => <span className="text-xs text-muted">{c.owner}</span>,
+      header: "Added by",
+      cell: (c) => <span className="text-xs text-muted">{nameOf(c.owner) ?? "Another member"}</span>,
     },
     {
       key: "created",
@@ -166,54 +164,30 @@ export function ConnectionsWorkspace() {
     },
   ];
 
-  const addButton = addableKinds.length > 0 && (
-    <Button variant="primary" onClick={() => setAddOpen(true)}>
-      <Plus />
-      <span>Add connection</span>
-    </Button>
-  );
-
   return (
-    <Page title="Connections" subtitle="What agents of this workspace can call." actions={addButton}>
-      {loading && connections.length === 0 ? (
-        <p className="text-sm text-muted">Loading connections…</p>
-      ) : error ? (
-        <LoadError message={error} retry={reload} />
-      ) : connections.length === 0 ? (
-        <PageEmpty icon={Plug} title="No connections yet" action={addButton}>
-          {kinds.length > 0
-            ? "Connect a system so that agents of this workspace can use its tools."
-            : "This server has no add-ons to connect to."}
-        </PageEmpty>
-      ) : (
-        <div className="flex flex-col gap-6">
-          <Section title="Connected systems">
-            <DataTable rows={connections} columns={connColumns} rowKey={(c) => c.id} />
+    <div className="flex flex-col gap-6">
+      <DataTable rows={connections} columns={connColumns} rowKey={(c) => c.id} />
+
+      {connections.map((c) => {
+        const tools = toolsByConn[c.id];
+        const busy = Boolean(loadingTools[c.id]);
+        const toolError = toolErrors[c.id];
+        if (!busy && !tools && !toolError) return null;
+        return (
+          <Section key={c.id} title={`Tools of ${c.name}`}>
+            {busy ? (
+              <p className="text-sm text-muted">Loading tools…</p>
+            ) : toolError ? (
+              <LoadError message={toolError} retry={() => loadTools(c.id)} />
+            ) : tools && tools.length === 0 ? (
+              <p className="text-sm text-muted">It offers no tools now.</p>
+            ) : tools ? (
+              <DataTable rows={tools} columns={toolColumns} rowKey={(t) => t.name} />
+            ) : null}
           </Section>
+        );
+      })}
 
-          {connections.map((c) => {
-            const tools = toolsByConn[c.id];
-            const busy = Boolean(loadingTools[c.id]);
-            const toolError = toolErrors[c.id];
-            if (!busy && !tools && !toolError) return null;
-            return (
-              <Section key={c.id} title={`Callable tools · ${c.name}`}>
-                {busy ? (
-                  <p className="text-sm text-muted">Loading tools…</p>
-                ) : toolError ? (
-                  <LoadError message={toolError} retry={() => loadTools(c.id)} />
-                ) : tools && tools.length === 0 ? (
-                  <p className="text-sm text-muted">It offers no tools now.</p>
-                ) : tools ? (
-                  <DataTable rows={tools} columns={toolColumns} rowKey={(t) => t.name} />
-                ) : null}
-              </Section>
-            );
-          })}
-        </div>
-      )}
-
-      <AddConnectionDialog kinds={addableKinds} open={addOpen} onOpenChange={setAddOpen} onAdded={reload} />
       {changingSecret && kindOfChanging && (
         <ChangeSecretDialog
           connection={changingSecret}
@@ -222,6 +196,6 @@ export function ConnectionsWorkspace() {
           onChanged={reload}
         />
       )}
-    </Page>
+    </div>
   );
 }

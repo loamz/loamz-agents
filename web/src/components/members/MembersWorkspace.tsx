@@ -1,187 +1,208 @@
-import { LoadError } from "../LoadError";
-import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
-import { useCallback, useState } from "react";
-import { Plus, Trash2, Users } from "lucide-react";
+import { useState } from "react";
+import { Copy, Ellipsis, Mail, Plus, UserMinus } from "lucide-react";
 import {
   Badge,
   Button,
   DataTable,
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  Input,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuSeparator,
+  MenuTrigger,
+  Page,
   Select,
   confirmAction,
   toast,
   type Column,
 } from "@/src/design";
-import { formatProblem, formatTime, type MemberView } from "@/src/lib/api";
-import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { LoadError } from "@/src/components/LoadError";
+import { PersonAvatar } from "@/src/components/PersonAvatar";
+import { formatTime, type InvitationView, type MemberView } from "@/src/lib/api";
+import { useAuth } from "@/src/lib/auth";
+import { memberName } from "@/src/lib/people";
+import { AddMemberDialog } from "./AddMemberDialog";
+import { ROLES, roleLabel } from "./roles";
+import { useMembership, type Membership } from "./useMembership";
+
+/** A row is somebody in the workspace, or an address that was invited and has not signed in yet. */
+type Row =
+  { member: MemberView; invitation?: undefined } | { invitation: InvitationView; member?: undefined };
 
 export function MembersWorkspace() {
-  const { workspace, isWorkspaceAdmin } = useAuth();
-  const api = useAgentsApi();
-
-  const [members, setMembers] = useState<MemberView[]>([]);
+  const { isWorkspaceAdmin } = useAuth();
+  const membership = useMembership();
   const [addOpen, setAddOpen] = useState(false);
-  const [subject, setSubject] = useState("");
-  const [role, setRole] = useState("member");
-  const [saving, setSaving] = useState(false);
+  const [filter, setFilter] = useState("");
 
-  const read = useCallback(
-    async (isCurrent: () => boolean) => {
-      if (!api) return;
-      const result = await api.GET("/api/v1/workspaces/{ws}/members", { params: { path: { ws: workspace } } });
-      if (isCurrent()) setMembers(requireData(result, "Could not load members").items);
-    },
-    [api, workspace],
-  );
-  const { loading, error: loadError, reload: load } = useWorkspaceLoad(!!api && isWorkspaceAdmin, read);
-  if (!isWorkspaceAdmin) {
+  if (!isWorkspaceAdmin)
     return (
-      <div className="flex h-full flex-col overflow-hidden">
-        <header className="flex h-12 shrink-0 items-center border-b border-border px-4">
-          <h1 className="text-sm font-semibold text-foreground">Members</h1>
-        </header>
-        <div className="p-6 text-sm text-muted">Members are managed by the admins of the workspace.</div>
-      </div>
+      <Page title="Members">
+        <p className="text-sm text-muted">Members are managed by the admins of the workspace.</p>
+      </Page>
     );
-  }
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!api || !subject.trim()) return;
-    setSaving(true);
-    try {
-      const res = await api.PUT("/api/v1/workspaces/{ws}/members/{subject}", {
-        params: { path: { ws: workspace, subject: subject.trim() } },
-        body: { role },
-      });
-      if (res.error) {
-        toast.error(formatProblem(res.error, "Could not add member"));
-        return;
+  const { members, invitations, loading, error, reload } = membership;
+  const query = filter.trim().toLowerCase();
+  const matches = (...texts: string[]) => texts.some((text) => text.toLowerCase().includes(query));
+  const rows: Row[] = [
+    ...members.filter((m) => matches(memberName(m), m.email, m.role)).map((member) => ({ member })),
+    ...invitations.filter((i) => matches(i.email, i.role)).map((invitation) => ({ invitation })),
+  ];
+
+  return (
+    <Page
+      title="Members"
+      subtitle="Who can use this workspace, and what they may do."
+      actions={
+        <Button variant="primary" onClick={() => setAddOpen(true)}>
+          <Plus /> Add member
+        </Button>
       }
-      toast.success("Member updated");
-      setSubject("");
-      setAddOpen(false);
-      await load();
-    } finally {
-      setSaving(false);
-    }
-  };
+    >
+      {error ? (
+        <LoadError message={error} retry={reload} />
+      ) : loading && members.length === 0 ? (
+        <p className="text-sm text-muted">Loading members…</p>
+      ) : (
+        <DataTable
+          rows={rows}
+          columns={columns(membership)}
+          rowKey={(row) => row.member?.subject ?? `invited:${row.invitation?.email}`}
+          filter={filter}
+          onFilter={setFilter}
+          count={countText(members.length, invitations.length)}
+          empty="Nobody matches"
+          className="[&_tbody_tr]:h-14"
+        />
+      )}
+      <AddMemberDialog open={addOpen} onOpenChange={setAddOpen} onAdded={reload} />
+    </Page>
+  );
+}
 
-  const handleRemove = async (m: MemberView) => {
-    if (!api) return;
-    const ok = await confirmAction({
-      title: `Remove ${m.subject}?`,
-      description: "They will lose access to this workspace.",
-      confirmLabel: "Remove",
-      danger: true,
-    });
-    if (!ok) return;
-    const res = await api.DELETE("/api/v1/workspaces/{ws}/members/{subject}", {
-      params: { path: { ws: workspace, subject: m.subject } },
-    });
-    if (res.error) {
-      toast.error(formatProblem(res.error, "Could not remove member"));
-      return;
-    }
-    toast.success("Member removed");
-    await load();
-  };
+function countText(members: number, invited: number): string {
+  const people = `${members} ${members === 1 ? "member" : "members"}`;
+  return invited > 0 ? `${people}, ${invited} invited` : people;
+}
 
-  const columns: Column<MemberView>[] = [
+function columns(membership: Membership): Column<Row>[] {
+  return [
     {
-      key: "subject",
-      header: "Subject",
-      width: "fill",
-      cell: (m) => <span className="font-mono text-xs text-foreground">{m.subject}</span>,
+      key: "name",
+      header: "Name",
+      cell: (row) =>
+        row.member ? <MemberName member={row.member} /> : <InvitedName email={row.invitation.email} />,
     },
     {
       key: "role",
       header: "Role",
-      cell: (m) => <Badge tone={m.role === "admin" ? "success" : "neutral"}>{m.role}</Badge>,
+      cell: ({ member, invitation }) =>
+        member ? (
+          <Select
+            size="sm"
+            className="w-28"
+            aria-label={`Role of ${memberName(member)}`}
+            value={member.role}
+            onValueChange={(role) => void membership.setRole(member, role)}
+            options={ROLES.map(({ value, label }) => ({ value, label }))}
+          />
+        ) : (
+          <span className="px-2 text-xs text-muted">{roleLabel(invitation.role)}</span>
+        ),
     },
     {
       key: "added",
       header: "Added",
-      cell: (m) => <span className="text-xs text-muted">{formatTime(m.added_ms)}</span>,
+      width: "fill",
+      cell: ({ member, invitation }) => (
+        <span className="text-xs text-muted">
+          {formatTime(member ? member.added_ms : invitation.invited_ms)}
+        </span>
+      ),
     },
     {
       key: "actions",
       header: "",
       align: "right",
-      cell: (m) => (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => void handleRemove(m)}
-          aria-label={`Remove ${m.subject}`}
-        >
-          <Trash2 className="text-danger" />
-        </Button>
-      ),
+      cell: (row) => <RowMenu row={row} membership={membership} />,
     },
   ];
+}
 
+function MemberName({ member }: { member: MemberView }) {
+  const { serverMe } = useAuth();
+  const known = Boolean(member.name || member.email);
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4">
-        <div className="flex items-center gap-2">
-          <Users className="text-muted" />
-          <h1 className="text-sm font-semibold text-foreground">Members</h1>
-        </div>
-        <Button size="sm" onClick={() => setAddOpen(true)}>
-          <Plus />
-          <span>Add member</span>
+    <span className="flex items-center gap-3">
+      <PersonAvatar
+        subject={member.subject}
+        name={known ? memberName(member) : "?"}
+        className="size-8 text-xs"
+      />
+      <span>
+        <span className="flex items-center gap-2">
+          <span className={known ? "font-medium text-foreground" : "text-muted"}>{memberName(member)}</span>
+          {member.subject === serverMe?.subject && <Badge>You</Badge>}
+        </span>
+        {known && <span className="block text-xs text-muted">{member.email || "Email not verified"}</span>}
+      </span>
+    </span>
+  );
+}
+
+function InvitedName({ email }: { email: string }) {
+  return (
+    <span className="flex items-center gap-3">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-dashed border-border-hover text-muted">
+        <Mail aria-hidden />
+      </span>
+      <span>
+        <span className="block text-foreground">{email}</span>
+        <span className="block text-xs text-muted">Invited, has not signed in yet</span>
+      </span>
+    </span>
+  );
+}
+
+function RowMenu({ row: { member, invitation }, membership }: { row: Row; membership: Membership }) {
+  const name = member ? memberName(member) : invitation.email;
+  const remove = async () => {
+    const ok = await confirmAction({
+      title: `Remove ${name}?`,
+      description: "They lose access to this workspace. What they made stays.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (ok && member) await membership.remove(member);
+  };
+  const copyId = (subject: string) => {
+    void navigator.clipboard?.writeText(subject);
+    toast.success("Copied their ID");
+  };
+  return (
+    <Menu>
+      <MenuTrigger asChild>
+        <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${name}`}>
+          <Ellipsis className="text-muted" />
         </Button>
-      </header>
-
-      <div className="flex-1 overflow-y-auto p-6">
-        {loadError ? (
-          <LoadError message={loadError} retry={load} />
-        ) : loading && members.length === 0 ? (
-          <p className="text-sm text-muted">Loading members…</p>
+      </MenuTrigger>
+      <MenuContent align="end">
+        {member ? (
+          <>
+            <MenuItem onSelect={() => copyId(member.subject)}>
+              <Copy /> Copy ID for the API
+            </MenuItem>
+            <MenuSeparator />
+            <MenuItem tone="danger" onSelect={() => void remove()}>
+              <UserMinus /> Remove from workspace
+            </MenuItem>
+          </>
         ) : (
-          <DataTable rows={members} columns={columns} rowKey={(m) => m.subject} />
+          <MenuItem tone="danger" onSelect={() => void membership.withdraw(invitation.email)}>
+            <UserMinus /> Take back the invitation
+          </MenuItem>
         )}
-      </div>
-
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent title="Add or update member">
-          <form onSubmit={handleAdd} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground">Subject ID</label>
-              <Input
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                placeholder="Paste person's subject ID (from their account menu)"
-                className="font-mono"
-                required
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-foreground">Role</label>
-              <Select
-                value={role}
-                onValueChange={setRole}
-                options={[
-                  { value: "member", label: "Member" },
-                  { value: "admin", label: "Admin" },
-                ]}
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="ghost" onClick={() => setAddOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saving || !subject.trim()}>
-                {saving ? "Saving…" : "Save member"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
+      </MenuContent>
+    </Menu>
   );
 }

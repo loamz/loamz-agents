@@ -65,7 +65,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who the caller is. */
+        /**
+         * Who the caller is.
+         * @description Also lets them into the workspaces their address was invited to, so ask this before listing workspaces.
+         */
         get: operations["me_get"];
         put?: never;
         post?: never;
@@ -737,6 +740,44 @@ export interface paths {
         post?: never;
         /** Delete a file. Members. */
         delete: operations["files_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who was invited and has not signed in yet. Admins. */
+        get: operations["invitations_list"];
+        put?: never;
+        /**
+         * Invite a person by email address. Admins.
+         * @description They become a member when they sign in with that address and the sign-in provider has verified it. Inviting again changes the role. No email is sent.
+         */
+        post: operations["invitations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{ws}/invitations/{email}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take an invitation back. Admins. */
+        delete: operations["invitations_withdraw"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1740,6 +1781,16 @@ export interface components {
         InstalledList: {
             items: components["schemas"]["Installed"][];
         };
+        InvitationList: {
+            items: components["schemas"]["InvitationView"][];
+        };
+        InvitationView: {
+            email: string;
+            /** Format: int64 */
+            invited_ms: number;
+            /** @description `admin`, `member` or `viewer`. */
+            role: string;
+        };
         /** @enum {string} */
         Kind: "skill" | "tool" | "connector" | "agent" | "plugin";
         /** @description A file an import did not index, and why. */
@@ -1788,6 +1839,8 @@ export interface components {
             wants: string[];
         };
         Me: {
+            /** @description The address they can be invited by: only one their sign-in provider verified. */
+            email?: string | null;
             /** @description Whether the caller may create workspaces here. */
             may_create_workspaces: boolean;
             name: string;
@@ -1804,6 +1857,10 @@ export interface components {
         MemberView: {
             /** Format: int64 */
             added_ms: number;
+            /** @description Empty when their sign-in provider has verified none. */
+            email: string;
+            /** @description What their sign-in last said; empty until they have signed in. */
+            name: string;
             role: string;
             subject: string;
         };
@@ -1871,6 +1928,11 @@ export interface components {
             permissions?: {
                 [key: string]: components["schemas"]["Choice"];
             };
+        };
+        NewInvitation: {
+            email: string;
+            /** @description `admin`, `member` or `viewer`. */
+            role: string;
         };
         /** @description What the person says. */
         NewMessageBody: {
@@ -5237,6 +5299,145 @@ export interface operations {
                 };
             };
             /** @description No such file. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    invitations_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationList"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not the caller's to see. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    invitations_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewInvitation"];
+            };
+        };
+        responses: {
+            /** @description Invited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The address or role is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not the caller's to change. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description A member has that address. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    invitations_withdraw: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+                email: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Not the caller's to change, or not invited. */
             404: {
                 headers: {
                     [name: string]: unknown;

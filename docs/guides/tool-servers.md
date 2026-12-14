@@ -10,7 +10,8 @@ connection must use `https` on port 443, a host from that list, and no user name
 no connection can be made. The server resolves the host itself and refuses private addresses.
 
 ## Connect a server
-In a workspace, a builder creates a connection (`POST /api/v1/workspaces/{ws}/connections`):
+In a workspace, a builder adds it in the console under **Marketplace, Connectors**, or creates a connection
+through the API (`POST /api/v1/workspaces/{ws}/connections`):
 
 ```json
 {"kind": "mcp", "name": "desk", "address": "https://desk.example.com/mcp", "secret": "…"}

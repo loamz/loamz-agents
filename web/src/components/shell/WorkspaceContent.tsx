@@ -15,10 +15,12 @@ export function WorkspaceContent({ children, onCreate }: { children: ReactNode; 
   } else if (!pathname.startsWith("/auth") && !workspace && hostChoosesWorkspace) {
     screen = (
       <div className="m-auto max-w-sm space-y-3 p-6 text-center">
-        <h1 className="text-sm font-semibold text-foreground">Agents is not connected to this workspace yet</h1>
+        <h1 className="text-sm font-semibold text-foreground">
+          Agents is not connected to this workspace yet
+        </h1>
         <p className="text-xs text-muted">
-          An admin connects it in the Agents console, under Connections. You have to be a member of the
-          workspace there.
+          An admin connects it in the Agents console, under Marketplace, Connectors. You have to be a member
+          of the workspace there.
         </p>
       </div>
     );
@@ -29,7 +31,9 @@ export function WorkspaceContent({ children, onCreate }: { children: ReactNode; 
         <p className="text-xs text-muted">
           {serverMe?.may_create_workspaces
             ? "Make your first workspace to start."
-            : "Ask an admin of a workspace to add you. They need your subject ID, shown in your account menu."}
+            : serverMe?.email
+              ? `Ask an admin of a workspace to add ${serverMe.email}.`
+              : "Nobody can add you yet, because your email address is not verified. Ask the person who runs this server to verify it."}
         </p>
         {serverMe?.may_create_workspaces && (
           <Button size="sm" onClick={onCreate}>

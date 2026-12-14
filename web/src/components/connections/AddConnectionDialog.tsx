@@ -4,22 +4,32 @@ import { formatProblem, type ConnectionKind } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { SecretField } from "./SecretField";
 
+/** What is known before asking: the Marketplace knows a service's name and address. */
+export interface ConnectionDraft {
+  title: string;
+  kind: string;
+  name: string;
+  address: string;
+}
+
 /** Asks for what a connection needs, in the words of its kind. */
 export function AddConnectionDialog({
   kinds,
+  draft,
   open,
   onOpenChange,
   onAdded,
 }: {
   kinds: ConnectionKind[];
+  draft?: ConnectionDraft;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdded: () => Promise<void>;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Add connection">
-        <AddConnectionForm kinds={kinds} onClose={() => onOpenChange(false)} onAdded={onAdded} />
+      <DialogContent title={draft ? `Connect ${draft.title}` : "Add connector"}>
+        <AddConnectionForm kinds={kinds} draft={draft} onClose={() => onOpenChange(false)} onAdded={onAdded} />
       </DialogContent>
     </Dialog>
   );
@@ -27,19 +37,21 @@ export function AddConnectionDialog({
 
 function AddConnectionForm({
   kinds,
+  draft,
   onClose,
   onAdded,
 }: {
   kinds: ConnectionKind[];
+  draft?: ConnectionDraft;
   onClose: () => void;
   onAdded: () => Promise<void>;
 }) {
   const { workspace } = useAuth();
   const api = useAgentsApi();
 
-  const [kindId, setKindId] = useState(kinds[0]?.kind ?? "");
-  const [name, setName] = useState("");
-  const [address, setAddress] = useState("");
+  const [kindId, setKindId] = useState(draft?.kind ?? kinds[0]?.kind ?? "");
+  const [name, setName] = useState(draft?.name ?? "");
+  const [address, setAddress] = useState(draft?.address ?? "");
   const [secret, setSecret] = useState("");
   const [adding, setAdding] = useState(false);
 
@@ -68,10 +80,10 @@ function AddConnectionForm({
         },
       });
       if (res.error) {
-        toast.error(formatProblem(res.error, "Could not add connection"));
+        toast.error(formatProblem(res.error, "Could not add the connector"));
         return;
       }
-      toast.success("Connection added");
+      toast.success("Connector added");
       onClose();
       await onAdded();
     } finally {
@@ -81,7 +93,7 @@ function AddConnectionForm({
 
   return (
     <form onSubmit={handleAdd} className="space-y-4">
-      {kinds.length > 1 && (
+      {!draft && kinds.length > 1 && (
         <div className="space-y-1.5">
           <span className="block text-xs font-medium text-foreground">Connect to</span>
           <Select
@@ -108,7 +120,7 @@ function AddConnectionForm({
           Cancel
         </Button>
         <Button type="submit" variant="primary" disabled={adding || !complete}>
-          {adding ? "Adding…" : "Add connection"}
+          {adding ? "Adding…" : draft ? "Connect" : "Add connector"}
         </Button>
       </DialogFooter>
     </form>

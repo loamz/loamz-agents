@@ -7,6 +7,7 @@ import { useAgentsApi, useAuth } from "@/src/lib/auth";
 import { defaultPermissions, isSimpleInstall, type PermissionMap } from "./installLogic";
 
 import { useCatalog } from "./useCatalog";
+import { useConnect } from "./useConnect";
 
 export function useMarketplace() {
   const router = useRouter();
@@ -16,8 +17,13 @@ export function useMarketplace() {
   const { busy, perform } = useInstallAction(catalog);
   const { installItem, updateInstall, removeItem } = useInstalls();
   const consent = useInstallConsent(catalog, perform);
-  // Agent templates open a draft. Only installs that need permissions ask for consent.
+  const connecting = useConnect();
+  // Agent templates open a draft, and connectors are made for the workspace. Only installs that need permissions ask for consent.
   const add = (item: Listing) => {
+    if (item.kind === "connector") {
+      connecting.connect(item);
+      return;
+    }
     if (item.kind === "agent") {
       router.push(`/agents/new?market=${encodeURIComponent(item.id)}`);
       return;
@@ -41,8 +47,12 @@ export function useMarketplace() {
       toast.success(`${item.name} removed`);
     });
   const toggle = (id: string, enabled: boolean) => void perform(() => updateInstall(id, { enabled }));
+  const isAdded = (item: Listing) =>
+    item.kind === "connector" ? connecting.has(item) : !!catalog.findInstall(item.id);
   return {
     ...catalog,
+    connecting,
+    isAdded,
     detailError,
     retryDetail,
     busy,
@@ -119,7 +129,10 @@ function useInstalls() {
     }
   };
 
-  const updateInstall = async (itemId: string, change: { enabled?: boolean; permissions?: PermissionMap }) => {
+  const updateInstall = async (
+    itemId: string,
+    change: { enabled?: boolean; permissions?: PermissionMap },
+  ) => {
     if (!api) return;
     const res = await api.PATCH("/api/v1/workspaces/{ws}/me/installs/{item}", {
       params: { path: { ws: workspace, item: itemId } },

@@ -12,6 +12,7 @@ use sqlx::{AssertSqlSafe, Row};
 use crate::{
     Db, DbError, audit,
     clock::now_ms,
+    people::FORGET,
     workflows::{self, Workflows},
 };
 
@@ -62,12 +63,15 @@ const UNPUBLISHED: [&str; 3] = [
 ];
 
 /// Where their name stays on something the workspace keeps.
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 21] = [
     "UPDATE sessions SET owner = 'erased' WHERE workspace = $1 AND owner = $2",
     "UPDATE sessions SET approved_by = 'erased' WHERE workspace = $1 AND approved_by = $2",
     "UPDATE triggers SET created_by = 'erased' WHERE workspace = $1 AND created_by = $2",
     "UPDATE approvals SET decided_by = 'erased' WHERE workspace = $1 AND decided_by = $2",
     "DELETE FROM installs WHERE workspace = $1 AND owner = $2",
+    "DELETE FROM invitations WHERE workspace = $1 AND email IN (SELECT email FROM people WHERE subject = $2)",
+    "UPDATE invitations SET invited_by = 'erased' WHERE workspace = $1 AND invited_by = $2",
+    FORGET,
     "DELETE FROM members WHERE workspace = $1 AND subject = $2",
     "UPDATE members SET added_by = 'erased' WHERE workspace = $1 AND added_by = $2",
     "UPDATE workspaces SET created_by = 'erased' WHERE id = $1 AND created_by = $2",

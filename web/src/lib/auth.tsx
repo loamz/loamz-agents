@@ -175,7 +175,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const askServer = useCallback(async (): Promise<Known | null> => {
     const client = createAgentsClient(token ?? "");
-    const [me, spaces] = await Promise.all([client.GET("/api/v1/me"), client.GET("/api/v1/workspaces")]);
+    // Not at once: asking who they are also lets them into the workspaces they were invited to.
+    const me = await client.GET("/api/v1/me");
+    const spaces = await client.GET("/api/v1/workspaces");
     if (!me.data || !spaces.data) return null;
 
     const workspaces = spaces.data.items;

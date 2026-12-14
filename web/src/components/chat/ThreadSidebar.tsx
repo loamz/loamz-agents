@@ -1,9 +1,19 @@
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { MoreHorizontal, PanelLeft, Pencil, Search, SquarePen, Trash2, X } from "lucide-react";
-import { Button, Menu, MenuContent, MenuItem, MenuTrigger, cn } from "@/src/design";
+import {
+  Button,
+  Collapsed,
+  Menu,
+  MenuContent,
+  MenuItem,
+  MenuTrigger,
+  SidebarGroup,
+  SidebarItem,
+  Tooltip,
+  cn,
+} from "@/src/design";
 import type { SessionView } from "@/src/lib/api";
-
-const COLLAPSED = "loamz.chat.threads.collapsed";
+import { useRememberedFlag } from "@/src/lib/rememberedFlag";
 
 function groupByDate(threads: SessionView[]): [string, SessionView[]][] {
   const now = new Date();
@@ -23,52 +33,7 @@ function groupByDate(threads: SessionView[]): [string, SessionView[]][] {
   return [...groups].filter(([, items]) => items.length > 0);
 }
 
-function Row({
-  icon: Icon,
-  label,
-  onClick,
-  collapsed,
-}: {
-  icon: typeof SquarePen;
-  label: string;
-  onClick: () => void;
-  collapsed?: boolean;
-}) {
-  return (
-    <Button
-      variant="ghost"
-      onClick={onClick}
-      aria-label={label}
-      title={collapsed ? label : undefined}
-      className={cn(
-        "h-control-lg justify-start gap-3 rounded-lg px-3 text-sm font-medium text-foreground hover:bg-card-hover",
-        collapsed ? "w-8 justify-center px-0" : "w-full",
-      )}
-    >
-      <Icon />
-      {!collapsed && <span>{label}</span>}
-    </Button>
-  );
-}
-
 /** The chat's own sidebar: a new chat, search, and the conversations by date. */
-const COLLAPSED_EVENT = "loamz-chat-sidebar-collapsed";
-function subscribeCollapsed(cb: () => void) {
-  window.addEventListener("storage", cb);
-  window.addEventListener(COLLAPSED_EVENT, cb);
-  return () => {
-    window.removeEventListener("storage", cb);
-    window.removeEventListener(COLLAPSED_EVENT, cb);
-  };
-}
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(COLLAPSED) === "1";
-  } catch {
-    return false;
-  }
-}
-
 export function ThreadSidebar({
   threads,
   failure,
@@ -90,16 +55,7 @@ export function ThreadSidebar({
 }) {
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [search, setSearch] = useState("");
-  const collapsed = useSyncExternalStore(subscribeCollapsed, readCollapsed, () => false);
-
-  const collapse = (value: boolean) => {
-    try {
-      localStorage.setItem(COLLAPSED, value ? "1" : "0");
-    } catch {
-      /* not remembered */
-    }
-    window.dispatchEvent(new Event(COLLAPSED_EVENT));
-  };
+  const [collapsed, setCollapsed] = useRememberedFlag("loamz.chat.threads.collapsed");
 
   const groups = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -108,59 +64,49 @@ export function ThreadSidebar({
     );
   }, [threads, search]);
 
+  const toggleLabel = collapsed ? "Open chats" : "Collapse chats";
   const toggle = (
-    <Button
-      variant="ghost"
-      size="icon"
-      onClick={() => collapse(!collapsed)}
-      aria-label={collapsed ? "Open conversations" : "Collapse conversations"}
-    >
-      <PanelLeft />
-    </Button>
+    <Tooltip label={toggleLabel} side="right">
+      <Button
+        variant="ghost"
+        size="icon"
+        onClick={() => setCollapsed(!collapsed)}
+        aria-expanded={!collapsed}
+        aria-label={toggleLabel}
+      >
+        <PanelLeft />
+      </Button>
+    </Tooltip>
   );
 
   if (collapsed) {
     return (
-      <aside className="console-side flex w-12 shrink-0 flex-col items-center gap-1 border-r border-border bg-card py-2">
-        {toggle}
-        <Row icon={SquarePen} label="New chat" onClick={onNew} collapsed />
+      <aside className="console-side flex w-12 shrink-0 flex-col border-r border-border bg-background">
+        <div className="flex h-12 shrink-0 items-center justify-center">{toggle}</div>
+        <div className="px-2 py-1.5">
+          <Collapsed.Provider value>
+            <SidebarItem icon={SquarePen} onClick={onNew}>
+              New chat
+            </SidebarItem>
+          </Collapsed.Provider>
+        </div>
       </aside>
     );
   }
 
   return (
-    <aside className="console-side flex w-60 shrink-0 flex-col overflow-hidden border-r border-border bg-card max-sm:w-48">
-      <div className="flex h-12 shrink-0 items-center justify-between px-2">
-        <p className="ml-3 text-base font-semibold tracking-tight text-foreground">Chats</p>
+    <aside className="console-side flex w-60 shrink-0 flex-col overflow-hidden border-r border-border bg-background max-sm:w-48">
+      <div className="flex h-12 shrink-0 items-center justify-between pl-4 pr-2">
+        <p className="text-sm font-semibold tracking-tight text-foreground">Chats</p>
         {toggle}
       </div>
-      <div className="px-2 pt-2">
-        <Row icon={SquarePen} label="New chat" onClick={onNew} />
+      <div className="flex shrink-0 flex-col gap-0.5 px-2 pt-1.5">
+        <SidebarItem icon={SquarePen} onClick={onNew}>
+          New chat
+        </SidebarItem>
+        <SearchRow value={search} onChange={setSearch} />
       </div>
-      <div className="px-2 pb-2 pt-2">
-        <div className="flex h-control-lg items-center gap-3 rounded-lg border border-border bg-background px-3 text-sm text-muted">
-          <Search className="size-4 shrink-0" />
-          <input
-            aria-label="Search threads"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search threads"
-            className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch("")}
-              aria-label="Clear search"
-              className="cursor-pointer rounded-lg p-1 hover:bg-card-hover"
-            >
-              <X className="size-3" />
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        <p className="px-1 pb-2 text-2xs font-semibold uppercase tracking-wider text-muted">Recents</p>
+      <div className="scroll-area flex min-h-0 flex-1 flex-col gap-2 px-2 py-3">
         {failure ??
           (groups.length === 0 ? (
             <p className="px-3 py-8 text-center text-xs text-muted">
@@ -168,8 +114,7 @@ export function ThreadSidebar({
             </p>
           ) : (
             groups.map(([label, items]) => (
-              <div key={label} className="pb-3">
-                <p className="px-1 pb-1 text-2xs font-semibold uppercase tracking-wider text-muted">{label}</p>
+              <SidebarGroup key={label} label={label}>
                 <ul className="space-y-0.5">
                   {items.map((t) => (
                     <li key={t.id} className="group relative">
@@ -189,7 +134,7 @@ export function ThreadSidebar({
                               if (title && title !== t.title) onRename(t.id, title);
                             }
                           }}
-                          className="h-control-lg w-full rounded-lg border border-border bg-background px-2 text-sm font-medium text-foreground outline-none focus:border-accent"
+                          className="h-control-md w-full rounded-md border border-border bg-background px-2.5 text-sm text-foreground outline-none focus:border-accent"
                         />
                       ) : (
                         <>
@@ -199,7 +144,7 @@ export function ThreadSidebar({
                             aria-current={t.id === selected ? "page" : undefined}
                             title={t.title || "New conversation"}
                             className={cn(
-                              "flex h-control-lg w-full cursor-pointer items-center rounded-lg px-2 pr-8 text-left text-sm font-medium transition-colors",
+                              "flex h-control-md w-full cursor-pointer items-center rounded-md px-2.5 pr-8 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent",
                               t.id === selected
                                 ? "bg-accent/20 text-foreground"
                                 : "text-foreground hover:bg-card-hover",
@@ -233,10 +178,37 @@ export function ThreadSidebar({
                     </li>
                   ))}
                 </ul>
-              </div>
+              </SidebarGroup>
             ))
           ))}
       </div>
     </aside>
+  );
+}
+
+/** Search, drawn as one more row of the sidebar until it is used. */
+function SearchRow({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="flex h-control-md cursor-text items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors focus-within:bg-card-hover hover:bg-card-hover">
+      <Search className="shrink-0 text-muted" aria-hidden />
+      <input
+        aria-label="Search chats"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && onChange("")}
+        placeholder="Search chats"
+        className="min-w-0 flex-1 bg-transparent font-medium text-foreground outline-none placeholder:text-foreground"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label="Clear search"
+          className="cursor-pointer rounded p-0.5 text-muted hover:text-foreground"
+        >
+          <X className="size-3.5" />
+        </button>
+      )}
+    </label>
   );
 }

@@ -17,6 +17,7 @@ import {
 import { Markdown } from "@/src/components/Markdown";
 import { formatProblem, formatTime } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { usePeople } from "@/src/lib/people";
 import { stateTone } from "@/src/lib/state-tone";
 import { runLabel } from "./model";
 
@@ -25,6 +26,7 @@ export function WorkflowRunView() {
   const searchParams = useSearchParams();
   const runId = searchParams.get("id");
   const { workspace } = useAuth();
+  const { nameOf, byWhom } = usePeople();
   const api = useAgentsApi();
 
   const { run, loading, load, loadError } = useWorkflowRun(runId);
@@ -122,7 +124,7 @@ export function WorkflowRunView() {
               <DetailRow label="Version">
                 <span className="tabular-nums">v{run.version}</span>
               </DetailRow>
-              <DetailRow label="Started by">{run.started_by}</DetailRow>
+              <DetailRow label="Started by">{nameOf(run.started_by) ?? "Another member"}</DetailRow>
               <DetailRow label="Started">{formatTime(run.created_ms)}</DetailRow>
               <DetailRow label="Finished">{formatTime(run.finished_ms)}</DetailRow>
             </DetailBlock>
@@ -141,7 +143,7 @@ export function WorkflowRunView() {
                     <span className="font-mono font-semibold text-foreground">{s.id}</span>
                     <Badge tone={stateTone(s.state)}>{s.state}</Badge>
                   </div>
-                  {s.decided_by && <span className="text-2xs text-muted">Decided by {s.decided_by}</span>}
+                  {s.decided_by && <span className="text-2xs text-muted">Decided {byWhom(s.decided_by)}</span>}
                 </div>
                 {s.error && (
                   <pre className="whitespace-pre-wrap rounded-md border border-danger/30 bg-danger/10 p-2 font-mono text-2xs text-danger">

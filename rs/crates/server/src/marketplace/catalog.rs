@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::OnceLock};
 use utoipa::ToSchema;
 
+use super::switched::ENGINE_TOOLS;
+
 /// What one group of an item's abilities covers.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
@@ -103,8 +105,26 @@ pub(crate) struct Data {
 pub(crate) fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
     DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("../../catalog/marketplace.json")).unwrap_or_default()
+        offered(
+            serde_json::from_str(include_str!("../../catalog/marketplace.json"))
+                .unwrap_or_default(),
+        )
     })
+}
+
+/// Leaves out the tools the engine does not have, also where a plugin or template bundles them: adding one would do nothing. A tool
+/// is shown once it is in `ENGINE_TOOLS`.
+fn offered(mut data: Data) -> Data {
+    let (shown, hidden): (Vec<_>, Vec<_>) = data
+        .items
+        .into_iter()
+        .partition(|i| i.kind != Kind::Tool || ENGINE_TOOLS.iter().any(|(id, _)| *id == i.id));
+    data.items = shown;
+    for item in &mut data.items {
+        item.includes
+            .retain(|id| !hidden.iter().any(|tool| tool.id == *id));
+    }
+    data
 }
 
 pub(crate) fn find(id: &str) -> Option<&'static Listing> {

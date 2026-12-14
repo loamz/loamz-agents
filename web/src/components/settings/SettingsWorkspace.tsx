@@ -21,11 +21,13 @@ import {
 } from "@/src/design";
 import { formatProblem, formatTime, type EntryView, type EraseReport, type Verified } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
+import { usePeople } from "@/src/lib/people";
 import { BudgetPanel } from "./BudgetPanel";
 
 export function SettingsWorkspace() {
   const { workspace, isWorkspaceAdmin } = useAuth();
   const api = useAgentsApi();
+  const { nameOf } = usePeople();
 
   const [entries, setEntries] = useState<EntryView[]>([]);
   const [nextAfter, setNextAfter] = useState<number | null>(null);
@@ -137,13 +139,13 @@ export function SettingsWorkspace() {
     {
       key: "actor",
       header: "Actor",
-      cell: (e) => <span className="text-xs text-muted">{e.actor}</span>,
+      cell: (e) => <span className="text-xs text-muted">{nameOf(e.actor) ?? e.actor}</span>,
     },
     {
       key: "target",
       header: "Target",
       width: "fill",
-      cell: (e) => <span className="font-mono text-2xs text-muted">{e.target}</span>,
+      cell: (e) => <span className="font-mono text-2xs text-muted">{nameOf(e.target) ?? e.target}</span>,
     },
     {
       key: "at",
@@ -161,7 +163,7 @@ export function SettingsWorkspace() {
           <TabsTrigger value="erase">Erase</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="budget" className="max-w-3xl">
+        <TabsContent value="budget">
           <BudgetPanel />
         </TabsContent>
 
@@ -203,7 +205,7 @@ export function SettingsWorkspace() {
           )}
         </TabsContent>
 
-        <TabsContent value="erase" className="max-w-3xl space-y-4">
+        <TabsContent value="erase" className="space-y-4">
           <SettingGroup
             title="Erase person from workspace"
             description="Removes what they said and strips their name from workspace records. Cannot be undone."

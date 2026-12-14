@@ -15,7 +15,7 @@ export const TABS: { id: MarketTab; label: string }[] = [
 export const words: Record<MarketTab, { find: string; empty: string; none: string }> = {
   skills: {
     find: "Search skills",
-    empty: "You have not added any skills yet.",
+    empty: "No skills here yet.",
     none: "No skills match.",
   },
   tools: {
@@ -25,7 +25,7 @@ export const words: Record<MarketTab, { find: string; empty: string; none: strin
   },
   connectors: {
     find: "Search connectors",
-    empty: "You have not added any connectors yet.",
+    empty: "This workspace is not connected to anything yet.",
     none: "No connectors match.",
   },
   plugins: {

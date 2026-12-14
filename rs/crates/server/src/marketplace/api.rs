@@ -366,4 +366,16 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn every_tool_shown_is_one_the_engine_has() {
+        let mut tools: Vec<_> = data()
+            .items
+            .iter()
+            .filter(|i| i.kind == Kind::Tool)
+            .map(|i| i.id.as_str())
+            .collect();
+        tools.sort_unstable();
+        assert_eq!(tools, ["read-page", "web-search"]);
+    }
 }

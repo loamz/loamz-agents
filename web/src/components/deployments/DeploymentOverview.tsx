@@ -2,6 +2,7 @@ import { CheckCircle2, Circle } from "lucide-react";
 import { useState } from "react";
 import { Button, Input, SettingGroup, SettingRow, confirmAction, toast } from "@/src/design";
 import { formatTime } from "@/src/lib/api";
+import { usePeople } from "@/src/lib/people";
 import type { DetailProps } from "./useDeployment";
 import { CopyValue } from "./CopyValue";
 
@@ -15,6 +16,7 @@ const reasons: Record<string, string> = {
 export function DeploymentOverview({ deployment, actions, endpoint, back, navigate }: Props) {
   const { id, access, allowed, off_reason } = deployment;
   const { api, busy, save } = actions;
+  const { byWhom } = usePeople();
   const [name, setName] = useState(deployment.name);
   const on = deployment.state === "on";
   async function toggle() {
@@ -40,7 +42,7 @@ export function DeploymentOverview({ deployment, actions, endpoint, back, naviga
             <h3 className="text-sm font-semibold">{on ? "Serving v" + access?.version : reason}</h3>
             <p className="mt-1 text-xs leading-relaxed text-muted">
               {access
-                ? "Approved by " + access.approved_by + " · " + formatTime(access.approved_ms)
+                ? "Approved " + byWhom(access.approved_by) + " · " + formatTime(access.approved_ms)
                 : "An administrator chooses a version and the data your customers can access."}
             </p>
           </div>

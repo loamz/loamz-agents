@@ -1,12 +1,11 @@
 import { LoadError } from "../LoadError";
 import { useWorkspaceLoad, requireData } from "@/src/lib/useWorkspaceLoad";
-import { Link, useRouter, useSearchParams } from "@/src/lib/router";
+import { useRouter, useSearchParams } from "@/src/lib/router";
 import { useCallback, useMemo, useState } from "react";
-import { Layers, Plus, Search } from "lucide-react";
-import { Button, Dialog, DialogContent, Segmented, toast } from "@/src/design";
+import { Bot, Layers, Plus, Search } from "lucide-react";
+import { Button, Page, PageEmpty, Segmented, toast } from "@/src/design";
 import { formatProblem, type AgentView } from "@/src/lib/api";
 import { useAgentsApi, useAuth } from "@/src/lib/auth";
-import { TEMPLATES } from "./templates";
 import { useDeleteAgent } from "./useDeleteAgent";
 import { AgentCard } from "./AgentCard";
 import { AgentDetailView } from "./AgentDetailView";
@@ -14,13 +13,13 @@ import { AgentDetailView } from "./AgentDetailView";
 type FilterKind = "all" | "mine" | "published";
 
 export function AgentsWorkspace() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const agentId = searchParams.get("id");
 
   const { agents, loading, load, loadError, open, remove } = useAgentList(agentId);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [query, setQuery] = useState("");
-  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   const filtered = useMemo(() => {
     if (filter === "mine") return agents.filter((agent) => agent.mine);
@@ -34,61 +33,43 @@ export function AgentsWorkspace() {
 
   const search = query.trim().toLowerCase();
   const shown = filtered.filter((agent) => {
-    return !search || agent.name.toLowerCase().includes(search) || agent.summary.toLowerCase().includes(search);
+    return (
+      !search || agent.name.toLowerCase().includes(search) || agent.summary.toLowerCase().includes(search)
+    );
   });
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl space-y-5 p-6">
-        <AgentListHeader onTemplates={() => setTemplatesOpen(true)} />
-        <AgentFilters agents={agents} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />
-        {loadError ? (
-          <LoadError message={loadError} retry={load} />
-        ) : loading && agents.length === 0 ? (
-          <p className="text-sm text-muted">Loading agents…</p>
-        ) : shown.length === 0 ? (
-          <div className="rounded-xl border border-border bg-card p-8 text-center">
-            <p className="text-sm font-medium text-foreground">
-              {agents.length === 0 ? "No agents yet" : "No agents match"}
-            </p>
-            <p className="mt-1 text-xs text-muted">
-              Make one with its own instructions, tools and what it may read.
-            </p>
-          </div>
-        ) : (
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {shown.map((agent) => (
-              <AgentCard key={agent.id} agent={agent} open={open} remove={remove} />
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <TemplateDialog open={templatesOpen} onOpenChange={setTemplatesOpen} />
-    </div>
-  );
-}
-
-function AgentListHeader({ onTemplates }: { onTemplates: () => void }) {
-  return (
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-foreground">Agents</h1>
-        <p className="mt-1 text-sm text-muted">Assistants with their own instructions, tools and knowledge.</p>
-      </div>
-      <div className="flex items-center gap-2">
-        <Button variant="secondary" size="sm" onClick={onTemplates}>
-          <Layers />
-          <span>From template</span>
-        </Button>
-        <Link href="/agents/new/">
-          <Button size="sm" className="bg-accent-2 text-accent-2-foreground hover:bg-accent-2-hover">
-            <Plus />
-            <span>Blank</span>
+    <Page
+      title="Agents"
+      subtitle="Assistants with their own instructions, tools and knowledge."
+      actions={
+        <>
+          <Button onClick={() => router.push("/marketplace?tab=agents")}>
+            <Layers /> Templates
           </Button>
-        </Link>
-      </div>
-    </header>
+          <Button variant="primary" onClick={() => router.push("/agents/new")}>
+            <Plus /> New agent
+          </Button>
+        </>
+      }
+    >
+      <AgentFilters agents={agents} query={query} setQuery={setQuery} filter={filter} setFilter={setFilter} />
+      {loadError ? (
+        <LoadError message={loadError} retry={load} />
+      ) : loading && agents.length === 0 ? (
+        <p className="text-sm text-muted">Loading agents…</p>
+      ) : shown.length === 0 ? (
+        <PageEmpty icon={Bot} title={agents.length === 0 ? "No agents yet" : "No agents match"}>
+          Make one with its own instructions, tools and what it may read.
+        </PageEmpty>
+      ) : (
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(20rem,100%),1fr))] gap-3">
+          {shown.map((agent) => (
+            <AgentCard key={agent.id} agent={agent} open={open} remove={remove} />
+          ))}
+        </ul>
+      )}
+    </Page>
   );
 }
 
@@ -131,30 +112,6 @@ function AgentFilters({
         ]}
       />
     </div>
-  );
-}
-
-function TemplateDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const router = useRouter();
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Start from a template">
-        <ul className="grid gap-2 py-2">
-          {TEMPLATES.map((template) => (
-            <li key={template.id}>
-              <button
-                type="button"
-                onClick={() => router.push(`/agents/new/?template=${template.id}`)}
-                className="w-full cursor-pointer rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-card-hover"
-              >
-                <span className="block text-sm font-medium text-foreground">{template.name}</span>
-                <span className="block text-xs text-muted">{template.hint}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </DialogContent>
-    </Dialog>
   );
 }
 

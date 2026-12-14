@@ -88,6 +88,12 @@ impl Endpoints {
         }
     }
 
+    /// Whether the operator lets connections point at the host.
+    #[must_use]
+    pub fn allows(&self, host: &str) -> bool {
+        self.hosts.iter().any(|name| name == host)
+    }
+
     pub fn parse(&self, endpoint: &str) -> Result<Url, Error> {
         let url = Url::parse(endpoint).map_err(|_| Error::Endpoint)?;
         #[cfg(feature = "test-support")]
@@ -109,7 +115,7 @@ impl Endpoints {
             || url.password().is_some()
             || url.query().is_some()
             || url.fragment().is_some()
-            || !self.hosts.iter().any(|name| name == host)
+            || !self.allows(host)
         {
             return Err(Error::Endpoint);
         }
@@ -332,6 +338,7 @@ mod tests {
     fn endpoints_require_operator_approved_https_and_no_userinfo_or_query() {
         let endpoints = Endpoints::new(vec!["mcp.example.com".into()]);
         assert!(endpoints.parse("https://mcp.example.com/tools").is_ok());
+        assert!(endpoints.allows("mcp.example.com") && !endpoints.allows("mcp.example.org"));
         for url in [
             "http://mcp.example.com",
             "https://mcp.example.com.evil",

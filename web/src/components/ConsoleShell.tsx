@@ -2,7 +2,8 @@ import { usePathname } from "@/src/lib/router";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button, ConfirmHost, Toaster, TooltipProvider, cn } from "@/src/design";
 import { useAuth } from "@/src/lib/auth";
-import { effectiveTheme } from "@/src/lib/theme";
+import { MembersProvider } from "@/src/lib/people";
+import { useRememberedFlag } from "@/src/lib/rememberedFlag";
 import { LoamzMark } from "./chat/LoamzMark";
 import { ConsoleSidebar } from "./shell/ConsoleSidebar";
 import { WorkspaceContent } from "./shell/WorkspaceContent";
@@ -13,20 +14,13 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const { ready, framed, token } = useAuth();
   const dialog = useWorkspaceDialog();
   const createWorkspace = () => dialog.setNewWsOpen(true);
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useRememberedFlag("loamz.sidebar.collapsed");
   const [narrow, setNarrow] = useState(() => window.matchMedia("(max-width: 640px)").matches);
   useEffect(() => {
     const query = window.matchMedia("(max-width: 640px)");
     const follow = () => setNarrow(query.matches);
     query.addEventListener("change", follow);
     return () => query.removeEventListener("change", follow);
-  }, []);
-  const [dark, setDark] = useState(false);
-  useEffect(() => {
-    const sync = () => setDark(effectiveTheme() === "dark");
-    sync();
-    window.addEventListener("chat-theme", sync);
-    return () => window.removeEventListener("chat-theme", sync);
   }, []);
 
   if (!ready) {
@@ -46,7 +40,6 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
           <ConsoleSidebar
             collapsed={narrow || collapsed}
             narrow={narrow}
-            dark={dark}
             onToggle={() => setCollapsed(!collapsed)}
             onCreate={createWorkspace}
           />
@@ -59,7 +52,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             framed && pathname.startsWith("/chat") ? null : "console-body bg-background",
           )}
         >
-          <WorkspaceContent onCreate={createWorkspace}>{children}</WorkspaceContent>
+          <WorkspaceContent onCreate={createWorkspace}>
+            <MembersProvider>{children}</MembersProvider>
+          </WorkspaceContent>
         </main>
       </div>
 

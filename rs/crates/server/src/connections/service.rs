@@ -144,9 +144,9 @@ pub(super) async fn add(app: &Shared, m: &Member, draft: &Draft<'_>) -> Result<C
     };
     let taken = match connections.store.create(&new).await {
         Ok(ConnectionCreated::Done(connection)) => return Ok(connection),
-        Ok(ConnectionCreated::NameTaken) if !about.one_per_workspace => {
-            Error::Conflict("a connection with that name exists, or did before".into())
-        }
+        Ok(ConnectionCreated::NameTaken) if !about.one_per_workspace => Error::Conflict(format!(
+            "the name {name} is in use, or was before. Choose another: agents find tools by it"
+        )),
         Ok(ConnectionCreated::NameTaken | ConnectionCreated::AddressTaken) => Error::Conflict(
             format!("the workspace is connected to this {} already", about.title),
         ),

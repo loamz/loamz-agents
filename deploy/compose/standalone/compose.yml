@@ -117,6 +117,8 @@ services:
       # How many tokens the model can be shown. A long conversation is shortened before that.
       LOAMZ_AGENTS_MODEL_CONTEXT: ${MODEL_CONTEXT:-128000}
       LOAMZ_AGENTS_EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      # The hosts connectors may point at, comma separated. With none, nothing can be connected.
+      LOAMZ_AGENTS_MCP_HOSTS: ${LOAMZ_AGENTS_MCP_HOSTS:-}
       LOAMZ_AGENTS_READER_URL: http://reader:8080
       LOAMZ_AGENTS_READER_TOKEN_FILE: /run/secrets/reader_token
       LOAMZ_AGENTS_FILES_DIR: /data/files

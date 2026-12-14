@@ -1,6 +1,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/src/design";
 import type { StreamEvent } from "@/src/lib/api";
 import type { Happened } from "@/src/lib/sse";
 
@@ -18,6 +19,7 @@ const api = {
 };
 const stream: { tell: (happened: Happened) => void } = { tell: () => {} };
 
+vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
 vi.mock("@/src/lib/auth", () => ({
   useAuth: () => ({ token: "token", workspace: "w", serverMe: null, me: null }),
   useAgentsApi: () => api,
@@ -39,7 +41,7 @@ describe("the first message of a new chat", () => {
     const root = document.body.appendChild(document.createElement("div"));
     const screen = createRoot(root);
     const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 30)));
-    await act(async () => screen.render(<ChatWorkspace />));
+    await act(async () => screen.render(<TooltipProvider><ChatWorkspace /></TooltipProvider>));
     await settle();
 
     const box = root.querySelector("textarea")!;

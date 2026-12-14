@@ -24,6 +24,14 @@ It is at the console's own address, `/login`. People sign in there with a passwo
 
 Keycloak's admin page is <http://localhost:8082/admin>, on this machine only: user `admin`, password in `secrets/keycloak_admin_password`.
 
+## Connectors
+
+A connector may only reach hosts you allow. List them in `.env`, then run `docker compose up -d`:
+
+```sh
+LOAMZ_AGENTS_MCP_HOSTS=mcp.exa.ai,mcp.notion.com
+```
+
 ## Local embeddings and speech
 
 ```sh

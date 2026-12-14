@@ -1,7 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { Button, Pane } from "@/src/design";
-import type { Installed, Listing } from "@/src/lib/api";
+import type { Listing } from "@/src/lib/api";
 import { Logo } from "./Logo";
 
 type Tab = "overview" | "skills" | "connectors";
@@ -10,7 +10,7 @@ type Tab = "overview" | "skills" | "connectors";
 export function PluginDetail({
   item,
   parts,
-  installs,
+  isAdded,
   installed,
   busy,
   error,
@@ -21,7 +21,7 @@ export function PluginDetail({
 }: {
   item: Listing;
   parts: Listing[];
-  installs: Installed[];
+  isAdded: (part: Listing) => boolean;
   installed: boolean;
   busy: boolean;
   error?: string;
@@ -33,7 +33,6 @@ export function PluginDetail({
   const [tab, setTab] = useState<Tab>("overview");
   const skills = parts.filter((p) => p.kind === "skill");
   const connectors = parts.filter((p) => p.kind === "connector" || p.kind === "tool");
-  const isAdded = (part: Listing) => installs.some((i) => i.id === part.id);
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "overview", label: "Overview" },
     { id: "skills", label: "Skills", count: skills.length },
@@ -65,7 +64,7 @@ export function PluginDetail({
 
   return (
     <Pane>
-      <div className="mx-auto w-full max-w-4xl">
+      <div>
         <Button variant="ghost" onClick={onBack}>
           <ArrowLeft size={16} /> Plugins
         </Button>
@@ -146,7 +145,7 @@ export function PluginDetail({
               </ul>
             )}
             <p className="mt-4 text-xs text-muted">
-              Adding a plugin bundles its skills and tools with safe starting permissions.
+              Adding a plugin adds its skills and tools with safe starting permissions. Connectors are connected one by one.
             </p>
           </aside>
         </div>

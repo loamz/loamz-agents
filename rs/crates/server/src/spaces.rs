@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, Query, State},
     http::StatusCode,
 };
-use loamz_agents_stores::{Directory, Membered, Space};
+use loamz_agents_stores::{Directory, Membered, People, Space};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, OpenApi, ToSchema};
 
@@ -24,6 +24,7 @@ const MAX_SUBJECT: usize = 128;
 /// The workspaces this server keeps.
 pub struct Workspaces {
     pub directory: Directory,
+    pub people: People,
     pub admins: Vec<String>, // The subjects of the installation's admins: they create workspaces
 }
 
@@ -39,7 +40,7 @@ impl Workspaces {
     }
 
     /// The members of a workspace, for its admins and for the installation's, who can give a workspace back an admin.
-    async fn managed_by(&self, caller: &Caller, workspace: &str) -> Result<&Directory> {
+    pub(crate) async fn managed_by(&self, caller: &Caller, workspace: &str) -> Result<&Directory> {
         let standing = self.standing(workspace, &caller.subject).await?;
         if standing == Some(Standing::Admin) || self.is_run_by(caller) {
             Ok(&self.directory)
@@ -80,6 +81,8 @@ struct Me {
     /// Who the caller is: what a member is added by.
     subject: String,
     name: String,
+    /// The address they can be invited by: only one their sign-in provider verified.
+    email: Option<String>,
     /// Whether the caller may create workspaces here.
     may_create_workspaces: bool,
 }
@@ -106,6 +109,10 @@ struct NewSpace {
 #[derive(Serialize, ToSchema)]
 struct MemberView {
     subject: String,
+    /// What their sign-in last said; empty until they have signed in.
+    name: String,
+    /// Empty when their sign-in provider has verified none.
+    email: String,
     role: String,
     added_ms: i64,
 }
@@ -130,7 +137,7 @@ fn view(space: Space, role: String) -> SpaceView {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
+pub(crate) fn parse<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T> {
     serde_json::from_slice(body)
         .map_err(|e| Error::Invalid(format!("the request body is not valid: {e}")))
 }
@@ -148,14 +155,20 @@ fn changed(outcome: &Membered) -> Result<StatusCode> {
 #[utoipa::path(
     get, path = "/api/v1/me", operation_id = "me_get", tag = "workspaces",
     summary = "Who the caller is.",
+    description = "Also lets them into the workspaces their address was invited to, so ask this before listing workspaces.",
     responses((status = 200, description = "The caller.", body = Me), Unauthorized)
 )]
-async fn me(State(app): State<Shared>, caller: Caller) -> Json<Me> {
-    Json(Me {
+async fn me(State(app): State<Shared>, caller: Caller) -> Result<Json<Me>> {
+    let people = &app.workspaces.people;
+    people
+        .signed_in(&caller.subject, &caller.name, &caller.email)
+        .await?;
+    Ok(Json(Me {
         may_create_workspaces: app.workspaces.is_run_by(&caller),
         subject: caller.subject,
         name: caller.name,
-    })
+        email: Some(caller.email).filter(|email| !email.is_empty()),
+    }))
 }
 
 #[utoipa::path(
@@ -265,6 +278,8 @@ async fn members(
         .into_iter()
         .map(|m| MemberView {
             subject: m.subject,
+            name: m.name,
+            email: m.email,
             role: m.role,
             added_ms: m.added_ms,
         })

@@ -26,7 +26,6 @@ export function Consent({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const connect = item?.kind === "connector" && !existing;
   const nothing = !!item && isBlockedAll(item, permissions);
 
   return (
@@ -77,7 +76,7 @@ export function Consent({
             <DialogFooter className="sticky bottom-0 bg-card py-2">
               <Button onClick={onCancel}>Cancel</Button>
               <Button variant="primary" disabled={busy} onClick={onConfirm}>
-                {existing ? "Save" : nothing ? "Add without access" : connect ? `Connect ${item.name}` : "Add"}
+                {existing ? "Save" : nothing ? "Add without access" : "Add"}
               </Button>
             </DialogFooter>
           </>

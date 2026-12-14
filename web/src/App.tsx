@@ -17,14 +17,9 @@ const AgentsWorkspace = lazy(() =>
 const MarketplaceWorkspace = lazy(() =>
   import("@/src/components/marketplace/MarketplaceWorkspace").then((m) => ({ default: m.MarketplaceWorkspace })),
 );
-const SkillsWorkspace = lazy(() =>
-  import("@/src/components/skills/SkillsWorkspace").then((m) => ({ default: m.SkillsWorkspace })),
-);
+const SkillPage = lazy(() => import("@/src/components/skills/SkillPage").then((m) => ({ default: m.SkillPage })));
 const KnowledgeWorkspace = lazy(() =>
   import("@/src/components/knowledge/KnowledgeWorkspace").then((m) => ({ default: m.KnowledgeWorkspace })),
-);
-const ConnectionsWorkspace = lazy(() =>
-  import("@/src/components/connections/ConnectionsWorkspace").then((m) => ({ default: m.ConnectionsWorkspace })),
 );
 const WorkflowsWorkspace = lazy(() =>
   import("@/src/components/workflows/WorkflowsWorkspace").then((m) => ({ default: m.WorkflowsWorkspace })),
@@ -52,9 +47,8 @@ const ROUTES: Record<string, { component: ComponentType; label: string }> = {
   "/agents": { component: AgentsWorkspace, label: "Loading agents…" },
   "/agents/new": { component: NewAgentPage, label: "Loading…" },
   "/marketplace": { component: MarketplaceWorkspace, label: "Loading marketplace…" },
-  "/skills": { component: SkillsWorkspace, label: "Loading skills…" },
+  "/marketplace/skill": { component: SkillPage, label: "Loading skill…" },
   "/knowledge": { component: KnowledgeWorkspace, label: "Loading knowledge…" },
-  "/connections": { component: ConnectionsWorkspace, label: "Loading connections…" },
   "/workflows": { component: WorkflowsWorkspace, label: "Loading workflows…" },
   "/workflows/new": { component: NewWorkflowPage, label: "Loading…" },
   "/workflows/run": { component: WorkflowRunView, label: "Loading run…" },
