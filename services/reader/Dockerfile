@@ -23,7 +23,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Tesseract reads the pages that are only pictures (scans). Built from its own release, pinned to the commit of the tag.
 # The `sed` is for ARM: Debian's GCC 12 only takes the dot-product intrinsics in a function that names the architecture level too.
 # The function still runs only on a CPU that has the instruction.
-FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS tesseract
+FROM python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7 AS tesseract
 ARG TESSERACT_VERSION=5.5.5
 ARG TESSERACT_COMMIT=4292f6890aa86ef64eba32090358f40f69dd6d28
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake g++ make pkg-config libleptonica-dev \
@@ -35,7 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && cmake --build /build -j "$(nproc)" \
     && cp /build/bin/tesseract /usr/local/bin/tesseract
 
-FROM python:3.13-slim-bookworm@sha256:f0fa218d5b06f9b9235024fa061cde2cb141f726de52134471053d2d9b5324a3 AS runtime
+FROM python:3.13-slim-bookworm@sha256:e7eb637a371cde6969075753238611dfda78dc9eeea4b5790708ebf4f1addee7 AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends curl liblept5 tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --create-home reader
