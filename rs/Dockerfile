@@ -1,7 +1,7 @@
 # The Loamz Agents server (Rust) and its web console: one binary on Debian, PostgreSQL only (no SQLite code in it).
 # Build from the repository root:  docker build -f rs/Dockerfile -t loamz-agents:rs .
 # Official images only (rust, node, debian).
-FROM node:22-bookworm-slim@sha256:bb1bfa8eeb0ecbb463fc52f1b689d147b73f53cc57ab6cf0d22eb27504e27070 AS console
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS console
 WORKDIR /src/web
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
